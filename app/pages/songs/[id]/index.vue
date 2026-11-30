@@ -3,6 +3,7 @@ import type { Setlist, SetlistWithItems, Song, SongLyricsDoc } from '~~/shared/t
 import type { StagePlaylistInfo } from '~/components/chart/ChordStageView.vue'
 import { icons } from '~/utils/icons'
 import { clampCapo, soundingKey } from '~/utils/music/capo'
+import { readCapoViewPrefs, writeCapoViewPrefs } from '~/utils/music/capoViewPrefs'
 import {
   chartFromProgressionAndLyrics,
   isPlainProgression,
@@ -656,10 +657,24 @@ function goSetlistNeighbor(dir: 'prev' | 'next') {
   })
 }
 
+function persistCapoView() {
+  if (!song.value) return
+  writeCapoViewPrefs(song.value.id, {
+    open: capoOpen.value,
+    capo: clampCapo(viewCapo.value),
+  })
+}
+
 function syncViewFromSong(next: Song) {
   const keyFromQuery = typeof route.query.key === 'string' ? route.query.key : null
-  capoOpen.value = false
-  viewCapo.value = next.capo
+  const saved = readCapoViewPrefs(next.id)
+  if (saved) {
+    capoOpen.value = saved.open
+    viewCapo.value = saved.capo
+  } else {
+    capoOpen.value = false
+    viewCapo.value = next.capo
+  }
   // Setlist may pass the shape key used there — convert to sounding with song capo
   if (keyFromQuery) {
     viewSounding.value = soundingKey(keyFromQuery, next.capo)
@@ -832,7 +847,13 @@ async function commitTitle() {
 
 function toggleCapoPanel() {
   capoOpen.value = !capoOpen.value
+  persistCapoView()
 }
+
+watch(viewCapo, () => {
+  if (!song.value) return
+  persistCapoView()
+})
 
 function formatSetlistDate(iso: string) {
   try {
