@@ -591,6 +591,7 @@ const hideNav = computed(() => {
   background: var(--app-surface) !important;
   color: var(--app-ink) !important;
   border: 1px solid var(--app-border) !important;
+  border-radius: var(--app-radius-lg) !important;
   box-shadow: 0 10px 28px color-mix(in srgb, #000 28%, transparent) !important;
 }
 
@@ -696,23 +697,141 @@ const hideNav = computed(() => {
 }
 
 .p-datepicker-panel {
+  /* Ширина = рабочая колонка .app-shell (28/30rem), не весь viewport */
+  width: min(
+    calc(28rem - 2 * var(--app-page-inline)),
+    calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
+  ) !important;
+  min-width: 0 !important;
+  max-width: none !important;
   background: var(--app-surface) !important;
   color: var(--app-ink) !important;
   border: 1px solid var(--app-border) !important;
+  border-radius: var(--app-radius-lg) !important;
+  overflow: hidden;
+  padding: var(--app-space-3) !important;
+  box-sizing: border-box;
+  box-shadow:
+    0 12px 32px color-mix(in srgb, #000 28%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--app-ink) 4%, transparent) !important;
 }
 
-.p-datepicker-panel .p-datepicker-header,
-.p-datepicker-panel .p-datepicker-title,
-.p-datepicker-panel .p-datepicker-select-month,
-.p-datepicker-panel .p-datepicker-select-year,
-.p-datepicker-panel .p-datepicker-weekday,
-.p-datepicker-panel .p-datepicker-day {
-  color: var(--app-ink) !important;
+@media (min-width: 1100px) {
+  .p-datepicker-panel {
+    width: min(
+      calc(30rem - 2 * var(--app-page-inline)),
+      calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
+    ) !important;
+  }
 }
 
 .p-datepicker-panel .p-datepicker-header {
-  background: var(--app-surface) !important;
-  border-bottom: 1px solid var(--app-border) !important;
+  background: transparent !important;
+  border-bottom: 0 !important;
+  padding: 0 0 var(--app-space-3) !important;
+  margin: 0 !important;
+}
+
+.p-datepicker-panel .p-datepicker-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  font-size: var(--app-text-md) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em;
+  color: var(--app-ink) !important;
+}
+
+.p-datepicker-panel .p-datepicker-select-month,
+.p-datepicker-panel .p-datepicker-select-year {
+  border: 0 !important;
+  border-radius: var(--app-control-radius) !important;
+  padding: 0.3rem 0.5rem !important;
+  color: var(--app-ink) !important;
+  font: inherit !important;
+  font-weight: 700 !important;
+  transition: background-color var(--app-duration) var(--app-ease);
+}
+
+.p-datepicker-panel .p-datepicker-select-month:hover,
+.p-datepicker-panel .p-datepicker-select-year:hover {
+  background: var(--app-hover) !important;
+}
+
+.p-datepicker-panel .p-datepicker-prev-button,
+.p-datepicker-panel .p-datepicker-next-button {
+  width: 2.25rem !important;
+  height: 2.25rem !important;
+  border: 0 !important;
+  border-radius: var(--app-control-radius) !important;
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent) !important;
+  color: var(--app-accent-text) !important;
+  transition: background-color var(--app-duration) var(--app-ease);
+}
+
+.p-datepicker-panel .p-datepicker-prev-button:hover,
+.p-datepicker-panel .p-datepicker-next-button:hover {
+  background: var(--app-hover) !important;
+}
+
+.p-datepicker-panel .p-datepicker-calendar-container {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.p-datepicker-panel .p-datepicker-calendar {
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  table-layout: fixed !important;
+  border-collapse: separate !important;
+  border-spacing: 0.22rem !important;
+}
+
+.p-datepicker-panel .p-datepicker-calendar th,
+.p-datepicker-panel .p-datepicker-calendar td {
+  padding: 0 !important;
+  text-align: center !important;
+  vertical-align: middle !important;
+}
+
+.p-datepicker-panel .p-datepicker-weekday {
+  padding: 0.15rem 0 0.4rem !important;
+  color: var(--app-muted) !important;
+  font-size: var(--app-text-2xs) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.p-datepicker-panel .p-datepicker-day {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100% !important;
+  min-width: 0 !important;
+  aspect-ratio: 1 / 1 !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: var(--app-radius-sm) !important;
+  background: color-mix(in srgb, var(--app-ink) 4%, transparent) !important;
+  color: var(--app-ink) !important;
+  font-size: var(--app-text-sm) !important;
+  font-weight: 650 !important;
+  line-height: 1 !important;
+  transition:
+    background-color var(--app-duration) var(--app-ease),
+    color var(--app-duration) var(--app-ease),
+    box-shadow var(--app-duration) var(--app-ease);
+}
+
+.p-datepicker-panel .p-datepicker-other-month .p-datepicker-day {
+  background: transparent !important;
+  color: var(--app-faint) !important;
+  opacity: 0.5;
 }
 
 .p-datepicker-panel .p-datepicker-day:not(.p-datepicker-day-selected):not(.p-disabled):hover {
@@ -722,15 +841,67 @@ const hideNav = computed(() => {
 .p-datepicker-panel .p-datepicker-day-selected {
   background: var(--app-accent) !important;
   color: var(--app-accent-contrast) !important;
+  border-radius: var(--app-radius-sm) !important;
+  font-weight: 750 !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--app-accent) 35%, transparent);
 }
 
 .p-datepicker-panel .p-datepicker-today > .p-datepicker-day:not(.p-datepicker-day-selected) {
   background: var(--app-accent-muted) !important;
   color: var(--app-accent-text) !important;
+  border-radius: var(--app-radius-sm) !important;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-accent) 40%, transparent);
 }
 
-.p-datepicker-panel .p-datepicker-prev-button,
-.p-datepicker-panel .p-datepicker-next-button {
-  color: var(--app-accent-text) !important;
+/* Месяц / год — компактные чипы, не гигантские плитки */
+.p-datepicker-panel .p-datepicker-month-view,
+.p-datepicker-panel .p-datepicker-year-view {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 0.4rem !important;
+  margin: 0 !important;
+  padding: 0.1rem 0 0 !important;
+}
+
+.p-datepicker-panel .p-datepicker-month,
+.p-datepicker-panel .p-datepicker-year {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 3.35rem !important;
+  height: 3.35rem !important;
+  aspect-ratio: auto !important;
+  margin: 0 !important;
+  padding: 0 0.5rem !important;
+  border: 0 !important;
+  border-radius: var(--app-control-radius) !important;
+  background: color-mix(in srgb, var(--app-ink) 6%, transparent) !important;
+  color: var(--app-ink) !important;
+  font-size: var(--app-text-md) !important;
+  font-weight: 650 !important;
+  line-height: 1 !important;
+  letter-spacing: -0.01em;
+  transition:
+    background-color var(--app-duration) var(--app-ease),
+    color var(--app-duration) var(--app-ease),
+    box-shadow var(--app-duration) var(--app-ease);
+}
+
+.p-datepicker-panel .p-datepicker-month:hover,
+.p-datepicker-panel .p-datepicker-year:hover {
+  background: var(--app-hover) !important;
+}
+
+.p-datepicker-panel .p-datepicker-month-selected,
+.p-datepicker-panel .p-datepicker-year-selected,
+.p-datepicker-panel .p-datepicker-month[data-p-selected='true'],
+.p-datepicker-panel .p-datepicker-year[data-p-selected='true'] {
+  background: var(--app-accent) !important;
+  color: var(--app-accent-contrast) !important;
+  font-weight: 750 !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--app-accent) 35%, transparent);
 }
 </style>

@@ -1,9 +1,31 @@
 ---
-description: TMA fullscreen safe-area и UI-гигиена для оверлеев Worship
+description: TMA fullscreen safe-area, рабочая колонка и UI-гигиена для оверлеев Worship
 alwaysApply: true
 ---
 
 # TMA UI conventions (Worship)
+
+## Рабочая зона приложения — помнить всегда
+
+UI живёт в колонке `.app-shell` внутри `.app-frame`, **не на весь viewport**:
+
+- ≥720px → `.app-shell { max-width: 28rem }`
+- ≥1100px → `.app-shell { max-width: 30rem }`
+- На телефоне колонка = ширина экрана
+
+Любые оверлеи (DatePicker panel, Select, Popover, Toast, sheet, Teleport) мерять и клампить **к этой колонке**, а не к `100vw` / «на глаз»:
+
+```css
+width: min(
+  calc(28rem - 2 * var(--app-page-inline)),
+  calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
+);
+/* ≥1100px: 30rem вместо 28rem */
+```
+
+Центрирование: `left: 50%; transform: translateX(-50%)` относительно `.app-shell` (предпочтительно `appendTo=".app-shell"`), не «посреди монитора мимо колонки».
+
+«На всю ширину» в UI = ширина **контента колонки** (shell − page-inline), не весь десктопный экран.
 
 ## Safe-area — помнить всегда
 
@@ -20,6 +42,7 @@ Safe-area и page-inline — разные слои: shell/оверлей даю�
 - top/bottom sheets и full overlays
 - Toast / ConfirmDialog / Dialog / Popover-координаты у краёв
 - sticky CTA, fixed fab, любые `position: absolute|fixed` у краёв экрана
+- DatePicker / Select panel width и position
 
 Паттерн панели:
 
@@ -30,9 +53,9 @@ padding-left: var(--app-safe-left);
 padding-right: var(--app-safe-right);
 ```
 
-PrimeVue часто пишет инлайн `top: 20px` / `position: fixed` — перебивать через `.app-shell … !important` и safe-токены.
+PrimeVue часто пишет инлайн `top: 20px` / `min-width` / `position: absolute` — перебивать через `.app-shell … !important`, safe-токены и кламп к 28/30rem.
 
-Один раз починили safe-area на одном оверлее — **сразу проверить и применить ко всем похожим**, не ждать отдельного бага.
+Один раз починили safe-area / ширину колонки на одном оверлее — **сразу проверить и применить ко всем похожим**, не ждать отдельного бага.
 
 ## UI-гигиена
 
