@@ -4,10 +4,7 @@ import {
   SECTION_ACCENT_VAR,
   SECTION_COLOR_VAR,
   collapseIdenticalSections,
-  readStageChordSize,
   sectionAutoTitle,
-  writeStageChordSize,
-  type StageChordSize,
 } from '~/utils/music/chart'
 import { icons } from '~/utils/icons'
 
@@ -68,21 +65,13 @@ function onEditSectionNote(sectionId: string) {
   })
 }
 
-const size = ref<StageChordSize>(readStageChordSize())
+const { styleVars: stageStyleVars, syncFromStorage: syncStageSize } = useStageChordSize()
 const fsRoot = ref<HTMLElement | null>(null)
 /**
  * KeepAlive + Teleport: при уходе на другую песню оверлей остаётся в `.app-shell`
  * и перехватывает клики. Показываем FS только пока страница активна.
  */
 const pageActive = ref(true)
-
-const sizeOptions: { value: StageChordSize; label: string }[] = [
-  { value: 'compact', label: 'S' },
-  { value: 'standard', label: 'M' },
-  { value: 'large', label: 'L' },
-]
-
-watch(size, (v) => writeStageChordSize(v))
 
 const showFullscreen = computed(() => Boolean(props.fullscreen && pageActive.value))
 
@@ -219,6 +208,7 @@ watch(showFullscreen, (open) => {
 
 onActivated(() => {
   pageActive.value = true
+  syncStageSize()
 })
 
 onDeactivated(() => {
@@ -234,14 +224,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="chord-stage" :class="`chord-stage--${size}`">
+  <div class="chord-stage" :style="stageStyleVars">
     <div class="chord-stage__toolbar">
-      <AppSegmentedControl
-        v-model="size"
-        class="chord-stage__sizes"
-        :options="sizeOptions"
-        :aria-label="t('stage.ariaSize')"
-      />
+      <StageSizeControls class="chord-stage__sizes" />
       <div class="chord-stage__mid">
         <div v-if="factsVisible" class="app-fact-row" role="group">
           <span v-if="tempo" class="app-fact app-fact--bpm">{{ tempo }}</span>
@@ -324,7 +309,7 @@ onBeforeUnmount(() => {
       v-if="showFullscreen"
       ref="fsRoot"
       class="chord-stage chord-stage--fullscreen"
-      :class="`chord-stage--${size}`"
+      :style="stageStyleVars"
       role="dialog"
       data-no-edge-swipe
       :aria-label="t('stage.ariaFullscreenDialog')"
@@ -335,12 +320,7 @@ onBeforeUnmount(() => {
       @wheel="onWheel"
     >
       <div class="chord-stage__toolbar">
-        <AppSegmentedControl
-          v-model="size"
-          class="chord-stage__sizes"
-          :options="sizeOptions"
-          :aria-label="t('stage.ariaSize')"
-        />
+        <StageSizeControls class="chord-stage__sizes" />
         <div class="chord-stage__mid">
           <div v-if="factsVisible" class="app-fact-row" role="group">
             <span v-if="tempo" class="app-fact app-fact--bpm">{{ tempo }}</span>
@@ -457,9 +437,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .chord-stage {
+  --stage-content: 1;
+  --stage-chrome: 1;
+
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-3);
+  gap: max(0.45rem, calc(var(--app-space-2) * var(--stage-chrome)));
 }
 
 .chord-stage--fullscreen {
@@ -469,7 +452,7 @@ onBeforeUnmount(() => {
   z-index: 80;
   width: 100%;
   max-width: 100%;
-  padding-top: var(--app-safe-top);
+  padding-top: calc(var(--app-safe-top) + var(--app-space-3));
   padding-right: var(--app-safe-right);
   padding-bottom: var(--app-safe-bottom);
   padding-left: var(--app-safe-left);
@@ -487,6 +470,7 @@ onBeforeUnmount(() => {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--app-space-2);
+  margin-bottom: var(--app-space-2);
 }
 
 .chord-stage__mid {
@@ -567,7 +551,7 @@ onBeforeUnmount(() => {
 .chord-stage__body {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-3);
+  gap: max(0.55rem, calc(var(--app-space-3) * var(--stage-chrome)));
 }
 
 .chord-stage--fullscreen .chord-stage__body {
@@ -587,12 +571,12 @@ onBeforeUnmount(() => {
 
 .chord-stage__section {
   --app-nest-radius: var(--app-radius);
-  --app-nest-pad: var(--app-space-2);
+  --app-nest-pad: max(0.4rem, calc(var(--app-space-2) * var(--stage-chrome)));
   --app-nest-inner: max(0px, calc(var(--app-nest-radius) - var(--app-nest-pad)));
 
   border-radius: var(--app-nest-radius);
   border-left: 3px solid var(--section-accent, var(--app-accent));
-  padding: var(--app-nest-pad) var(--app-space-3);
+  padding: var(--app-nest-pad) max(0.55rem, calc(var(--app-space-3) * var(--stage-chrome)));
   overflow: hidden;
 }
 
@@ -600,12 +584,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.2rem;
-  margin-bottom: var(--app-space-2);
+  gap: max(0.12rem, calc(0.2rem * var(--stage-chrome)));
+  margin-bottom: max(0.35rem, calc(var(--app-space-2) * var(--stage-chrome)));
 }
 
 .chord-stage__section-label {
-  font-size: var(--app-text-xs);
+  font-size: calc(var(--app-text-xs) * var(--stage-chrome));
   font-weight: 750;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -623,20 +607,20 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.4rem;
+  gap: max(0.3rem, calc(0.4rem * var(--stage-chrome)));
 }
 
 .chord-stage__bar {
-  --stage-chip-min-h: 1.85rem;
+  --stage-chip-min-h: calc(1.85rem * var(--stage-content));
 
   display: flex;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 0.3rem;
+  gap: max(0.22rem, calc(0.3rem * var(--stage-chrome)));
   width: fit-content;
   max-width: 100%;
-  min-height: calc(var(--stage-chip-min-h) + 0.3rem);
-  padding: 0.15rem 0.2rem;
+  min-height: calc(var(--stage-chip-min-h) + max(0.22rem, calc(0.3rem * var(--stage-chrome))));
+  padding: max(0.1rem, calc(0.15rem * var(--stage-chrome))) max(0.14rem, calc(0.2rem * var(--stage-chrome)));
   border-radius: var(--app-radius);
   background: color-mix(in srgb, var(--app-surface) 45%, transparent);
   box-sizing: border-box;
@@ -647,8 +631,8 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: stretch;
-  column-gap: 0.3rem;
-  row-gap: 0.25rem;
+  column-gap: max(0.22rem, calc(0.3rem * var(--stage-chrome)));
+  row-gap: max(0.18rem, calc(0.25rem * var(--stage-chrome)));
   min-width: 0;
 }
 
@@ -667,8 +651,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-height: var(--stage-chip-min-h);
-  padding: 0.2rem 0.5rem;
+  padding: max(0.12rem, calc(0.2rem * var(--stage-chrome))) max(0.35rem, calc(0.5rem * var(--stage-chrome)));
   border-radius: var(--app-radius-sm);
+  font-size: calc(var(--app-text-lg) * var(--stage-content));
   font-weight: 750;
   letter-spacing: -0.02em;
   line-height: 1.1;
@@ -691,8 +676,8 @@ onBeforeUnmount(() => {
 /* Внутренний | — жёлтая подложка + тонкая линия с отступами */
 .chord-stage__chip--pipe {
   position: relative;
-  width: 1rem;
-  min-width: 1rem;
+  width: max(0.85rem, calc(1rem * var(--stage-chrome)));
+  min-width: max(0.85rem, calc(1rem * var(--stage-chrome)));
   padding: 0;
   box-shadow: none;
   font-size: 0;
@@ -722,31 +707,5 @@ onBeforeUnmount(() => {
   font-weight: 700;
   opacity: 0.6;
   vertical-align: super;
-}
-
-.chord-stage--compact .chord-stage__bar {
-  --stage-chip-min-h: 1.55rem;
-}
-
-.chord-stage--compact .chord-stage__chip:not(.chord-stage__chip--pipe) {
-  font-size: var(--app-text-sm);
-  padding: 0.12rem 0.4rem;
-}
-
-.chord-stage--standard .chord-stage__chip:not(.chord-stage__chip--pipe) {
-  font-size: var(--app-text-lg);
-}
-
-.chord-stage--large .chord-stage__bar {
-  --stage-chip-min-h: 2.35rem;
-  min-height: calc(var(--stage-chip-min-h) + 0.5rem);
-  padding: 0.25rem 0.3rem;
-  border-radius: var(--app-radius-lg);
-}
-
-.chord-stage--large .chord-stage__chip:not(.chord-stage__chip--pipe) {
-  font-size: var(--app-text-2xl);
-  padding: 0.3rem 0.6rem;
-  border-radius: var(--app-radius);
 }
 </style>

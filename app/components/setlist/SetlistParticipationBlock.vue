@@ -21,6 +21,13 @@ const {
 const detailOpen = ref(false)
 const detailMemberId = ref<string | null>(null)
 
+const {
+  trackEl: avatarsTrackEl,
+  fadeLeft: avatarsFadeLeft,
+  fadeRight: avatarsFadeRight,
+  updateEdges: updateAvatarsEdges,
+} = useScrollEdgeFade()
+
 const statusOptions: { value: SetlistRsvpStatus; tone: string }[] = [
   { value: 'yes', tone: 'yes' },
   { value: 'maybe', tone: 'maybe' },
@@ -145,35 +152,45 @@ async function selectStatus(status: SetlistRsvpStatus) {
       </div>
 
       <div
-        class="setlist-rsvp__avatars"
-        role="list"
-        :aria-label="t('setlist.rsvp.title')"
+        class="app-h-scroll-fade setlist-rsvp__avatars-fade"
+        :class="{
+          'app-h-scroll-fade--left': avatarsFadeLeft,
+          'app-h-scroll-fade--right': avatarsFadeRight,
+        }"
       >
-        <button
-          v-for="member in members"
-          :key="member.id"
-          type="button"
-          class="setlist-rsvp__avatar"
-          role="listitem"
-          :aria-label="`${displayName(member)}: ${statusLabel(statusByMember.get(member.id) ?? null)}`"
-          @click="openDetail(member)"
+        <div
+          ref="avatarsTrackEl"
+          class="app-h-scroll-fade__track setlist-rsvp__avatars"
+          role="list"
+          :aria-label="t('setlist.rsvp.title')"
+          @scroll.passive="updateAvatarsEdges"
         >
-          <span class="setlist-rsvp__face" aria-hidden="true">
-            <img
-              v-if="member.avatarUrl"
-              :src="member.avatarUrl"
-              alt=""
-              class="setlist-rsvp__photo"
-              referrerpolicy="no-referrer"
-            >
-            <template v-else>{{ initials(displayName(member)) }}</template>
-          </span>
-          <span
-            class="setlist-rsvp__dot"
-            :class="`setlist-rsvp__dot--${statusByMember.get(member.id) ?? 'pending'}`"
-            aria-hidden="true"
-          />
-        </button>
+          <button
+            v-for="member in members"
+            :key="member.id"
+            type="button"
+            class="setlist-rsvp__avatar"
+            role="listitem"
+            :aria-label="`${displayName(member)}: ${statusLabel(statusByMember.get(member.id) ?? null)}`"
+            @click="openDetail(member)"
+          >
+            <span class="setlist-rsvp__face" aria-hidden="true">
+              <img
+                v-if="member.avatarUrl"
+                :src="member.avatarUrl"
+                alt=""
+                class="setlist-rsvp__photo"
+                referrerpolicy="no-referrer"
+              >
+              <template v-else>{{ initials(displayName(member)) }}</template>
+            </span>
+            <span
+              class="setlist-rsvp__dot"
+              :class="`setlist-rsvp__dot--${statusByMember.get(member.id) ?? 'pending'}`"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
       </div>
 
       <div
@@ -295,15 +312,22 @@ async function selectStatus(status: SetlistRsvpStatus) {
   font-variant-numeric: tabular-nums;
 }
 
+.setlist-rsvp__avatars-fade {
+  margin-inline: calc(var(--app-space-4) * -1);
+}
+
 .setlist-rsvp__avatars {
-  display: flex;
-  flex-wrap: wrap;
   gap: var(--app-space-2);
+  align-items: center;
+  padding-block: 0.15rem;
+  padding-inline: var(--app-space-4);
+  margin-inline: 0;
 }
 
 .setlist-rsvp__avatar {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -368,8 +392,8 @@ async function selectStatus(status: SetlistRsvpStatus) {
 
 .setlist-rsvp__choice {
   flex: 1;
-  min-height: 2rem;
-  padding: 0.35rem 0.5rem;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.55rem;
   border: 1px solid var(--app-border);
   border-radius: var(--app-control-radius);
   background: transparent;

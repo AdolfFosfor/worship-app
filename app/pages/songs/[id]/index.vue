@@ -86,6 +86,12 @@ const viewKey = ref('C')
 /** Держим FS между песнями сет-листа (навигация remount'ит страницу). */
 const stageFullscreen = useState('chord-stage-fullscreen', () => false)
 
+const {
+  styleVars: lyricsStageStyleVars,
+  syncFromStorage: syncLyricsStageSize,
+} = useStageChordSize('lyrics')
+const lyricsPageActive = ref(true)
+
 const showSongManage = computed(() => workspace.canEditSongs)
 const showPersonalNote = computed(() => Boolean(workspace.membership?.id))
 
@@ -167,6 +173,14 @@ const hasLyricsView = computed(() => Boolean(lyricsDoc.value?.blocks.length || s
 const hasChartView = computed(() => Boolean(displayChart.value || displayChords.value))
 
 const viewMode = ref<SongViewMode>(readSongViewMode())
+
+const showLyricsFullscreen = computed(
+  () =>
+    Boolean(stageFullscreen.value) &&
+    lyricsPageActive.value &&
+    (viewMode.value === 'lyrics' || viewMode.value === 'lyricsChords'),
+)
+
 const placementDraft = ref<SongLyricsDoc | null>(null)
 const placementBaseline = ref<string | null>(null)
 const placementEditing = ref(false)
@@ -203,11 +217,24 @@ const importFileNameParts = computed(() => {
 
 const activeLyricsDoc = computed(() => placementDraft.value ?? lyricsDoc.value)
 
-const viewModeOptions = computed(() => [
-  { value: 'chart' as const, label: t('song.viewChart') },
-  { value: 'lyrics' as const, label: t('song.viewLyrics') },
-  { value: 'lyricsChords' as const, label: t('song.viewLyricsChords') },
-])
+const viewModeOptions = computed(() => {
+  const options: Array<{
+    value: SongViewMode
+    label: string
+    tone?: 'warn'
+  }> = [
+    { value: 'chart', label: t('song.viewChart') },
+    { value: 'lyrics', label: t('song.viewLyrics') },
+  ]
+  if (import.meta.dev) {
+    options.push({
+      value: 'lyricsChords',
+      label: t('song.viewLyricsChordsBeta'),
+      tone: 'warn',
+    })
+  }
+  return options
+})
 
 const isPlacementDirty = computed(() => {
   if (!placementEditing.value || !placementDraft.value || placementBaseline.value == null) {
@@ -307,6 +334,7 @@ watch(
 )
 
 watch(viewMode, (mode) => {
+  if (mode === 'lyrics' || mode === 'lyricsChords') syncLyricsStageSize()
   if (!hasChartView.value || !hasLyricsView.value) return
   writeSongViewMode(mode)
 })
@@ -929,6 +957,8 @@ function applyCachedSong() {
 }
 
 onActivated(() => {
+  lyricsPageActive.value = true
+  syncLyricsStageSize()
   applyCachedSong()
   if (song.value?.id !== id.value) {
     void load({ quiet: true })
@@ -936,6 +966,10 @@ onActivated(() => {
   }
   // Ревизия уже бампнута updateSong — quiet force подтянет БД, peek уже показал новое
   void load({ quiet: true })
+})
+
+onDeactivated(() => {
+  lyricsPageActive.value = false
 })
 
 watch(
@@ -1140,10 +1174,7 @@ const { revealEditable } = useHeaderEditableTitle({
         @update:model-value="setViewMode"
       />
 
-      <AppSection
-        v-if="viewMode === 'chart' && displayChart"
-        :title="t('song.fieldChords')"
-      >
+      <AppSection v-if="viewMode === 'chart' && displayChart">
         <ChordStageView
           :chart="displayChart"
           :title="song.title"
@@ -1159,10 +1190,7 @@ const { revealEditable } = useHeaderEditableTitle({
           @edit-section-note="openSectionNote"
         />
       </AppSection>
-      <AppSection
-        v-else-if="viewMode === 'chart' && displayChords"
-        :title="t('song.fieldChords')"
-      >
+      <AppSection v-else-if="viewMode === 'chart' && displayChords">
         <div v-if="libraryFactsVisible" class="app-fact-row song-view__library-facts" role="group">
           <span v-if="libraryTempo" class="app-fact app-fact--bpm">{{ libraryTempo }}</span>
           <span v-if="libraryMeter" class="app-fact app-fact--meter">{{ libraryMeter }}</span>
@@ -1175,70 +1203,168 @@ const { revealEditable } = useHeaderEditableTitle({
           (viewMode === 'lyrics' || viewMode === 'lyricsChords') &&
           activeLyricsDoc?.blocks.length
         "
-        :title="viewMode === 'lyricsChords' ? t('song.viewLyricsChords') : t('song.extraLyrics')"
       >
-        <button
-          v-if="showSongManage && viewMode === 'lyricsChords' && !placementEditing && canBuildFromProgression"
-          type="button"
-          class="song-view__edit-chords"
-          :disabled="placementBusy"
-          @click="buildChartFromProgression(false)"
+        <div
+          class="song-lyrics-stage"
+          :style="lyricsStageStyleVars"
         >
-          <AppIcon :name="icons.notes" size="1.05rem" />
-          {{ t('lyrics.buildFromProgression') }}
-        </button>
-        <button
-          v-else-if="showSongManage && viewMode === 'lyricsChords' && !placementEditing"
-          type="button"
-          class="song-view__edit-chords"
-          @click="startPlacementEdit"
-        >
-          <AppIcon :name="icons.edit" size="1.05rem" />
-          {{ t('lyrics.editPlacement') }}
-        </button>
-        <template v-if="placementEditing && viewMode === 'lyricsChords'">
-          <p class="song-view__lyrics-hint">
-            {{ t('lyrics.placeHint') }}
-          </p>
+          <div class="song-lyrics-stage__toolbar">
+            <StageSizeControls class="song-lyrics-stage__sizes" />
+            <div class="song-lyrics-stage__mid" aria-hidden="true" />
+            <button
+              type="button"
+              class="song-lyrics-stage__fs app-ring-hover"
+              :aria-label="t('stage.ariaFullscreen')"
+              @click="stageFullscreen = true"
+            >
+              <AppIcon :name="icons.fullscreen" size="1.15rem" />
+            </button>
+          </div>
           <button
+            v-if="showSongManage && viewMode === 'lyricsChords' && !placementEditing && canBuildFromProgression"
             type="button"
-            class="song-view__import-pdf"
-            :disabled="importBusy || placementBusy"
-            @click="openImportSheet"
+            class="song-view__edit-chords"
+            :disabled="placementBusy"
+            @click="buildChartFromProgression(false)"
           >
-            <AppIcon :name="icons.documentText" size="1.05rem" />
-            {{ t('lyrics.importPdf') }}
+            <AppIcon :name="icons.notes" size="1.05rem" />
+            {{ t('lyrics.buildFromProgression') }}
           </button>
-        </template>
-        <LyricChordView
-          :doc="activeLyricsDoc"
-          :chart="displayChart ?? song.chordChart"
-          :show-chords="viewMode === 'lyricsChords'"
-          :editable="placementEditing && viewMode === 'lyricsChords'"
-          :section-notes="personalSectionNotes"
-          :notes-editable="showPersonalNote && !placementEditing"
-          @update:doc="onPlacementDocUpdate"
-          @edit-section-note="openSectionNote"
-        />
+          <button
+            v-else-if="showSongManage && viewMode === 'lyricsChords' && !placementEditing"
+            type="button"
+            class="song-view__edit-chords"
+            @click="startPlacementEdit"
+          >
+            <AppIcon :name="icons.edit" size="1.05rem" />
+            {{ t('lyrics.editPlacement') }}
+          </button>
+          <template v-if="placementEditing && viewMode === 'lyricsChords'">
+            <p class="song-view__lyrics-hint">
+              {{ t('lyrics.placeHint') }}
+            </p>
+            <button
+              type="button"
+              class="song-view__import-pdf"
+              :disabled="importBusy || placementBusy"
+              @click="openImportSheet"
+            >
+              <AppIcon :name="icons.documentText" size="1.05rem" />
+              {{ t('lyrics.importPdf') }}
+            </button>
+          </template>
+          <LyricChordView
+            :doc="activeLyricsDoc"
+            :chart="displayChart ?? song.chordChart"
+            :show-chords="viewMode === 'lyricsChords'"
+            :editable="placementEditing && viewMode === 'lyricsChords'"
+            @update:doc="onPlacementDocUpdate"
+          />
+        </div>
       </AppSection>
       <AppSection
         v-else-if="(viewMode === 'lyrics' || viewMode === 'lyricsChords') && song.lyrics"
-        :title="t('song.extraLyrics')"
       >
-        <ChordSheet :text="song.lyrics" />
+        <div
+          class="song-lyrics-stage"
+          :style="lyricsStageStyleVars"
+        >
+          <div class="song-lyrics-stage__toolbar">
+            <StageSizeControls class="song-lyrics-stage__sizes" />
+            <div class="song-lyrics-stage__mid" aria-hidden="true" />
+            <button
+              type="button"
+              class="song-lyrics-stage__fs app-ring-hover"
+              :aria-label="t('stage.ariaFullscreen')"
+              @click="stageFullscreen = true"
+            >
+              <AppIcon :name="icons.fullscreen" size="1.15rem" />
+            </button>
+          </div>
+          <ChordSheet :text="song.lyrics" />
+        </div>
       </AppSection>
-      <AppSection
-        v-else-if="viewModeEmptyKey"
-        :title="
-          viewMode === 'chart'
-            ? t('song.fieldChords')
-            : viewMode === 'lyricsChords'
-              ? t('song.viewLyricsChords')
-              : t('song.extraLyrics')
-        "
-      >
+      <AppSection v-else-if="viewModeEmptyKey">
         <p class="song-view__mode-empty">{{ t(viewModeEmptyKey) }}</p>
       </AppSection>
+
+      <Teleport to=".app-shell">
+        <div
+          v-if="showLyricsFullscreen && song"
+          class="song-lyrics-stage song-lyrics-stage--fullscreen"
+          :style="lyricsStageStyleVars"
+          role="dialog"
+          data-no-edge-swipe
+          :aria-label="t('stage.ariaFullscreenDialog')"
+        >
+          <div class="song-lyrics-stage__toolbar">
+            <StageSizeControls class="song-lyrics-stage__sizes" />
+            <div class="song-lyrics-stage__mid" aria-hidden="true" />
+            <button
+              type="button"
+              class="song-lyrics-stage__fs app-ring-hover"
+              :aria-label="t('stage.ariaExitFullscreen')"
+              @click="stageFullscreen = false"
+            >
+              <AppIcon :name="icons.fullscreenExit" size="1.15rem" />
+            </button>
+          </div>
+
+          <div
+            v-if="song.title || stagePlaylist"
+            class="song-lyrics-stage__titlebar"
+            :class="{ 'song-lyrics-stage__titlebar--solo': !stagePlaylist || stagePlaylist.total <= 1 }"
+          >
+            <button
+              v-if="stagePlaylist && stagePlaylist.total > 1 && stagePlaylist.canPrev"
+              type="button"
+              class="song-lyrics-stage__nav app-ring-hover"
+              :aria-label="t('stage.prevSong')"
+              @click.stop="goSetlistNeighbor('prev')"
+            >
+              <AppIcon :name="icons.arrowLeft" size="1.15rem" />
+            </button>
+            <span
+              v-else-if="stagePlaylist && stagePlaylist.total > 1"
+              class="song-lyrics-stage__nav-spacer"
+              aria-hidden="true"
+            />
+
+            <div class="song-lyrics-stage__title-block">
+              <h2 class="song-lyrics-stage__song-title">{{ song.title }}</h2>
+              <p v-if="stagePlaylist" class="song-lyrics-stage__song-pos">
+                {{ t('stage.setlistPos', { index: stagePlaylist.index, total: stagePlaylist.total }) }}
+              </p>
+            </div>
+
+            <button
+              v-if="stagePlaylist && stagePlaylist.total > 1 && stagePlaylist.canNext"
+              type="button"
+              class="song-lyrics-stage__nav app-ring-hover"
+              :aria-label="t('stage.nextSong')"
+              @click.stop="goSetlistNeighbor('next')"
+            >
+              <AppIcon :name="icons.arrowRight" size="1.15rem" />
+            </button>
+            <span
+              v-else-if="stagePlaylist && stagePlaylist.total > 1"
+              class="song-lyrics-stage__nav-spacer"
+              aria-hidden="true"
+            />
+          </div>
+
+          <div class="song-lyrics-stage__body">
+            <LyricChordView
+              v-if="activeLyricsDoc?.blocks.length"
+              :doc="activeLyricsDoc"
+              :chart="displayChart ?? song.chordChart"
+              :show-chords="viewMode === 'lyricsChords'"
+              :editable="false"
+            />
+            <ChordSheet v-else-if="song.lyrics" :text="song.lyrics" />
+          </div>
+        </div>
+      </Teleport>
 
       <a
         v-if="song.youtubeUrl"
@@ -1419,7 +1545,164 @@ const { revealEditable } = useHeaderEditableTitle({
 
 <style scoped>
 .song-view__modes {
-  margin: 0.15rem 0 0.65rem;
+  /* Тянем тулбар схемы/текста ближе к сегменту */
+  margin: 0 0 calc(var(--app-space-2) - 16px);
+}
+
+.song-lyrics-stage {
+  --stage-content: 1;
+  --stage-chrome: 1;
+
+  display: flex;
+  flex-direction: column;
+  gap: max(0.45rem, calc(var(--app-space-2) * var(--stage-chrome)));
+}
+
+.song-lyrics-stage--fullscreen {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  width: 100%;
+  max-width: 100%;
+  padding-top: calc(var(--app-safe-top) + var(--app-space-3));
+  padding-right: var(--app-safe-right);
+  padding-bottom: var(--app-safe-bottom);
+  padding-left: var(--app-safe-left);
+  background: var(--app-bg);
+  overflow: auto;
+  box-sizing: border-box;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+.song-lyrics-stage__toolbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-2);
+}
+
+.song-lyrics-stage--fullscreen .song-lyrics-stage__toolbar {
+  padding: 0 var(--app-page-inline);
+}
+
+.song-lyrics-stage__sizes {
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.song-lyrics-stage__mid {
+  justify-self: center;
+  min-width: 0;
+}
+
+.song-lyrics-stage__fs,
+.song-lyrics-stage__nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-control-radius);
+  background: var(--app-hover);
+  color: var(--app-accent-text);
+  cursor: pointer;
+}
+
+.song-lyrics-stage__fs {
+  justify-self: end;
+  flex-shrink: 0;
+}
+
+.song-lyrics-stage__nav-spacer {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.song-lyrics-stage__titlebar {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  align-items: center;
+  gap: var(--app-space-1);
+  padding: 0 var(--app-page-inline);
+}
+
+.song-lyrics-stage__titlebar--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.song-lyrics-stage__title-block {
+  min-width: 0;
+  text-align: center;
+}
+
+.song-lyrics-stage__song-title {
+  margin: 0;
+  font-size: var(--app-text-md);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--app-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-lyrics-stage__song-pos {
+  margin: 0.15rem 0 0;
+  font-size: var(--app-text-2xs);
+  font-weight: 650;
+  color: var(--app-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.song-lyrics-stage__body {
+  padding: 0 var(--app-page-inline) var(--app-space-4);
+}
+
+.song-lyrics-stage :deep(.lyric-chord) {
+  gap: max(0.5rem, calc(0.75rem * var(--stage-chrome)));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__block) {
+  padding:
+    max(0.45rem, calc(0.65rem * var(--stage-chrome)))
+    max(0.55rem, calc(0.75rem * var(--stage-chrome)))
+    max(0.5rem, calc(0.75rem * var(--stage-chrome)));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__head) {
+  margin-bottom: max(0.3rem, calc(0.45rem * var(--stage-chrome)));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__label) {
+  font-size: calc(0.75rem * var(--stage-chrome));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__line) {
+  margin: max(0.14rem, calc(0.25rem * var(--stage-chrome))) 0;
+  min-height: calc(1.6rem * var(--stage-content));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__line--chords) {
+  padding-top: calc(1.15rem * var(--stage-content));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__text),
+.song-lyrics-stage :deep(.chord-sheet) {
+  font-size: calc(1rem * var(--stage-content));
+  line-height: calc(1.45 * (0.92 + 0.08 * var(--stage-content)));
+}
+
+.song-lyrics-stage :deep(.lyric-chord__anchor),
+.song-lyrics-stage :deep(.lyric-chord__drop) {
+  /* Аккорды над текстом — ближе к content, но слабее текста */
+  font-size: calc(0.78rem * ((var(--stage-content) + var(--stage-chrome)) / 2));
 }
 
 .song-view--placing {
@@ -1664,8 +1947,8 @@ const { revealEditable } = useHeaderEditableTitle({
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--app-space-2);
-  margin: -0.35rem 0 0.15rem;
-  padding: 0.2rem 0;
+  margin: -0.55rem 0 -0.25rem;
+  padding: 0;
 }
 
 .song-view__setlist-side {
@@ -1687,9 +1970,9 @@ const { revealEditable } = useHeaderEditableTitle({
   gap: 0.3rem;
   width: fit-content;
   max-width: 100%;
-  min-height: 2.25rem;
+  min-height: 2rem;
   margin: 0;
-  padding: 0.3rem 0.55rem;
+  padding: 0.2rem 0.5rem;
   border: 0;
   border-radius: var(--app-control-radius);
   background: var(--app-hover);
@@ -1728,8 +2011,8 @@ const { revealEditable } = useHeaderEditableTitle({
 .song-view__panel {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-3);
-  padding: var(--app-page-inline);
+  gap: var(--app-space-2);
+  padding: 0.7rem var(--app-page-inline);
 }
 
 .song-view__row {

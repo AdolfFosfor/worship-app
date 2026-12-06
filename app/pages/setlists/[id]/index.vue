@@ -766,6 +766,20 @@ const { revealEditable } = useHeaderEditableTitle({
           @paste="onTitlePaste"
         />
       </AppHeaderPortal>
+      <AppHeaderTrailing>
+        <button
+          v-if="workspace.canEditSetlists"
+          key="add-song"
+          type="button"
+          class="app-header-action"
+          :aria-label="t('setlist.addSong')"
+          :disabled="busy || publishing || resending"
+          @click="openPicker"
+        >
+          <AppIcon :name="icons.add" />
+        </button>
+      </AppHeaderTrailing>
+
       <AppHeaderPortal to="[data-app-header-subtitle]">
         <div
           class="setlist-header__date-wrap"
@@ -834,26 +848,28 @@ const { revealEditable } = useHeaderEditableTitle({
             :held="swipeHoldId === item.id"
             @commit="confirmRemove(item)"
           >
-            <div class="setlist-item__row">
-              <NuxtLink
-                :to="{
-                  path: `/songs/${item.songId}`,
-                  query: { key: effectiveKey(item), from: `/setlists/${id}` },
-                }"
-                class="setlist-item__main"
-              >
-                <span class="setlist-item__pos">{{ index + 1 }}</span>
-                <span class="setlist-item__title">{{ item.song.title }}</span>
-              </NuxtLink>
+            <NuxtLink
+              :to="{
+                path: `/songs/${item.songId}`,
+                query: { key: effectiveKey(item), from: `/setlists/${id}` },
+              }"
+              class="setlist-item__row"
+              draggable="false"
+            >
+              <span class="setlist-item__pos">{{ index + 1 }}</span>
+              <span class="setlist-item__title">{{ item.song.title }}</span>
               <span class="setlist-item__meta" aria-hidden="true">{{ songMetaLabel(item) }}</span>
-            </div>
+            </NuxtLink>
           </SwipeDeleteRow>
         </article>
       </div>
 
       <SetlistParticipationBlock :setlist-id="setlist.id" />
 
-      <div v-if="workspace.canEditSetlists" class="setlist-footer">
+      <div
+        v-if="workspace.canEditSetlists && (canPublish || canResendNotify)"
+        class="setlist-footer"
+      >
         <button
           v-if="canPublish"
           type="button"
@@ -872,17 +888,6 @@ const { revealEditable } = useHeaderEditableTitle({
           @click="doResendNotify"
         >
           {{ t('setlist.resendNotify') }}
-        </button>
-        <button
-          type="button"
-          class="app-cta setlist-footer__cta"
-          :class="{ 'app-cta--ghost': canPublish || canResendNotify }"
-          :disabled="busy || publishing || resending"
-          :aria-label="t('setlist.addSong')"
-          @click="openPicker"
-        >
-          <AppIcon :name="icons.add" size="1.1rem" />
-          {{ t('setlist.addSong') }}
         </button>
       </div>
     </template>
@@ -1014,18 +1019,34 @@ const { revealEditable } = useHeaderEditableTitle({
 .setlist-item--drag,
 .setlist-item--fallback {
   opacity: 0.98;
-  border-radius: var(--app-radius);
-  box-shadow:
-    0 10px 28px color-mix(in srgb, #000 16%, transparent),
-    0 2px 6px color-mix(in srgb, #000 8%, transparent);
   cursor: grabbing;
 }
 
+/* Клон под курсором: скругление как у arming, не квадратный swipe-shell.
+   Без transform — Sortable двигает fallback через translate. */
 .setlist-item--fallback {
-  background: var(--app-surface);
+  overflow: hidden;
+  border-radius: var(--app-radius);
+  background: transparent;
+  box-shadow: none;
 }
 
 .setlist-item--fallback::after {
+  display: none;
+}
+
+.setlist-item--fallback :deep(.swipe-delete),
+.setlist-item--fallback :deep(.swipe-delete__content) {
+  overflow: hidden;
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  box-shadow:
+    0 10px 28px color-mix(in srgb, #000 16%, transparent),
+    0 2px 6px color-mix(in srgb, #000 8%, transparent);
+}
+
+.setlist-item--fallback :deep(.swipe-delete__action),
+.setlist-item--fallback :deep(.swipe-delete__panel) {
   display: none;
 }
 
@@ -1035,6 +1056,8 @@ const { revealEditable } = useHeaderEditableTitle({
   gap: var(--app-space-3);
   min-height: 3.5rem;
   padding: 0.7rem var(--app-page-inline);
+  color: inherit;
+  text-decoration: none;
   transition:
     transform 180ms var(--app-ease),
     box-shadow 180ms var(--app-ease);
@@ -1054,16 +1077,6 @@ const { revealEditable } = useHeaderEditableTitle({
   }
 }
 
-.setlist-item__main {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-  min-width: 0;
-  flex: 1;
-  color: inherit;
-  text-decoration: none;
-}
-
 .setlist-item__pos {
   flex-shrink: 0;
   width: 1.15rem;
@@ -1074,13 +1087,14 @@ const { revealEditable } = useHeaderEditableTitle({
 }
 
 .setlist-item__title {
+  min-width: 0;
+  flex: 1;
   font-weight: 650;
   letter-spacing: -0.015em;
   color: var(--app-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
 }
 
 .setlist-item__meta {
