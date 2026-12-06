@@ -172,7 +172,7 @@ const sortOptions = computed(() =>
 )
 useAppHeader(() => ({
   title: t('repertoire.title'),
-  subtitle: t(periodLabelKey(period)),
+  subtitle: t(periodLabelKey(period.value)),
 }))
 </script>
 
