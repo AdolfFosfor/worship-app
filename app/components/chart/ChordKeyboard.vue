@@ -17,7 +17,7 @@ const { t } = useAppLocale()
 const props = withDefaults(
   defineProps<{
     open: boolean
-    /** Выделен чип — можно удалить из шапки */
+    /** Выделен блок или чип — удаление из шапки */
     canDelete?: boolean
   }>(),
   { canDelete: false },
@@ -298,17 +298,17 @@ function expandQuick() {
           <button
             type="button"
             class="chord-kb__next"
-            :aria-label="t('chart.addBar')"
+            :aria-label="t('chart.addBlock')"
             @pointerdown.stop
             @click="emit('nextBar')"
           >
-            {{ t('chart.addBar') }}
+            {{ t('chart.addBlock') }}
           </button>
           <button
             type="button"
             class="chord-kb__delete"
             :disabled="!canDelete"
-            :aria-label="t('chartKb.deleteItem')"
+            :aria-label="t('chart.deleteBlock')"
             @pointerdown.stop
             @click="emit('delete')"
           >

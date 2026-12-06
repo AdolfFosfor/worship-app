@@ -692,8 +692,12 @@ function onRemoveItem(sectionId: string, barId: string, itemId: string) {
 
 function onKeyboardDelete() {
   const sel = selected.value
-  if (!sel?.itemId) return
-  onRemoveItem(sel.sectionId, sel.barId, sel.itemId)
+  if (!sel) return
+  if (sel.itemId) {
+    onRemoveItem(sel.sectionId, sel.barId, sel.itemId)
+  } else {
+    onRemoveBar(sel.sectionId, sel.barId)
+  }
   haptics.warning()
 }
 
@@ -1762,85 +1766,87 @@ onBeforeUnmount(() => {
               <AppIcon :name="icons.grip" size="0.9rem" />
             </button>
 
-            <span class="chart-bar__pipe chart-bar__pipe--start" aria-hidden="true" />
+            <!--
+              body + display:contents у items: полоски и чипы в одном wrap-потоке,
+              закрывающая | не наезжает, а уходит за последний чип / на следующую строку.
+            -->
+            <div class="chart-bar__body">
+              <span class="chart-bar__pipe chart-bar__pipe--start" aria-hidden="true" />
 
-            <div class="chart-bar__items" :class="{ 'chart-bar__items--dragging': drag?.kind === 'item' }">
-              <button
-                type="button"
-                class="chart-caret-slot"
-                :class="{ 'chart-caret-slot--on': isInsertActive(section.id, bar.id, 0) }"
-                data-insert-slot
-                :data-bar-id="bar.id"
-                data-index="0"
-                :aria-label="t('chart.addChord')"
-                @click.stop="selectInsert(section.id, bar.id, 0)"
-              >
-                <span v-if="isInsertActive(section.id, bar.id, 0)" class="chart-caret" aria-hidden="true" />
-              </button>
-
-              <template v-for="(item, itemIndex) in bar.items" :key="item.id">
-                <button
-                  type="button"
-                  class="chart-chip"
-                  :class="[
-                    item.kind === 'annotation' ? 'chart-chip--note' : 'chart-chip--chord',
-                    {
-                      'chart-chip--selected': isItemSelected(item.id),
-                      'chart-chip--dragging':
-                        drag?.kind === 'item' && drag.itemId === item.id,
-                      'chart-chip--drop-before': isDropOnItem(item.id, 'before'),
-                      'chart-chip--drop-after': isDropOnItem(item.id, 'after'),
-                      'chart-chip--drop-swap': isDropSwap(item.id),
-                    },
-                  ]"
-                  data-drop-item
-                  :data-item-id="item.id"
-                  :data-section-id="section.id"
-                  :data-bar-id="bar.id"
-                  :data-item-index="itemIndex"
-                  @pointerdown.stop="startItemDrag(section.id, bar.id, item.id, itemIndex, $event)"
-                  @dragstart.prevent
-                  @click.stop="onItemChipClick(section.id, bar.id, item.id, itemIndex)"
-                >
-                  <template v-if="item.kind === 'chord'">
-                    {{ item.symbol }}
-                    <small v-if="item.duration">{{ item.duration.beats }}</small>
-                  </template>
-                  <template v-else>{{ item.text }}</template>
-                </button>
-
+              <div class="chart-bar__items" :class="{ 'chart-bar__items--dragging': drag?.kind === 'item' }">
                 <button
                   type="button"
                   class="chart-caret-slot"
-                  :class="{
-                    'chart-caret-slot--on': isInsertActive(section.id, bar.id, itemIndex + 1),
-                  }"
+                  :class="{ 'chart-caret-slot--on': isInsertActive(section.id, bar.id, 0) }"
                   data-insert-slot
                   :data-bar-id="bar.id"
-                  :data-index="itemIndex + 1"
-                  :aria-label="t('chart.insertHere')"
-                  @click.stop="selectInsert(section.id, bar.id, itemIndex + 1)"
+                  data-index="0"
+                  :aria-label="t('chart.addChord')"
+                  @click.stop="selectInsert(section.id, bar.id, 0)"
                 >
-                  <span
-                    v-if="isInsertActive(section.id, bar.id, itemIndex + 1)"
-                    class="chart-caret"
-                    aria-hidden="true"
-                  />
+                  <span v-if="isInsertActive(section.id, bar.id, 0)" class="chart-caret" aria-hidden="true" />
                 </button>
-              </template>
+
+                <template v-for="(item, itemIndex) in bar.items" :key="item.id">
+                  <button
+                    type="button"
+                    class="chart-chip"
+                    :class="[
+                      item.kind === 'annotation' ? 'chart-chip--note' : 'chart-chip--chord',
+                      {
+                        'chart-chip--pipe': item.kind === 'annotation' && item.text === '|',
+                        'chart-chip--selected': isItemSelected(item.id),
+                        'chart-chip--dragging':
+                          drag?.kind === 'item' && drag.itemId === item.id,
+                        'chart-chip--drop-before': isDropOnItem(item.id, 'before'),
+                        'chart-chip--drop-after': isDropOnItem(item.id, 'after'),
+                        'chart-chip--drop-swap': isDropSwap(item.id),
+                      },
+                    ]"
+                    data-drop-item
+                    :data-item-id="item.id"
+                    :data-section-id="section.id"
+                    :data-bar-id="bar.id"
+                    :data-item-index="itemIndex"
+                    @pointerdown.stop="startItemDrag(section.id, bar.id, item.id, itemIndex, $event)"
+                    @dragstart.prevent
+                    @click.stop="onItemChipClick(section.id, bar.id, item.id, itemIndex)"
+                  >
+                    <template v-if="item.kind === 'chord'">
+                      {{ item.symbol }}
+                      <small v-if="item.duration">{{ item.duration.beats }}</small>
+                    </template>
+                    <span
+                      v-else-if="item.text === '|'"
+                      class="chart-chip__rule"
+                      aria-hidden="true"
+                    />
+                    <template v-else>{{ item.text }}</template>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="chart-caret-slot"
+                    :class="{
+                      'chart-caret-slot--on': isInsertActive(section.id, bar.id, itemIndex + 1),
+                    }"
+                    data-insert-slot
+                    :data-bar-id="bar.id"
+                    :data-index="itemIndex + 1"
+                    :aria-label="t('chart.insertHere')"
+                    @click.stop="selectInsert(section.id, bar.id, itemIndex + 1)"
+                  >
+                    <span
+                      v-if="isInsertActive(section.id, bar.id, itemIndex + 1)"
+                      class="chart-caret"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </template>
+              </div>
+
+              <span class="chart-bar__pipe chart-bar__pipe--end" aria-hidden="true" />
             </div>
-
-            <span class="chart-bar__pipe chart-bar__pipe--end" aria-hidden="true" />
-
-            <button
-              v-if="isBarSelected(section.id, bar.id)"
-              type="button"
-              class="chart-bar__trash"
-              :aria-label="t('chart.deleteBar')"
-              @click.stop="onRemoveBar(section.id, bar.id)"
-            >
-              <AppIcon :name="icons.trash" size="0.85rem" />
-            </button>
           </div>
 
           <div
@@ -1865,7 +1871,7 @@ onBeforeUnmount(() => {
 
     <ChordKeyboard
       :open="keyboardOpen"
-      :can-delete="Boolean(selected?.itemId)"
+      :can-delete="Boolean(selected)"
       @close="closeChrome"
       @chord="onChord"
       @annotation="onAnnotation"
@@ -2161,18 +2167,29 @@ onBeforeUnmount(() => {
 
 .chart-bar {
   position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
+  display: flex;
+  flex: 0 1 auto;
   flex-wrap: nowrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.15rem;
-  width: auto;
+  width: fit-content;
   max-width: 100%;
   min-height: 2.6rem;
   padding: 0.15rem 0.15rem;
   border-radius: var(--app-nest-inner, var(--app-radius));
   cursor: text;
   transition: background-color var(--app-duration) var(--app-ease);
+}
+
+.chart-bar__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0;
+  row-gap: 0.2rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .chart-bar--selected {
@@ -2235,32 +2252,11 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.chart-bar__trash {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.7rem;
-  height: 1.7rem;
-  flex-shrink: 0;
-  margin-left: 0.15rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--app-radius-sm);
-  background: transparent;
-  color: var(--app-muted);
-  cursor: pointer;
-}
-
-.chart-bar__trash:hover {
-  background: color-mix(in srgb, var(--app-danger) 14%, var(--app-surface));
-  color: var(--app-danger);
-}
-
 .chart-bar__pipe {
   flex-shrink: 0;
-  align-self: stretch;
+  align-self: center;
   width: 2px;
-  margin-block: 0.35rem;
+  height: 1.65rem;
   border-radius: 1px;
   background: color-mix(in srgb, var(--app-ink) 55%, transparent);
   user-select: none;
@@ -2271,15 +2267,15 @@ onBeforeUnmount(() => {
 }
 
 .chart-bar__items {
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 0;
+  display: contents;
 }
 
-.chart-bar--empty .chart-bar__items {
+.chart-bar--empty .chart-bar__body {
+  min-width: 1.1rem;
+}
+
+.chart-bar--empty .chart-caret-slot {
+  /* contents: пустой блок всё ещё даёт слот каретки между полосками */
   min-width: 1.1rem;
 }
 
@@ -2402,9 +2398,33 @@ onBeforeUnmount(() => {
 }
 
 .chart-chip--note {
+  justify-content: center;
   background: var(--chart-annotation-bg);
   color: var(--chart-annotation-ink);
   font-size: var(--app-text-md);
+  line-height: 1;
+  padding-block: 0;
+}
+
+.chart-chip--pipe {
+  position: relative;
+  width: 1.15rem;
+  min-width: 1.15rem;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+}
+
+.chart-chip__rule {
+  position: absolute;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--chart-annotation-ink);
 }
 
 .chart-chip--selected {
