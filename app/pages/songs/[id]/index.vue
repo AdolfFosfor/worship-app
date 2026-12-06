@@ -86,7 +86,6 @@ const viewKey = ref('C')
 /** Держим FS между песнями сет-листа (навигация remount'ит страницу). */
 const stageFullscreen = useState('chord-stage-fullscreen', () => false)
 
-const showAddToSetlist = computed(() => workspace.canEditSetlists)
 const showSongManage = computed(() => workspace.canEditSongs)
 const showPersonalNote = computed(() => Boolean(workspace.membership?.id))
 
@@ -535,6 +534,12 @@ const setlistContextId = computed(() => {
   const match = fromPath.value.match(/^\/setlists\/([^/?#]+)$/)
   return match?.[1] ?? null
 })
+
+/** Из сет-листа «В сет» не рисуем — песня уже внутри сета. */
+const showAddToSetlist = computed(
+  () => workspace.canEditSetlists && !setlistContextId.value,
+)
+
 const setlistContext = useState<SetlistWithItems | null>('chord-stage-setlist', () => null)
 
 watch(
@@ -1079,7 +1084,7 @@ const { revealEditable } = useHeaderEditableTitle({
             @click="goSetlistNeighbor('next')"
           >
             <span class="song-view__setlist-peer">{{ setlistNav.nextTitle }}</span>
-            <AppIcon :name="icons.chevronRight" size="1.05rem" />
+            <AppIcon :name="icons.arrowRight" size="1.05rem" />
           </button>
         </div>
       </nav>
