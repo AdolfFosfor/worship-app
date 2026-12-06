@@ -14,6 +14,8 @@ export type SwipeAction = {
  * Горизонтальный свайп:
  * - влево (end) → удаление (commit) или панель кнопок (endActions, как в Telegram)
  * - вправо (start) → доп. действие
+ * - после commit карточка остаётся на peek, пока held (модалка/confirm)
+ * - сильный mid-drag увод → force-commit без отпускания
  * ПК: wheel / Shift+колёсико над строкой.
  * Мобилка: non-passive touchmove, иначе браузер скроллит и рвёт жест.
  */
@@ -34,6 +36,11 @@ const props = withDefaults(
      * действие срабатывает по тапу. Отключает auto-commit влево.
      */
     endActions?: SwipeAction[]
+    /**
+     * Держать peek (кнопка под карточкой), пока открыта модалка.
+     * false → плавно вернуть карточку.
+     */
+    held?: boolean
   }>(),
   {
     disabled: false,
@@ -45,6 +52,7 @@ const props = withDefaults(
     endIcon: undefined,
     startIcon: undefined,
     endActions: undefined,
+    held: false,
   },
 )
 
@@ -63,6 +71,8 @@ const haptics = useHaptics()
 const offset = ref(0)
 const dragging = ref(false)
 const open = ref(false)
+/** Без transition: commit не ждёт пружину карточки */
+const snapInstant = ref(false)
 /** Пока жест горизонтальный/ещё определяется — PTR и edge-swipe на паузе */
 const trackingUi = ref(false)
 const contentEl = ref<HTMLElement | null>(null)
@@ -73,15 +83,24 @@ let tracking = false
 let axis: 'h' | 'v' | null = null
 let armed: 'end' | 'start' | null = null
 let moved = false
+/** Уже сработали end/start в этом жесте (в т.ч. mid-drag force-commit) */
+let gestureLocked = false
 let activePointerId: number | null = null
 let wheelTracking = false
 let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null
+let snapInstantTimer: ReturnType<typeof setTimeout> | null = null
 const EDGE_GUARD = 22
 const AXIS_LOCK = 8
 const WHEEL_START = 6
 const WHEEL_IDLE_MS = 90
 const ACTION_BTN_WIDTH = 88
-const COMMIT_MAX = 104
+/** Ширина видимой кнопки, пока модалка открыта (иконка + подпись + паддинг) */
+const PEEK_WIDTH = 118
+/**
+ * Force-commit mid-drag только на почти полном уводе.
+ * На отпускании хватает обычного threshold (~64px).
+ */
+const FORCE_COMMIT_RATIO = 0.9
 
 const revealMode = computed(() => (props.endActions?.length ?? 0) > 0)
 const revealActions = computed(() => props.endActions ?? [])
@@ -92,9 +111,6 @@ const revealWidth = computed(() => {
 })
 const endSideEnabled = computed(() =>
   revealMode.value ? true : props.endEnabled,
-)
-const maxPull = computed(() =>
-  revealMode.value ? Math.max(revealWidth.value + 28, COMMIT_MAX) : COMMIT_MAX,
 )
 const snapThreshold = computed(() =>
   revealMode.value
@@ -109,7 +125,10 @@ const startIconName = computed(() => props.startIcon ?? icons.playlist)
 
 const contentStyle = computed(() => ({
   transform: offset.value ? `translate3d(${-offset.value}px, 0, 0)` : undefined,
-  transition: dragging.value ? 'none' : 'transform 220ms var(--app-ease)',
+  transition:
+    dragging.value || snapInstant.value
+      ? 'none'
+      : 'transform 220ms var(--app-ease)',
 }))
 
 const showEndAction = computed(
@@ -133,29 +152,60 @@ function clearWheelIdle() {
   }
 }
 
-function reset() {
+function clearSnapInstantTimer() {
+  if (snapInstantTimer !== null) {
+    clearTimeout(snapInstantTimer)
+    snapInstantTimer = null
+  }
+}
+
+function forceCommitPx() {
+  const width = contentEl.value?.offsetWidth ?? 320
+  return Math.round(width * FORCE_COMMIT_RATIO)
+}
+
+function stopGesture() {
   tracking = false
   trackingUi.value = false
   axis = null
   armed = null
-  moved = false
   activePointerId = null
   wheelTracking = false
   clearWheelIdle()
   dragging.value = false
+}
+
+/** Плавный довод до peek — кнопка остаётся, пока held */
+function settleToPeek(dir: 'end' | 'start') {
+  clearSnapInstantTimer()
+  stopGesture()
+  snapInstant.value = false
+  open.value = false
+  offset.value = dir === 'end' ? PEEK_WIDTH : -PEEK_WIDTH
+}
+
+/** Плавный возврат после закрытия модалки */
+function releasePeek() {
+  clearSnapInstantTimer()
+  stopGesture()
+  gestureLocked = false
+  snapInstant.value = false
+  open.value = false
+  offset.value = 0
+}
+
+function reset() {
+  clearSnapInstantTimer()
+  stopGesture()
+  moved = false
+  gestureLocked = false
+  snapInstant.value = false
   open.value = false
   offset.value = 0
 }
 
 function snapOpen() {
-  tracking = false
-  trackingUi.value = false
-  axis = null
-  armed = null
-  activePointerId = null
-  wheelTracking = false
-  clearWheelIdle()
-  dragging.value = false
+  stopGesture()
   open.value = true
   offset.value = revealWidth.value
   haptics.tick()
@@ -168,16 +218,36 @@ function clampSigned(next: number) {
   return v
 }
 
-function rubber(v: number) {
-  const sign = v < 0 ? -1 : 1
-  const abs = Math.abs(v)
-  const cap = maxPull.value
-  const soft = abs <= cap ? abs : cap + (abs - cap) * 0.28
-  return sign * soft
+function fireEnd() {
+  if (gestureLocked || props.disabled) return
+  gestureLocked = true
+  settleToPeek('end')
+  haptics.warning()
+  emit('end')
+  emit('commit')
 }
 
+function fireStart() {
+  if (gestureLocked || props.disabled) return
+  gestureLocked = true
+  settleToPeek('start')
+  haptics.impact('medium')
+  emit('start')
+}
+
+watch(
+  () => props.held,
+  (held, wasHeld) => {
+    if (wasHeld && !held && gestureLocked) {
+      releasePeek()
+    }
+  },
+)
+
+/** Без rubber-cap: свободный улёт; сильный увод → commit ещё в жесте. */
 function applyOffset(next: number) {
-  offset.value = rubber(clampSigned(next))
+  if (gestureLocked) return
+  offset.value = clampSigned(next)
   const abs = Math.abs(offset.value)
   const thr = snapThreshold.value
   if (offset.value >= thr) {
@@ -193,9 +263,25 @@ function applyOffset(next: number) {
   } else if (armed && abs < thr * 0.75) {
     armed = null
   }
+
+  if (revealMode.value) return
+
+  const force = forceCommitPx()
+  if (endSideEnabled.value && offset.value >= force) {
+    fireEnd()
+    return
+  }
+  if (props.startEnabled && offset.value <= -force) {
+    fireStart()
+  }
 }
 
 function commitIfArmed() {
+  // Уже сработали mid-drag — touchend только отпускает трекинг
+  if (gestureLocked) {
+    return
+  }
+
   const thr = snapThreshold.value
   const which =
     offset.value >= thr
@@ -203,7 +289,6 @@ function commitIfArmed() {
       : offset.value <= -thr
         ? 'start'
         : null
-  dragging.value = false
   wheelTracking = false
   tracking = false
   trackingUi.value = false
@@ -213,25 +298,20 @@ function commitIfArmed() {
 
   if (which === 'end' && endSideEnabled.value) {
     if (revealMode.value) {
+      dragging.value = false
       snapOpen()
       return
     }
-    offset.value = 0
-    open.value = false
-    haptics.warning()
-    emit('end')
-    emit('commit')
+    fireEnd()
     return
   }
 
   if (which === 'start' && props.startEnabled) {
-    offset.value = 0
-    open.value = false
-    haptics.impact('medium')
-    emit('start')
+    fireStart()
     return
   }
 
+  dragging.value = false
   // Ниже порога: если уже были открыты — закрыть; иначе дотянуть к 0
   if (revealMode.value && open.value && offset.value > revealWidth.value * 0.55) {
     snapOpen()
@@ -242,6 +322,8 @@ function commitIfArmed() {
 }
 
 function beginTrack(clientX: number, clientY: number) {
+  // Пока модалка держит peek — жест не начинаем
+  if (props.held || gestureLocked) return
   tracking = true
   trackingUi.value = true
   axis = null
@@ -253,7 +335,7 @@ function beginTrack(clientX: number, clientY: number) {
 }
 
 function moveTrack(clientX: number, clientY: number): boolean {
-  if (!tracking || props.disabled || wheelTracking) return false
+  if (!tracking || props.disabled || wheelTracking || gestureLocked) return false
   const dx = clientX - startX
   const dy = clientY - startY
 
@@ -458,7 +540,10 @@ function onWheel(e: WheelEvent) {
 watch(
   () => props.disabled,
   (next) => {
-    if (next) reset()
+    // Не сбрасывать peek, пока модалка держит held
+    if (next && !props.held && !gestureLocked) {
+      reset()
+    }
   },
 )
 
@@ -473,6 +558,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearWheelIdle()
+  clearSnapInstantTimer()
   const el = contentEl.value
   if (!el) return
   el.removeEventListener('touchstart', onTouchStart)
@@ -554,7 +640,9 @@ defineExpose({ reset })
 .swipe-delete {
   position: relative;
   overflow: hidden;
-  border-radius: inherit;
+  /* Не inherit — у родителя часто radius 0, и красная подложка торчит квадратом.
+     В сплошном списке сбрасываем снаружи. */
+  border-radius: var(--app-radius);
   touch-action: pan-y;
   background: var(--app-surface);
   isolation: isolate;
@@ -565,6 +653,7 @@ defineExpose({ reset })
 }
 
 .swipe-delete__action {
+  /* На весь ряд: при оверпулле нет «края» кнопки — сплошная подложка как в Telegram */
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -572,9 +661,9 @@ defineExpose({ reset })
   align-items: center;
   gap: 0.4rem;
   box-sizing: border-box;
-  min-width: 6.5rem;
-  width: 42%;
-  max-width: 10rem;
+  width: auto;
+  min-width: 0;
+  max-width: none;
   color: #fff;
   font-size: var(--app-text-sm);
   font-weight: 650;
@@ -585,20 +674,18 @@ defineExpose({ reset })
 }
 
 .swipe-delete__action--end {
-  left: auto;
-  right: 0;
   justify-content: flex-end;
   padding-left: var(--app-space-4);
   padding-right: calc(var(--app-space-6) + var(--app-safe-right));
+  border-radius: inherit;
   background: var(--app-destructive);
 }
 
 .swipe-delete__action--start {
-  right: auto;
-  left: 0;
   justify-content: flex-start;
   padding-right: var(--app-space-4);
   padding-left: calc(var(--app-space-6) + var(--app-safe-left));
+  border-radius: inherit;
   background: var(--app-accent);
   color: var(--app-accent-contrast);
 }

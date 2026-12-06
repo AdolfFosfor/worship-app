@@ -27,6 +27,7 @@ const { fetchSongs, songs } = useSongs()
 const toast = useToast()
 const { requireDanger, requireConfirm } = useAppConfirm()
 const haptics = useHaptics()
+const swipeHoldId = ref<string | null>(null)
 
 const id = computed(() => String(route.params.id))
 const { peekSetlist } = useSetlistCache()
@@ -606,11 +607,15 @@ async function doRemove(item: SetlistItemWithSong) {
 }
 
 function confirmRemove(item: SetlistItemWithSong) {
+  swipeHoldId.value = item.id
   requireDanger({
     title: t('setlist.removeSongConfirmTitle'),
     message: t('setlist.removeSongConfirmMessage', { title: item.song.title }),
     acceptLabel: t('setlist.ariaRemove'),
     accept: () => doRemove(item),
+    onHide: () => {
+      if (swipeHoldId.value === item.id) swipeHoldId.value = null
+    },
   })
 }
 
@@ -825,6 +830,7 @@ const { revealEditable } = useHeaderEditableTitle({
         >
           <SwipeDeleteRow
             :disabled="!workspace.canEditSetlists || sorting"
+            :held="swipeHoldId === item.id"
             @commit="confirmRemove(item)"
           >
             <div class="setlist-item__row">
@@ -965,6 +971,12 @@ const { revealEditable } = useHeaderEditableTitle({
   position: relative;
   background: var(--app-surface);
   touch-action: manipulation;
+}
+
+.setlist-item :deep(.swipe-delete),
+.setlist-item :deep(.swipe-delete__action--end),
+.setlist-item :deep(.swipe-delete__action--start) {
+  border-radius: 0;
 }
 
 .setlist-item:not(:last-child)::after {

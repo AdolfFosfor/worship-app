@@ -21,6 +21,7 @@ const { syncSongsOnActivate } = useSongsRevision()
 const { fetchSetlists, songInSetlist, addSongToSetlist } = useSetlists()
 const toast = useToast()
 const { requireDanger } = useAppConfirm()
+const swipeHoldId = ref<string | null>(null)
 
 const dateLocaleTag = computed(
   () => ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB',
@@ -187,6 +188,16 @@ const upcomingSetlists = ref<Setlist[]>([])
 const createSetlistOpen = ref(false)
 const createSetlistSheet = ref<{ open: () => void } | null>(null)
 
+function clearSwipeHold(id: string) {
+  if (swipeHoldId.value === id) swipeHoldId.value = null
+}
+
+watch(pickerVisible, (visible) => {
+  if (!visible && pendingSong.value) {
+    clearSwipeHold(pendingSong.value.id)
+  }
+})
+
 function formatSetlistDate(iso: string) {
   try {
     return new Intl.DateTimeFormat(dateLocaleTag.value, {
@@ -201,6 +212,7 @@ function formatSetlistDate(iso: string) {
 
 function confirmDeleteSong(song: Song) {
   if (!workspace.canEditSongs) return
+  swipeHoldId.value = song.id
   requireDanger({
     title: t('songs.deleteConfirmTitle'),
     message: t('songs.deleteConfirmMessage'),
@@ -218,11 +230,13 @@ function confirmDeleteSong(song: Song) {
         })
       }
     },
+    onHide: () => clearSwipeHold(song.id),
   })
 }
 
 async function openAddToSetlist(song: Song) {
   if (!workspace.canEditSetlists) return
+  swipeHoldId.value = song.id
   pendingSong.value = song
   pickerLoading.value = true
   try {
@@ -236,6 +250,7 @@ async function openAddToSetlist(song: Song) {
     pickerVisible.value = true
   } catch (e) {
     pendingSong.value = null
+    clearSwipeHold(song.id)
     toast.add({
       severity: 'error',
       summary: t('common.error'),
@@ -428,6 +443,7 @@ onMounted(() => {
           :disabled="!canSwipeDelete && !canSwipeAdd"
           :end-enabled="canSwipeDelete"
           :start-enabled="canSwipeAdd"
+          :held="swipeHoldId === song.id"
           @end="confirmDeleteSong(song)"
           @start="openAddToSetlist(song)"
         >
@@ -663,6 +679,12 @@ onMounted(() => {
   border-radius: var(--app-radius-pill) !important;
   border: 1px solid var(--app-border) !important;
   background: var(--app-surface) !important;
+}
+
+.songs-swipe,
+.songs-swipe :deep(.swipe-delete__action--end),
+.songs-swipe :deep(.swipe-delete__action--start) {
+  border-radius: 0;
 }
 
 /* AppListRow внутри свайпа всегда :last-child — делитель вешаем на обёртку */

@@ -26,7 +26,6 @@ const form = ref<SongInput>({
 const busy = ref(false)
 const songForm = ref<{ openExtra: (kind: SongExtraKind) => void } | null>(null)
 const extrasMenuOpen = ref(false)
-const extrasMenu = ref<{ toggle: (event: Event) => void; close: () => void } | null>(null)
 
 onMounted(() => {
   if (!workspace.canEditSongs) {
@@ -34,14 +33,13 @@ onMounted(() => {
   }
 })
 
-function toggleExtras(event: Event) {
-  extrasMenu.value?.toggle(event)
+function toggleExtras() {
+  extrasMenuOpen.value = !extrasMenuOpen.value
 }
 
 function pickExtra(kind: SongExtraKind) {
-  // openExtra сначала: proxy-focus в том же жесте, потом закрываем меню
+  // openExtra в том же жесте — proxy-focus; меню закрывает SongExtrasMenu
   songForm.value?.openExtra(kind)
-  extrasMenu.value?.close()
 }
 
 async function save() {
@@ -88,80 +86,7 @@ useAppHeader(() => ({
       </button>
     </AppHeaderTrailing>
 
-    <AppAnchoredMenu
-      ref="extrasMenu"
-      v-model:open="extrasMenuOpen"
-      :label="t('songs.extrasMenuAria')"
-    >
-      <div class="app-create-menu">
-        <button
-          type="button"
-          class="app-create-menu__item app-create-menu__item--lyrics"
-          role="menuitem"
-          @click="pickExtra('lyrics')"
-        >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="icons.documentText" :size="18" />
-          </span>
-          <span class="app-create-menu__label">{{ t('song.extraLyrics') }}</span>
-        </button>
-        <button
-          type="button"
-          class="app-create-menu__item app-create-menu__item--bpm"
-          role="menuitem"
-          @click="pickExtra('bpm')"
-        >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="icons.music" :size="18" />
-          </span>
-          <span class="app-create-menu__label">{{ t('song.fieldBpm') }}</span>
-        </button>
-        <button
-          type="button"
-          class="app-create-menu__item app-create-menu__item--meter"
-          role="menuitem"
-          @click="pickExtra('meter')"
-        >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="icons.notes" :size="18" />
-          </span>
-          <span class="app-create-menu__label">{{ t('song.fieldMeter') }}</span>
-        </button>
-        <button
-          type="button"
-          class="app-create-menu__item app-create-menu__item--types"
-          role="menuitem"
-          @click="pickExtra('types')"
-        >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="icons.tag" :size="18" />
-          </span>
-          <span class="app-create-menu__label">{{ t('song.fieldTypes') }}</span>
-        </button>
-        <button
-          type="button"
-          class="app-create-menu__item app-create-menu__item--themes"
-          role="menuitem"
-          @click="pickExtra('themes')"
-        >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="icons.tagHorizontal" :size="18" />
-          </span>
-          <span class="app-create-menu__label">{{ t('song.fieldThemes') }}</span>
-        </button>
-        <button
-          type="button"
-          class="app-create-menu__item app-create-menu__item--youtube"
-          role="menuitem"
-          @click="pickExtra('youtube')"
-        >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="icons.youtube" :size="18" />
-          </span>
-          <span class="app-create-menu__label">{{ t('song.extraYoutube') }}</span>
-        </button>
-      </div>
-    </AppAnchoredMenu>
+    <SongExtrasMenu v-model:open="extrasMenuOpen" @pick="pickExtra" />
 
     <SongForm
       ref="songForm"

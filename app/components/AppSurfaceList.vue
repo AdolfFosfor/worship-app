@@ -14,4 +14,14 @@
 .app-surface-list :deep(.app-list-row:last-child)::after {
   display: none;
 }
+
+/* Сплошной список: углы клиппит оболочка, у строк radius 0 */
+.app-surface-list :deep(> .swipe-delete) {
+  border-radius: 0;
+}
+
+.app-surface-list :deep(> .swipe-delete .swipe-delete__action--end),
+.app-surface-list :deep(> .swipe-delete .swipe-delete__action--start) {
+  border-radius: 0;
+}
 </style>

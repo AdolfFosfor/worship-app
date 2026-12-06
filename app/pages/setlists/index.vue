@@ -23,6 +23,7 @@ const {
 const { syncSetlistsOnActivate } = useSetlistsRevision()
 const toast = useToast()
 const { requireDanger } = useAppConfirm()
+const swipeHoldId = ref<string | null>(null)
 
 /** Пока нет кэша — не показываем пустой список. */
 const pageReady = ref(Boolean(setlists.value.length || upcoming.value))
@@ -155,6 +156,7 @@ function songsCountLabel(count: number) {
 
 function confirmDeleteSetlist(item: Setlist) {
   if (!workspace.canEditSetlists) return
+  swipeHoldId.value = item.id
   requireDanger({
     title: t('setlist.deleteConfirmTitle'),
     message: t('setlist.deleteConfirmMessage'),
@@ -173,6 +175,9 @@ function confirmDeleteSetlist(item: Setlist) {
           life: 4000,
         })
       }
+    },
+    onHide: () => {
+      if (swipeHoldId.value === item.id) swipeHoldId.value = null
     },
   })
 }
@@ -232,6 +237,7 @@ useAppHeader(() => ({
             :key="item.id"
             class="setlists-row-swipe"
             :disabled="!workspace.canEditSetlists"
+            :held="swipeHoldId === item.id"
             @commit="confirmDeleteSetlist(item)"
           >
             <NuxtLink
@@ -297,6 +303,12 @@ useAppHeader(() => ({
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.setlists-row-swipe,
+.setlists-row-swipe :deep(.swipe-delete__action--end),
+.setlists-row-swipe :deep(.swipe-delete__action--start) {
+  border-radius: 0;
 }
 
 .setlists-row-swipe:not(:last-child) :deep(.swipe-delete__content)::after {

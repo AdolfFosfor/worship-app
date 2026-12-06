@@ -15,7 +15,6 @@ const error = ref<string | null>(null)
 const pulseLoading = ref(!pulseSummary.value)
 
 const createMenuOpen = ref(false)
-const createMenu = ref<{ toggle: (event: Event) => void; close: () => void } | null>(null)
 const createSetlistOpen = ref(false)
 const createSetlistSheet = ref<{ open: () => void } | null>(null)
 
@@ -48,12 +47,12 @@ const createOptions = computed(() => {
   return options
 })
 
-function toggleCreateMenu(event: Event) {
-  createMenu.value?.toggle(event)
+function toggleCreateMenu() {
+  createMenuOpen.value = !createMenuOpen.value
 }
 
 async function onCreatePick(option: (typeof createOptions.value)[number]) {
-  createMenu.value?.close()
+  createMenuOpen.value = false
   if (option.kind === 'setlist') {
     createSetlistSheet.value?.open()
     return
@@ -294,12 +293,11 @@ async function commitTitle() {
       </button>
     </AppHeaderTrailing>
 
-    <AppAnchoredMenu
-      ref="createMenu"
+    <AppMenuSheet
       v-model:open="createMenuOpen"
       :label="t('common.create')"
     >
-      <div class="app-create-menu">
+      <div class="app-create-menu" role="menu" :aria-label="t('common.create')">
         <button
           v-for="option in createOptions"
           :key="option.kind"
@@ -309,13 +307,13 @@ async function commitTitle() {
           role="menuitem"
           @click="onCreatePick(option)"
         >
-          <span class="app-create-menu__icon">
-            <AppIcon :name="option.icon" :size="18" />
+          <span class="app-create-menu__icon" aria-hidden="true">
+            <AppIcon :name="option.icon" :size="16" />
           </span>
           <span class="app-create-menu__label">{{ option.label }}</span>
         </button>
       </div>
-    </AppAnchoredMenu>
+    </AppMenuSheet>
 
     <CreateSetlistSheet ref="createSetlistSheet" v-model:open="createSetlistOpen" />
 

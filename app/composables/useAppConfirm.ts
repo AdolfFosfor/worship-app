@@ -10,6 +10,8 @@ type AppConfirmOptions = {
   accept: () => void | Promise<void>
   /** Закрытие / Отмена — для async gate (route leave и т.п.) */
   reject?: () => void | Promise<void>
+  /** После закрытия шита (accept / reject / mask) — снять swipe-peek */
+  onHide?: () => void
 }
 
 /**
@@ -51,7 +53,10 @@ export function useAppConfirm() {
         settle('accept')
       },
       reject: () => settle('reject'),
-      onHide: () => settle('reject'),
+      onHide: () => {
+        settle('reject')
+        options.onHide?.()
+      },
     }
     confirm.require(payload)
   }
