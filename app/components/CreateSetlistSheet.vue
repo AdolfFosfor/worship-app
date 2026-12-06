@@ -127,6 +127,12 @@ async function save() {
   }
 }
 
+/** Выбор даты в календаре — сразу создать, если название уже заполнено. */
+function onDateSelect() {
+  if (!title.value.trim() || busy.value) return
+  void save()
+}
+
 defineExpose({
   open: openSheet,
   close,
@@ -172,6 +178,7 @@ defineExpose({
           :manual-input="false"
           append-to=".app-shell"
           panel-class="create-setlist-datepicker"
+          @date-select="onDateSelect"
         />
       </label>
 
