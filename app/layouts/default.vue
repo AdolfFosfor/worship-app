@@ -725,6 +725,51 @@ const hideNav = computed(() => {
   }
 }
 
+/*
+  Overlay DatePicker (create / setlist header):
+  PrimeVue пишет absolute + top/min-width инлайном.
+  На мобилке left/top от инпута + translate(-safe-bottom) уводили панель вверх
+  и сжимали сетку — фиксируем к колонке shell.
+*/
+.app-shell .p-datepicker-panel.create-setlist-datepicker,
+.app-shell .p-datepicker-panel.setlist-header-datepicker {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  top: 50% !important;
+  bottom: auto !important;
+  inset-inline-start: 50% !important;
+  inset-inline-end: auto !important;
+  inset-block-start: 50% !important;
+  inset-block-end: auto !important;
+  z-index: 1300 !important;
+  width: min(
+    calc(28rem - 2 * var(--app-page-inline)),
+    calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
+  ) !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  max-height: calc(
+    100dvh - var(--app-safe-top) - var(--app-safe-bottom) - 2 * var(--app-page-inline)
+  ) !important;
+  margin: 0 !important;
+  transform: translate(-50%, -50%) !important;
+  translate: none !important;
+  overflow: auto !important;
+  border-radius: var(--app-radius-lg) !important;
+  padding: var(--app-space-3) !important;
+}
+
+@media (min-width: 1100px) {
+  .app-shell .p-datepicker-panel.create-setlist-datepicker,
+  .app-shell .p-datepicker-panel.setlist-header-datepicker {
+    width: min(
+      calc(30rem - 2 * var(--app-page-inline)),
+      calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
+    ) !important;
+  }
+}
+
 .p-datepicker-panel .p-datepicker-header {
   background: transparent !important;
   border-bottom: 0 !important;

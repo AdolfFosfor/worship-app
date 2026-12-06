@@ -1287,33 +1287,5 @@ html.setlist-drag-freeze .app-shell__content {
   overscroll-behavior: none;
 }
 
-.app-shell > .p-datepicker-panel.setlist-header-datepicker,
-.app-shell .p-datepicker-panel.setlist-header-datepicker {
-  position: fixed !important;
-  left: 50% !important;
-  right: auto !important;
-  inset-inline-start: 50% !important;
-  inset-inline-end: auto !important;
-  z-index: 1300 !important;
-  width: min(
-    calc(28rem - 2 * var(--app-page-inline)),
-    calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
-  ) !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  transform: translateX(-50%) !important;
-  translate: 0 calc(-1 * var(--app-safe-bottom));
-  border-radius: var(--app-radius-lg) !important;
-  padding: var(--app-space-3) !important;
-}
-
-@media (min-width: 1100px) {
-  .app-shell > .p-datepicker-panel.setlist-header-datepicker,
-  .app-shell .p-datepicker-panel.setlist-header-datepicker {
-    width: min(
-      calc(30rem - 2 * var(--app-page-inline)),
-      calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
-    ) !important;
-  }
-}
+/* Позиция/ширина панели — в layouts/default.vue (setlist-header-datepicker) */
 </style>
