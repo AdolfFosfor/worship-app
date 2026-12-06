@@ -52,31 +52,16 @@ export interface SongInput {
 
 export type { SongActivity, SongTempo, SongType }
 
-export const COMMON_KEYS = [
-  'C',
-  'C#',
-  'Db',
-  'D',
-  'Eb',
-  'E',
-  'F',
-  'F#',
-  'Gb',
-  'G',
-  'Ab',
-  'A',
-  'Bb',
-  'B',
-  'Cm',
-  'C#m',
-  'Dm',
-  'Ebm',
-  'Em',
-  'Fm',
-  'F#m',
-  'Gm',
-  'Abm',
-  'Am',
-  'Bbm',
-  'Bm',
-] as const
+/** Natural note letters for the key builder. */
+export const KEY_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const
+export type KeyLetter = (typeof KEY_LETTERS)[number]
+
+export const KEY_ACCIDENTALS = ['', '#', 'b'] as const
+export type KeyAccidental = (typeof KEY_ACCIDENTALS)[number]
+
+/** All letter × accidental × major/minor combos from the key builder. */
+export const COMMON_KEYS: readonly string[] = KEY_LETTERS.flatMap((letter) =>
+  KEY_ACCIDENTALS.flatMap((accidental) =>
+    (['', 'm'] as const).map((suffix) => `${letter}${accidental}${suffix}`),
+  ),
+)

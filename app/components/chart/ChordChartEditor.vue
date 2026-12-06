@@ -82,6 +82,12 @@ const emit = defineEmits<{
 }>()
 
 const { revealElement, revealSelector } = useEditorReveal()
+const {
+  trackEl: addSectionsTrackEl,
+  fadeLeft: addSectionsFadeLeft,
+  fadeRight: addSectionsFadeRight,
+  updateEdges: updateAddSectionsEdges,
+} = useScrollEdgeFade()
 
 const history = new ChartHistory()
 const canUndo = ref(false)
@@ -243,6 +249,27 @@ function openKeyboard() {
 
 function closeChrome() {
   keyboardOpen.value = false
+}
+
+/** Клик вне схемы / пилюль секций / самой KB — закрыть клавиатуру (без свайпа). */
+function onKeyboardOutsidePointerDown(event: PointerEvent) {
+  if (!keyboardOpen.value) return
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (
+    target.closest(
+      [
+        '.chord-kb',
+        '.chart-note-sheet',
+        '.chart-editor__score',
+        '.chart-editor__add-sections',
+        '.chart-type-menu',
+      ].join(','),
+    )
+  ) {
+    return
+  }
+  closeChrome()
 }
 
 function revealSelection(opts?: { force?: boolean }) {
@@ -1534,7 +1561,10 @@ function isSectionBlockDrop(sectionId: string, edge: 'before' | 'after') {
 
 watch(keyboardOpen, (open) => {
   if (!open) return
-  void nextTick(() => revealSelection({ force: true }))
+  void nextTick(() => {
+    revealSelection({ force: true })
+    updateAddSectionsEdges()
+  })
 })
 
 watch(
@@ -1562,6 +1592,7 @@ useEventListener(window, 'mousemove', onMouseDragMove, { passive: true, capture:
 useEventListener(window, 'mouseup', onMouseDragUp, { capture: true })
 useEventListener(window, 'keydown', onKeydown)
 useEventListener(document, 'pointerdown', onTypeMenuPointerDown, true)
+useEventListener(document, 'pointerdown', onKeyboardOutsidePointerDown, true)
 
 onBeforeUnmount(() => {
   clearLongPress()
@@ -1592,16 +1623,28 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="chart-editor__add-sections">
-      <button
-        v-for="type in pickableSectionTypes"
-        :key="type"
-        type="button"
-        class="chart-editor__add-pill"
-        @click="onAddSection(type)"
+    <div
+      class="app-h-scroll-fade chart-editor__add-sections-fade"
+      :class="{
+        'app-h-scroll-fade--left': addSectionsFadeLeft,
+        'app-h-scroll-fade--right': addSectionsFadeRight,
+      }"
+    >
+      <div
+        ref="addSectionsTrackEl"
+        class="app-h-scroll-fade__track chart-editor__add-sections"
+        @scroll.passive="updateAddSectionsEdges"
       >
-        + {{ t(`chart.section.${type}`) }}
-      </button>
+        <button
+          v-for="type in pickableSectionTypes"
+          :key="type"
+          type="button"
+          class="chart-editor__add-pill"
+          @click="onAddSection(type)"
+        >
+          + {{ t(`chart.section.${type}`) }}
+        </button>
+      </div>
     </div>
 
     <div class="chart-editor__score">
@@ -2246,8 +2289,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 0.55rem;
-  min-width: 0.55rem;
+  width: 0.9rem;
+  min-width: 0.9rem;
   height: 2.1rem;
   padding: 0;
   border: 0;
@@ -2257,8 +2300,8 @@ onBeforeUnmount(() => {
 }
 
 .chart-caret-slot--on {
-  width: 0.7rem;
-  min-width: 0.7rem;
+  width: 1.05rem;
+  min-width: 1.05rem;
 }
 
 .chart-caret {
@@ -2460,18 +2503,14 @@ onBeforeUnmount(() => {
   font-weight: 750;
 }
 
-.chart-editor__add-sections {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 0.4rem;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
+.chart-editor__add-sections-fade {
+  --app-h-scroll-fade-solid: var(--app-bg);
+  min-width: 0;
 }
 
-.chart-editor__add-sections::-webkit-scrollbar {
-  display: none;
+.chart-editor__add-sections {
+  gap: 0.4rem;
+  overscroll-behavior-x: contain;
 }
 
 .chart-editor__add-pill {

@@ -11,6 +11,7 @@ import {
 } from '~~/shared/songs/library'
 import { icons } from '~/utils/icons'
 import { soundingKey } from '~/utils/music/capo'
+import { formatKeyDisplay } from '~/utils/music/keys'
 import { localTodayKey } from '~/utils/dates'
 import { pluralForm } from '~/utils/i18n/plural'
 
@@ -28,7 +29,7 @@ const dateLocaleTag = computed(
 )
 
 function songMeta(song: { key: string; capo: number; bpm: number | null; timeSignature: string | null }) {
-  const parts = [soundingKey(song.key, song.capo)]
+  const parts = [formatKeyDisplay(soundingKey(song.key, song.capo))]
   if (song.bpm) parts.push(String(song.bpm))
   if (song.timeSignature) parts.push(song.timeSignature)
   return parts.join(' · ')

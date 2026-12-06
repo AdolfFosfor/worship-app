@@ -120,7 +120,7 @@ onBeforeUnmount(() => {
   background: var(--app-surface);
   color: var(--app-ink);
   border: none;
-  border-radius: 0 0 var(--app-radius-xl) var(--app-radius-xl);
+  border-radius: 0 0 var(--app-radius-lg) var(--app-radius-lg);
   overflow: hidden;
   box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
   /* Absolute overlay ignores shell padding — keep TMA fullscreen insets here */

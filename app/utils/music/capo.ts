@@ -1,4 +1,4 @@
-import { transposeKeyLabel } from './keys'
+import { keyDistance, transposeKeyLabel } from './keys'
 
 export function clampCapo(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value)
@@ -8,7 +8,16 @@ export function clampCapo(value: unknown): number {
 
 /** Concert/sounding key when shapes in `shapeKey` are played with capo. */
 export function soundingKey(shapeKey: string, capo: number): string {
-  return transposeKeyLabel(shapeKey, clampCapo(capo))
+  // DB generated column prefers sharps — keep that spelling stable.
+  return transposeKeyLabel(shapeKey, clampCapo(capo), { forceSharps: true })
+}
+
+/**
+ * Сколько ладов капо, чтобы формы `shapeKey` звучали как `targetSoundingKey`.
+ * 0 — уже совпадает (капо не нужен).
+ */
+export function capoToMatchSounding(shapeKey: string, targetSoundingKey: string): number {
+  return keyDistance(shapeKey, targetSoundingKey)
 }
 
 export function formatCapoLabel(shapeKey: string, capo: number): string {

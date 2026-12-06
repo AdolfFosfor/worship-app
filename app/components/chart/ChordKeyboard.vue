@@ -94,14 +94,11 @@ const recents = ref<string[]>([])
 const favorites = ref<string[]>([])
 const panelEl = ref<HTMLElement | null>(null)
 
-const swipeStartY = ref<number | null>(null)
-const swipeStartT = ref(0)
-const swipeDelta = ref(0)
-const swipeDragging = ref(false)
-
-/** Ниже порог + flick — на телефоне проще свернуть. */
-const CLOSE_PX = 44
-const FLICK_V = 0.35 // px/ms
+const tabOptions = computed(() => [
+  { value: 'chords' as const, label: t('chartKb.tabChords') },
+  { value: 'build' as const, label: t('chartKb.tabBuild') },
+  { value: 'notes' as const, label: t('chartKb.tabNotes') },
+])
 
 function refreshPrefs() {
   recents.value = readRecentChords(userId.value)
@@ -126,13 +123,10 @@ function publishHeight() {
 const sheetStyle = computed(() => ({
   height: 'auto',
   bottom: '0px',
-  transform: `translateY(${Math.max(0, swipeDelta.value)}px)`,
-  transition: swipeDragging.value
-    ? 'none'
-    : 'transform 180ms cubic-bezier(0.32, 0.72, 0, 1)',
 }))
 
-function setTab(next: Tab) {
+function onTabUpdate(next: string | null) {
+  if (next !== 'chords' && next !== 'build' && next !== 'notes') return
   tab.value = next
   if (next !== 'notes') closeNoteSheet()
   void nextTick(() => publishHeight())
@@ -187,9 +181,6 @@ watch(
       refreshPrefs()
       tab.value = 'chords'
       showAllQuick.value = false
-      swipeDelta.value = 0
-      swipeDragging.value = false
-      swipeStartY.value = null
       closeNoteSheet()
     } else {
       closeNoteSheet()
@@ -267,46 +258,6 @@ function favActive(symbol: string) {
   return isFavoriteChord(userId.value, symbol)
 }
 
-function onSwipePointerDown(e: PointerEvent) {
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  // Не стартуем жест с кнопок табов / next / close
-  const t = e.target
-  if (
-    t instanceof Element
-    && t.closest('.chord-kb__tab, .chord-kb__next, .chord-kb__close, .chord-kb__delete')
-  ) {
-    return
-  }
-  swipeStartY.value = e.clientY
-  swipeStartT.value = performance.now()
-  swipeDelta.value = 0
-  swipeDragging.value = true
-  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
-}
-
-function onSwipePointerMove(e: PointerEvent) {
-  if (swipeStartY.value == null) return
-  const raw = Math.max(0, e.clientY - swipeStartY.value)
-  // Лёгкое сопротивление после ~72px — жест не «прыгает»
-  swipeDelta.value = raw < 72 ? raw : 72 + (raw - 72) * 0.4
-}
-
-function onSwipePointerUp(e: PointerEvent) {
-  if (swipeStartY.value == null) return
-  const dy = Math.max(0, e.clientY - swipeStartY.value)
-  const dt = Math.max(16, performance.now() - swipeStartT.value)
-  const velocity = dy / dt
-  const shouldClose = dy >= CLOSE_PX || (dy >= 18 && velocity >= FLICK_V)
-  swipeStartY.value = null
-  swipeDragging.value = false
-  if (shouldClose) {
-    swipeDelta.value = 0
-    emit('close')
-    return
-  }
-  swipeDelta.value = 0
-}
-
 function expandQuick() {
   showAllQuick.value = true
 }
@@ -333,78 +284,44 @@ function expandQuick() {
       :aria-label="t('chartKb.ariaPanel')"
       @pointerdown.stop
     >
-      <div
-        class="chord-kb__grab"
-        @pointerdown="onSwipePointerDown"
-        @pointermove="onSwipePointerMove"
-        @pointerup="onSwipePointerUp"
-        @pointercancel="onSwipePointerUp"
-      >
-        <button
-          type="button"
-          class="chord-kb__handle"
-          :aria-label="t('common.close')"
-          @click="emit('close')"
-        />
-
-        <div class="chord-kb__chrome">
-          <div class="chord-kb__top">
-            <button
-              type="button"
-              class="chord-kb__close"
-              :aria-label="t('common.close')"
-              @pointerdown.stop
-              @click="emit('close')"
-            >
-              <AppIcon :name="icons.close" size="1.05rem" />
-            </button>
-            <button
-              type="button"
-              class="chord-kb__next"
-              :aria-label="t('chart.addBar')"
-              @pointerdown.stop
-              @click="emit('nextBar')"
-            >
-              {{ t('chart.addBar') }}
-            </button>
-            <button
-              type="button"
-              class="chord-kb__delete"
-              :disabled="!canDelete"
-              :aria-label="t('chartKb.deleteItem')"
-              @pointerdown.stop
-              @click="emit('delete')"
-            >
-              <AppIcon :name="icons.trash" size="1.05rem" />
-            </button>
-          </div>
-          <div class="chord-kb__tabs" role="tablist" @pointerdown.stop>
-            <button
-              type="button"
-              class="chord-kb__tab"
-              :class="{ 'chord-kb__tab--on': tab === 'chords' }"
-              @click="setTab('chords')"
-            >
-              {{ t('chartKb.tabChords') }}
-            </button>
-            <button
-              type="button"
-              class="chord-kb__tab"
-              :class="{ 'chord-kb__tab--on': tab === 'build' }"
-              @click="setTab('build')"
-            >
-              {{ t('chartKb.tabBuild') }}
-            </button>
-            <button
-              type="button"
-              class="chord-kb__tab"
-              :class="{ 'chord-kb__tab--on': tab === 'notes' }"
-              @click="setTab('notes')"
-            >
-              {{ t('chartKb.tabNotes') }}
-            </button>
-          </div>
+      <div class="chord-kb__chrome">
+        <div class="chord-kb__top">
+          <button
+            type="button"
+            class="chord-kb__close"
+            :aria-label="t('common.close')"
+            @pointerdown.stop
+            @click="emit('close')"
+          >
+            <AppIcon :name="icons.close" size="1.15rem" />
+          </button>
+          <button
+            type="button"
+            class="chord-kb__next"
+            :aria-label="t('chart.addBar')"
+            @pointerdown.stop
+            @click="emit('nextBar')"
+          >
+            {{ t('chart.addBar') }}
+          </button>
+          <button
+            type="button"
+            class="chord-kb__delete"
+            :disabled="!canDelete"
+            :aria-label="t('chartKb.deleteItem')"
+            @pointerdown.stop
+            @click="emit('delete')"
+          >
+            <AppIcon :name="icons.trash" size="1.15rem" />
+          </button>
         </div>
+        <AppSegmentedControl
+          class="chord-kb__tabs"
+          :model-value="tab"
+          :options="tabOptions"
+          :aria-label="t('chartKb.ariaPanel')"
+          @update:model-value="onTabUpdate"
+        />
       </div>
 
       <div class="chord-kb__body">
@@ -697,45 +614,13 @@ function expandQuick() {
   transition: none;
 }
 
-.chord-kb__grab {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  touch-action: none;
-  margin-bottom: var(--app-space-2);
-  cursor: grab;
-}
-
-.chord-kb__handle {
-  align-self: stretch;
-  width: 100%;
-  height: 1.65rem;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  cursor: grab;
-  touch-action: none;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.chord-kb__handle::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 2.5rem;
-  height: 0.3rem;
-  border-radius: 999px;
-  background: var(--app-border-strong);
-  transform: translate(-50%, -50%);
-}
-
 .chord-kb__chrome {
   display: flex;
   flex-direction: column;
   gap: var(--app-space-2);
   flex-shrink: 0;
+  margin-bottom: var(--app-space-2);
+  padding-top: var(--app-space-2);
 }
 
 .chord-kb__top {
@@ -743,34 +628,12 @@ function expandQuick() {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--app-space-2);
+  margin-bottom: var(--app-space-1);
 }
 
 .chord-kb__tabs {
-  display: flex;
   width: 100%;
   min-width: 0;
-  padding: 0.12rem;
-  border-radius: var(--app-radius-pill);
-  background: var(--app-hover);
-}
-
-.chord-kb__tab {
-  flex: 1;
-  min-height: 1.7rem;
-  border: 0;
-  border-radius: var(--app-radius-pill);
-  background: transparent;
-  color: var(--app-muted);
-  font: inherit;
-  font-size: var(--app-text-2xs);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.chord-kb__tab--on {
-  background: var(--app-bg);
-  color: var(--app-ink);
-  box-shadow: var(--app-shadow-soft);
 }
 
 .chord-kb__delete,
@@ -779,37 +642,37 @@ function expandQuick() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 1.7rem;
+  min-height: 2.15rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius);
   background: var(--app-hover);
   color: var(--app-ink);
   font: inherit;
-  font-size: var(--app-text-2xs);
+  font-size: var(--app-text-xs);
   font-weight: 700;
   cursor: pointer;
 }
 
 .chord-kb__close {
   justify-self: start;
-  width: 1.7rem;
+  width: 2.15rem;
   padding: 0;
 }
 
 .chord-kb__next {
   justify-self: center;
-  min-width: 7.5rem;
-  min-height: 2rem;
-  padding: 0 1.1rem;
+  min-width: 8.25rem;
+  min-height: 2.35rem;
+  padding: 0 1.2rem;
   color: var(--app-accent-text);
-  font-size: var(--app-text-xs);
+  font-size: var(--app-text-sm);
   font-weight: 750;
   white-space: nowrap;
 }
 
 .chord-kb__delete {
   justify-self: end;
-  width: 1.7rem;
+  width: 2.15rem;
   padding: 0;
   color: var(--app-destructive);
 }

@@ -43,10 +43,18 @@ const dirty = computed(
   () => baseline.value != null && fingerprint(form.value) !== baseline.value,
 )
 
-/** Сохраняем контекст сет-листа (from/key) при выходе из редактора. */
-function songViewTarget() {
+/**
+ * Контекст сет-листа при выходе из редактора.
+ * После смены key/capo не тащим stale `?key=` — иначе stage залипает на старой тональности.
+ */
+function songViewTarget(opts?: { dropKey?: boolean }) {
   const from = safeInternalPath(route.query.from, '')
-  const key = typeof route.query.key === 'string' ? route.query.key : ''
+  const key =
+    opts?.dropKey
+      ? ''
+      : typeof route.query.key === 'string'
+        ? route.query.key
+        : ''
   return {
     path: `/songs/${id.value}`,
     query: {
@@ -93,10 +101,15 @@ function errorDetail(e: unknown): string {
 async function save() {
   busy.value = true
   try {
+    const before = baseline.value ? (JSON.parse(baseline.value) as SongInput) : null
+    const keyOrCapoChanged = Boolean(
+      before
+      && (before.key !== form.value.key || before.capo !== form.value.capo),
+    )
     await updateSong(id.value, form.value)
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2000 })
     // replace: иначе view→edit→view и Back в TMA зацикливается
-    await navigateTo(songViewTarget(), { replace: true })
+    await navigateTo(songViewTarget({ dropKey: keyOrCapoChanged }), { replace: true })
   } catch (e) {
     toast.add({
       severity: 'error',

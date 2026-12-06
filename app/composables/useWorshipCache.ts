@@ -19,6 +19,9 @@ export function useSongCache() {
     let changed = false
     for (const song of songs) {
       if (next[song.id] === song) continue
+      // Не откатывать свежий updateSong вложенным song из сет-листа
+      const prev = next[song.id]
+      if (prev && prev.updatedAt > song.updatedAt) continue
       next[song.id] = song
       changed = true
     }
@@ -67,7 +70,44 @@ export function useSetlistCache() {
     setlistById.value = {}
   }
 
-  return { setlistById, peekSetlist, rememberSetlist, forgetSetlist, clearSetlists }
+  /** После updateSong — патч nested song в кэше сет-листов / upcoming stage. */
+  function patchSongInSetlists(song: Song) {
+    let changed = false
+    const next: Record<string, SetlistWithItems> = { ...setlistById.value }
+    for (const [id, setlist] of Object.entries(next)) {
+      let touched = false
+      const items = setlist.items.map((item) => {
+        if (item.songId !== song.id && item.song.id !== song.id) return item
+        touched = true
+        return { ...item, song }
+      })
+      if (!touched) continue
+      next[id] = { ...setlist, items }
+      changed = true
+    }
+    if (changed) setlistById.value = next
+
+    const stageSetlist = useState<SetlistWithItems | null>('chord-stage-setlist', () => null)
+    if (stageSetlist.value?.items.some((item) => item.songId === song.id || item.song.id === song.id)) {
+      stageSetlist.value = {
+        ...stageSetlist.value,
+        items: stageSetlist.value.items.map((item) =>
+          item.songId === song.id || item.song.id === song.id
+            ? { ...item, song }
+            : item,
+        ),
+      }
+    }
+  }
+
+  return {
+    setlistById,
+    peekSetlist,
+    rememberSetlist,
+    forgetSetlist,
+    clearSetlists,
+    patchSongInSetlists,
+  }
 }
 
 /**

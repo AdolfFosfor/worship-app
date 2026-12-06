@@ -16,7 +16,7 @@ import {
   songThemeMessageKey,
   songTypeMessageKey,
 } from '~~/shared/songs/library'
-import { KEY_OPTIONS, keyDistance } from '~/utils/music/keys'
+import { formatKeyDisplay, keyDistance } from '~/utils/music/keys'
 import { transposeChart } from '~/utils/music/chart'
 import { transposeText } from '~/utils/music/transpose'
 import { icons } from '~/utils/icons'
@@ -310,7 +310,7 @@ function addCustomMeter() {
   closeSheet()
 }
 
-export type SongExtraKind = 'lyrics' | 'youtube' | 'bpm' | 'types' | 'themes' | 'meter'
+export type SongExtraKind = 'lyrics' | 'youtube' | 'bpm' | 'types' | 'themes' | 'meter' | 'key'
 
 const sheetKind = ref<SongExtraKind | null>(null)
 const sheetDraft = ref('')
@@ -326,25 +326,44 @@ const pendingSheetFocus = ref(false)
 
 const sheetOpen = computed(() => sheetKind.value != null)
 
-const sheetChoices = computed(
-  () => sheetKind.value === 'types' || sheetKind.value === 'themes' || sheetKind.value === 'meter',
+/** expanded — высокий sheet; key — компактная сетка без chrome */
+const sheetExpanded = computed(
+  () =>
+    sheetKind.value === 'types'
+    || sheetKind.value === 'themes'
+    || sheetKind.value === 'meter',
 )
 
-const sheetTitle = computed(() => {
+/** Без визуального заголовка — подпись только в aria-label. */
+const sheetTitle = computed(() => '')
+
+const sheetAriaLabel = computed(() => {
+  if (sheetKind.value === 'key') return t('song.fieldKey')
   if (sheetKind.value === 'youtube') return t('song.sheetYoutube')
   if (sheetKind.value === 'bpm') return t('song.sheetBpm')
   if (sheetKind.value === 'types') return t('song.fieldTypes')
   if (sheetKind.value === 'themes') return t('song.fieldThemes')
   if (sheetKind.value === 'meter') return t('song.fieldMeter')
-  return t('song.sheetLyrics')
+  if (sheetKind.value === 'lyrics') return t('song.sheetLyrics')
+  return ''
 })
 
 const sheetConfirmLabel = computed(() => {
   if (!sheetKind.value) return null
-  if (sheetKind.value === 'types' || sheetKind.value === 'themes' || sheetKind.value === 'meter') {
+  if (sheetKind.value === 'key') return t('common.save')
+  if (
+    sheetKind.value === 'types'
+    || sheetKind.value === 'themes'
+    || sheetKind.value === 'meter'
+  ) {
     return t('common.done')
   }
   return t('common.save')
+})
+
+const sheetConfirmBadge = computed(() => {
+  if (sheetKind.value !== 'key') return null
+  return formatKeyDisplay(form.value.key || 'C')
 })
 
 function sheetField(): HTMLInputElement | HTMLTextAreaElement | null {
@@ -353,6 +372,7 @@ function sheetField(): HTMLInputElement | HTMLTextAreaElement | null {
   if (sheetKind.value === 'types') return typeInput.value
   if (sheetKind.value === 'themes') return themeInput.value
   if (sheetKind.value === 'meter') return meterInput.value
+  if (sheetKind.value === 'key') return null
   return lyricsInput.value
 }
 
@@ -500,37 +520,29 @@ defineExpose({
     class="song-form"
     @submit.prevent="showSave && canSubmit && !$props.busy && emit('submit')"
   >
-    <label class="song-form__field">
-      <span>{{ t('song.fieldTitle') }}</span>
-      <InputText
-        :model-value="form.title"
-        class="w-full"
-        :placeholder="t('song.titlePlaceholder')"
-        @update:model-value="patch('title', String($event ?? ''))"
-      />
-    </label>
-
-    <div class="song-form__meta">
-      <label class="song-form__field song-form__field--key">
-        <span>{{ t('song.fieldKey') }}</span>
-        <Select
-          :model-value="form.key"
-          :options="KEY_OPTIONS"
-          option-label="label"
-          option-value="value"
+    <div class="song-form__head">
+      <label class="song-form__field song-form__field--title">
+        <span>{{ t('song.fieldTitle') }}</span>
+        <InputText
+          :model-value="form.title"
           class="w-full"
-          @update:model-value="onKeyChange(String($event))"
+          :placeholder="t('song.titlePlaceholder')"
+          @update:model-value="patch('title', String($event ?? ''))"
         />
       </label>
-      <div class="song-form__field song-form__field--capo">
-        <span>{{ t('song.fieldCapo') }}</span>
-        <CapoStepper
-          :model-value="form.capo ?? 0"
-          @update:model-value="patch('capo', $event)"
-        />
+      <div class="song-form__field song-form__field--key">
+        <span>{{ t('song.fieldKey') }}</span>
+        <button
+          type="button"
+          class="song-form__key-btn"
+          :aria-label="t('song.fieldKey')"
+          :aria-expanded="sheetKind === 'key'"
+          @click="openExtra('key')"
+        >
+          {{ formatKeyDisplay(form.key) }}
+        </button>
       </div>
     </div>
-    <p class="song-form__hint">{{ t('song.capoHint') }}</p>
 
     <div v-if="factsVisible" class="app-fact-row" role="group">
       <button
@@ -664,8 +676,10 @@ defineExpose({
     <AppTopSheet
       :open="shellUiActive && formRouteActive && sheetOpen"
       :title="sheetTitle"
-      :expanded="sheetChoices"
+      :expanded="sheetExpanded"
       :confirm-label="sheetConfirmLabel"
+      :confirm-badge="sheetConfirmBadge"
+      :aria-label="sheetAriaLabel"
       @dismiss="confirmSheet"
       @confirm="confirmSheet"
       @after-enter="onSheetAfterEnter"
@@ -792,6 +806,9 @@ defineExpose({
           @keydown="onMeterKeydown"
         >
       </div>
+      <div v-show="sheetKind === 'key'" class="app-top-sheet__choices song-form__key-sheet">
+        <SongKeyPicker :model-value="form.key" @update:model-value="onKeyChange" />
+      </div>
     </AppTopSheet>
   </form>
 </template>
@@ -818,9 +835,8 @@ defineExpose({
   padding-bottom: calc(3.25rem + var(--app-space-5));
 }
 
-.song-form__meta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.song-form__head {
+  display: flex;
   align-items: end;
   gap: var(--app-space-2);
 }
@@ -834,6 +850,45 @@ defineExpose({
   color: var(--app-section-header);
 }
 
+.song-form__field--title {
+  flex: 1;
+  min-width: 0;
+}
+
+.song-form__field--key {
+  flex: 0 0 auto;
+}
+
+.song-form__key-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 4.75rem;
+  min-height: 2.875rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    border-color var(--app-duration) var(--app-ease),
+    background-color var(--app-duration) var(--app-ease);
+}
+
+.song-form__key-btn:hover {
+  border-color: var(--app-border-strong);
+}
+
+.song-form__key-btn:active {
+  background: var(--app-press);
+}
+
 .song-form__field--chart,
 .song-form__field--lyrics {
   gap: var(--app-space-2);
@@ -841,13 +896,6 @@ defineExpose({
 
 .song-form__modes {
   margin: 0.05rem 0 0.15rem;
-}
-
-.song-form__hint {
-  margin: -0.15rem 0 0;
-  font-size: var(--app-text-2xs);
-  font-weight: 500;
-  color: var(--app-muted);
 }
 
 .app-fact-row .app-fact {
@@ -943,6 +991,10 @@ defineExpose({
   min-height: 2.75rem;
   padding: 0.55rem 0.75rem;
   border-radius: var(--app-radius-lg);
+}
+
+.song-form__key-sheet {
+  gap: var(--app-space-3);
 }
 
 @media (hover: hover) and (pointer: fine) {

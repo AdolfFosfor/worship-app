@@ -2,8 +2,8 @@
 import type { Setlist, SetlistWithItems, Song, SongLyricsDoc } from '~~/shared/types'
 import type { StagePlaylistInfo } from '~/components/chart/ChordStageView.vue'
 import { icons } from '~/utils/icons'
-import { clampCapo, soundingKey } from '~/utils/music/capo'
-import { readCapoViewPrefs, writeCapoViewPrefs } from '~/utils/music/capoViewPrefs'
+import { capoToMatchSounding, soundingKey } from '~/utils/music/capo'
+import { readKeyViewPrefs, writeKeyViewPrefs } from '~/utils/music/keyViewPrefs'
 import {
   chartFromProgressionAndLyrics,
   isPlainProgression,
@@ -11,7 +11,7 @@ import {
   normalizeLegacyChordsText,
   transposeChart,
 } from '~/utils/music/chart'
-import { keyDistance, transposeKeyLabel } from '~/utils/music/keys'
+import { formatKeyDisplay, keyDistance, keysEqualPitch } from '~/utils/music/keys'
 import { transposeText } from '~/utils/music/transpose'
 import {
   autoPlaceAllBlocks,
@@ -39,6 +39,7 @@ const dateLocaleTag = computed(
   () => ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB',
 )
 const { getSong, peekSong, updateSong } = useSongs()
+const { songById } = useSongCache()
 const { syncSongsOnActivate } = useSongsRevision()
 const { fetchSetlists, songInSetlist, addSongToSetlist, getSetlist } = useSetlists()
 const { rememberSetlist, peekSetlist } = useSetlistCache()
@@ -80,12 +81,8 @@ function openCreateSetlistFromPicker() {
   createSetlistSheet.value?.open()
 }
 
-/** Concert/sounding key (fixed for this view; capo only changes shapes). */
-const viewSounding = ref('C')
-/** Capo fret used when the capo panel is open. */
-const viewCapo = ref(0)
-/** Capo controls hidden by default — open via the round button. */
-const capoOpen = ref(false)
+/** Тональность на экране просмотра — ± мутирует схему. */
+const viewKey = ref('C')
 /** Держим FS между песнями сет-листа (навигация remount'ит страницу). */
 const stageFullscreen = useState('chord-stage-fullscreen', () => false)
 
@@ -100,15 +97,20 @@ const personalNoteSheetTitle = computed(() => {
   return t('song.personalNoteTrackTitle')
 })
 
-const capoToggleAria = computed(() =>
-  capoBadge.value
-    ? t('capo.ariaWithFret', { n: capoBadge.value })
-    : t('song.fieldCapo'),
-)
-
 const originalSounding = computed(() =>
   song.value ? soundingKey(song.value.key, song.value.capo) : '',
 )
+
+/**
+ * При сдвиге степпера: капо, с которым текущие формы звучат как оригинал.
+ * 0 — тональность не меняли или капо не нужен.
+ */
+const viewCapoForOriginal = computed(() => {
+  if (!song.value) return 0
+  if (keysEqualPitch(viewKey.value, song.value.key)) return 0
+  const frets = capoToMatchSounding(viewKey.value, originalSounding.value)
+  return frets > 0 ? frets : 0
+})
 
 const libraryTempo = computed(() => {
   if (!song.value?.bpm) return null
@@ -139,21 +141,9 @@ const libraryFactsVisible = computed(
   () => Boolean(libraryTempo.value || libraryMeter.value),
 )
 
-const capoBadge = computed(() => {
-  const fret = capoOpen.value ? clampCapo(viewCapo.value) : (song.value?.capo ?? 0)
-  return fret > 0 ? String(fret) : null
-})
-
-/** Chord shapes needed so that `viewSounding` rings at `viewCapo`. */
-const viewShapeKey = computed(() =>
-  transposeKeyLabel(viewSounding.value, -clampCapo(viewCapo.value)),
-)
-
 const semitones = computed(() => {
   if (!song.value) return 0
-  // Closed: concert pitch without capo shapes. Open: shapes for current capo.
-  const target = capoOpen.value ? viewShapeKey.value : viewSounding.value
-  return keyDistance(song.value.key, target)
+  return keyDistance(song.value.key, viewKey.value)
 })
 
 const displayChords = computed(() =>
@@ -657,29 +647,20 @@ function goSetlistNeighbor(dir: 'prev' | 'next') {
   })
 }
 
-function persistCapoView() {
+function persistKeyView() {
   if (!song.value) return
-  writeCapoViewPrefs(song.value.id, {
-    open: capoOpen.value,
-    capo: clampCapo(viewCapo.value),
-  })
+  writeKeyViewPrefs(song.value.id, { key: viewKey.value })
 }
 
 function syncViewFromSong(next: Song) {
   const keyFromQuery = typeof route.query.key === 'string' ? route.query.key : null
-  const saved = readCapoViewPrefs(next.id)
-  if (saved) {
-    capoOpen.value = saved.open
-    viewCapo.value = saved.capo
-  } else {
-    capoOpen.value = false
-    viewCapo.value = next.capo
-  }
-  // Setlist may pass the shape key used there — convert to sounding with song capo
+  const saved = readKeyViewPrefs(next.id)
   if (keyFromQuery) {
-    viewSounding.value = soundingKey(keyFromQuery, next.capo)
+    viewKey.value = keyFromQuery
+  } else if (saved) {
+    viewKey.value = saved.key
   } else {
-    viewSounding.value = soundingKey(next.key, next.capo)
+    viewKey.value = next.key
   }
 }
 
@@ -845,14 +826,9 @@ async function commitTitle() {
   }
 }
 
-function toggleCapoPanel() {
-  capoOpen.value = !capoOpen.value
-  persistCapoView()
-}
-
-watch(viewCapo, () => {
+watch(viewKey, () => {
   if (!song.value) return
-  persistCapoView()
+  persistKeyView()
 })
 
 function formatSetlistDate(iso: string) {
@@ -937,10 +913,34 @@ onMounted(() => {
   void load()
 })
 
+/** KeepAlive: подтянуть свежий кэш после edit (key/capo/chart), не только при смене id. */
+function applyCachedSong() {
+  const cached = peekSong(id.value)
+  if (!cached) return false
+  if (cached === song.value) return true
+  song.value = cached
+  syncViewFromSong(cached)
+  return true
+}
+
 onActivated(() => {
-  // KeepAlive: другая песня в этом инстансе или устаревший кэш
-  if (song.value?.id !== id.value) void load({ quiet: true })
+  applyCachedSong()
+  if (song.value?.id !== id.value) {
+    void load({ quiet: true })
+    return
+  }
+  // Ревизия уже бампнута updateSong — quiet force подтянет БД, peek уже показал новое
+  void load({ quiet: true })
 })
+
+watch(
+  () => songById.value[id.value],
+  (cached) => {
+    if (!cached || cached === song.value) return
+    song.value = cached
+    syncViewFromSong(cached)
+  },
+)
 
 async function openSetlistPicker() {
   pickerLoading.value = true
@@ -980,8 +980,7 @@ async function addToSetlist(setlist: Setlist) {
       return
     }
 
-    const overrideKey =
-      viewShapeKey.value !== song.value.key ? viewShapeKey.value : null
+    const overrideKey = viewKey.value !== song.value.key ? viewKey.value : null
     await addSongToSetlist(setlist.id, song.value.id, overrideKey)
     pickerVisible.value = false
     toast.add({
@@ -1102,30 +1101,19 @@ const { revealEditable } = useHeaderEditableTitle({
         <div class="song-view__row song-view__row--head">
           <div class="song-view__copy">
             <p v-if="song.artist" class="song-view__artist">{{ song.artist }}</p>
-            <span class="song-view__label">{{ t('songs.originalKey') }}</span>
-            <p class="song-view__original">{{ originalSounding }}</p>
+            <div class="song-view__original-row">
+              <p class="song-view__original">{{ formatKeyDisplay(originalSounding) }}</p>
+              <span
+                v-if="viewCapoForOriginal"
+                class="song-view__capo-badge"
+              >{{ t('song.capoFret', { n: viewCapoForOriginal }) }}</span>
+            </div>
           </div>
-          <button
-            type="button"
-            class="song-view__capo-btn app-ring-hover"
-            :class="{ 'song-view__capo-btn--open': capoOpen }"
-            :aria-label="capoToggleAria"
-            :aria-expanded="capoOpen"
-            @click="toggleCapoPanel"
-          >
-            <AppIcon :name="icons.capo" class="song-view__capo-btn-icon" size="1.25rem" />
-            <span v-if="capoBadge" class="song-view__capo-badge">{{ capoBadge }}</span>
-          </button>
-        </div>
-
-        <div v-if="capoOpen" class="song-view__capo-panel">
-          <div class="song-view__row song-view__row--controls">
-            <span class="song-view__label">{{ t('song.fieldCapo') }}</span>
-            <CapoStepper v-model="viewCapo" />
-          </div>
-          <p v-if="viewCapo > 0" class="song-view__shapes">
-            {{ t('songs.shapesOnFretboard') }} <strong>{{ viewShapeKey }}</strong>
-          </p>
+          <KeyStepper
+            v-model="viewKey"
+            :original="song.key"
+            class="song-view__key-stepper"
+          />
         </div>
 
         <PersonalNoteCue
@@ -1763,14 +1751,6 @@ const { revealEditable } = useHeaderEditableTitle({
   min-width: 0;
 }
 
-.song-view__label {
-  font-size: var(--app-text-xs);
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--app-section-header);
-}
-
 .song-view__artist {
   margin: 0 0 0.35rem;
   font-size: var(--app-text-sm);
@@ -1779,12 +1759,38 @@ const { revealEditable } = useHeaderEditableTitle({
   color: var(--app-muted);
 }
 
+.song-view__original-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
 .song-view__original {
   margin: 0;
   font-size: var(--app-text-2xl);
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--app-ink);
+  line-height: 1;
+}
+
+.song-view__capo-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.45rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--app-radius-sm);
+  background: color-mix(in srgb, var(--app-accent) 12%, var(--app-bg));
+  color: var(--app-accent-text);
+  font-size: var(--app-text-xs);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: translateY(0.1rem);
 }
 
 .song-view__library-facts {
@@ -1797,78 +1803,13 @@ const { revealEditable } = useHeaderEditableTitle({
   padding-inline: var(--app-page-inline);
 }
 
-.song-view__capo-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
+.song-view__key-stepper {
   flex-shrink: 0;
-  border: 0;
-  border-radius: var(--app-radius-pill);
-  background: var(--app-hover);
-  color: var(--app-accent-text);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color var(--app-duration) var(--app-ease),
-    transform var(--app-duration) var(--app-ease),
-    outline-color var(--app-duration) var(--app-ease);
-}
-
-.song-view__capo-btn:active {
-  transform: scale(0.94);
-}
-
-.song-view__capo-btn--open {
-  background: var(--app-accent-muted);
-}
-
-.song-view__capo-btn-icon {
-  display: block;
-}
-
-.song-view__capo-badge {
-  position: absolute;
-  top: -0.2rem;
-  right: -0.2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  padding: 0 0.3rem;
-  border-radius: 999px;
-  background: var(--app-accent);
-  color: var(--app-accent-contrast);
-  font-size: 0.7rem;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.song-view__capo-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-3);
-  padding-top: var(--app-space-4);
-  border-top: var(--app-hairline) solid var(--app-border);
-}
-
-.song-view__shapes {
-  margin: 0;
-  font-size: var(--app-text-sm);
-  color: var(--app-muted);
-}
-
-.song-view__shapes strong {
-  color: var(--app-accent-text);
-  font-weight: 700;
+  align-self: center;
 }
 
 .song-view__track-note {
-  margin-top: var(--app-space-3);
+  margin-top: 0;
 }
 
 .song-view__note-hint {

@@ -19,6 +19,8 @@
   --app-danger: #dc2626;
   --app-warn: #d97706;
   --app-success: #059669;
+  --app-income: #059669;
+  --app-expense: #dc2626;
   --app-info: var(--app-accent-text);
 
   --app-bg: var(--tg-theme-secondary-bg-color, #f2f2f7);
@@ -84,9 +86,20 @@
   --app-text-2xl: 1.625rem;
 
   --app-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --app-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --app-duration-fast: 120ms;
   --app-duration: 160ms;
+  --app-duration-slow: 280ms;
   --app-shadow-soft: 0 1px 2px color-mix(in srgb, #000 4%, transparent),
     0 4px 16px color-mix(in srgb, #000 6%, transparent);
+
+  /* Nested radius system (Daylo) */
+  --app-nest-radius: var(--app-radius-lg);
+  --app-nest-pad: var(--app-space-1);
+  --app-nest-inner: max(
+    0px,
+    calc(var(--app-nest-radius) - var(--app-nest-pad))
+  );
 
   /*
     Safe areas for TMA fullscreen (Bot API 8+):
@@ -149,6 +162,8 @@
   --app-danger: #f87171;
   --app-warn: #fbbf24;
   --app-success: #34d399;
+  --app-income: #34d399;
+  --app-expense: #f87171;
   --app-info: var(--app-accent-text);
 
   --app-bg: var(--tg-theme-secondary-bg-color, #000000);
@@ -339,6 +354,14 @@ textarea {
   border-color: var(--app-border-strong) !important;
 }
 
+/* Label — focusable combobox; без второго кольца поверх рамки select */
+.p-select.p-focus,
+.p-select .p-select-label:focus,
+.p-select .p-select-label:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 /* Внутри surface-панелей — inset fill, иначе поле сливается с панелью */
 .app-panel .p-inputtext,
 .app-panel .p-textarea,
@@ -516,6 +539,91 @@ body {
   border-radius: var(--app-radius-lg);
   background: var(--app-surface);
   overflow: hidden;
+}
+
+/* Оболочка с padding + radius: внутренние через --app-nest-inner (Daylo) */
+.app-nest {
+  --app-nest-radius: var(--app-radius-lg);
+  --app-nest-pad: var(--app-space-1);
+  --app-nest-inner: max(
+    0px,
+    calc(var(--app-nest-radius) - var(--app-nest-pad))
+  );
+
+  box-sizing: border-box;
+  padding: var(--app-nest-pad);
+  border-radius: var(--app-nest-radius);
+  overflow: hidden;
+}
+
+.app-nest__inner {
+  border-radius: var(--app-nest-inner);
+}
+
+/*
+  Фейд — градиентные накладки, не mask-image: в TMA WebView маска на
+  скролл-треке ломает отрисовку (как у AppSegmentedControl / Daylo).
+  --app-h-scroll-fade-solid: цвет подложки (по умолчанию bg; в шитах — surface).
+*/
+.app-h-scroll-fade {
+  --app-h-scroll-fade: 1.15rem;
+  --app-h-scroll-fade-solid: var(--app-bg);
+
+  position: relative;
+  /* Клип negative margin трека — иначе 2px обрезанной пилюли торчат за ::after/::before */
+  overflow: hidden;
+}
+
+.app-top-sheet .app-h-scroll-fade,
+.app-panel .app-h-scroll-fade {
+  --app-h-scroll-fade-solid: var(--app-surface);
+}
+
+.app-h-scroll-fade::before,
+.app-h-scroll-fade::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: var(--app-h-scroll-fade);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--app-duration) var(--app-ease-out);
+}
+
+.app-h-scroll-fade::before {
+  left: 0;
+  background: linear-gradient(to right, var(--app-h-scroll-fade-solid), transparent);
+}
+
+.app-h-scroll-fade::after {
+  right: 0;
+  background: linear-gradient(to left, var(--app-h-scroll-fade-solid), transparent);
+}
+
+.app-h-scroll-fade--left::before {
+  opacity: 1;
+}
+
+.app-h-scroll-fade--right::after {
+  opacity: 1;
+}
+
+.app-h-scroll-fade__track {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.125rem;
+  margin-inline: -0.125rem;
+  padding-inline: 0.125rem;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.app-h-scroll-fade__track::-webkit-scrollbar {
+  display: none;
 }
 
 .app-panel--accent {

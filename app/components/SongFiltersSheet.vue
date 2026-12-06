@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { COMMON_KEYS } from '~~/shared/types'
 import {
   SONG_ACTIVITIES,
   SONG_METERS,
@@ -15,6 +14,7 @@ import {
   type SongLibraryFilters,
   type SongTempo,
 } from '~~/shared/songs/library'
+import { formatKeyDisplay, keysEqualPitch } from '~/utils/music/keys'
 
 const open = defineModel<boolean>('open', { default: false })
 const filters = defineModel<SongLibraryFilters>('filters', { required: true })
@@ -26,7 +26,13 @@ const props = defineProps<{
 
 const { t } = useAppLocale()
 
+const keyDraft = ref('C')
+
 const hasFilters = computed(() => libraryFiltersActive(filters.value))
+
+const keyDraftSelected = computed(() =>
+  filters.value.keys.some((key) => keysEqualPitch(key, keyDraft.value)),
+)
 
 const themeChoices = computed(() => {
   const extras = new Set<string>()
@@ -66,7 +72,16 @@ function toggleTempo(tempo: SongTempo) {
 }
 
 function toggleKey(key: string) {
-  patch({ keys: toggleValue(filters.value.keys, key) })
+  const existing = filters.value.keys.find((item) => keysEqualPitch(item, key))
+  if (existing) {
+    patch({ keys: filters.value.keys.filter((item) => !keysEqualPitch(item, key)) })
+    return
+  }
+  patch({ keys: [...filters.value.keys, key] })
+}
+
+function removeKeyFilter(key: string) {
+  patch({ keys: filters.value.keys.filter((item) => !keysEqualPitch(item, key)) })
 }
 
 function toggleMeter(meter: string) {
@@ -84,6 +99,7 @@ function themeLabel(theme: string) {
 
 function reset() {
   filters.value = emptySongLibraryFilters()
+  keyDraft.value = 'C'
 }
 
 function close() {
@@ -165,19 +181,26 @@ function close() {
 
     <section class="song-filters-sheet__section">
       <h3>{{ t('songs.filter.key') }}</h3>
-      <div class="song-filters-sheet__chips">
+      <div v-if="filters.keys.length" class="song-filters-sheet__chips song-filters-sheet__chips--keys">
         <button
-          v-for="key in COMMON_KEYS"
+          v-for="key in filters.keys"
           :key="key"
           type="button"
-          class="song-filters-sheet__chip"
-          :class="{ 'song-filters-sheet__chip--on': filters.keys.includes(key) }"
-          :aria-pressed="filters.keys.includes(key)"
-          @click="toggleKey(key)"
+          class="song-filters-sheet__chip song-filters-sheet__chip--on"
+          :aria-label="t('common.remove')"
+          @click="removeKeyFilter(key)"
         >
-          {{ key }}
+          {{ formatKeyDisplay(key) }}
         </button>
       </div>
+      <SongKeyPicker v-model="keyDraft" />
+      <button
+        type="button"
+        class="song-filters-sheet__key-add"
+        @click="toggleKey(keyDraft)"
+      >
+        {{ keyDraftSelected ? t('common.remove') : t('common.add') }}
+      </button>
     </section>
 
     <section class="song-filters-sheet__section">
@@ -254,6 +277,28 @@ function close() {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+.song-filters-sheet__chips--keys {
+  margin-bottom: 0.55rem;
+}
+
+.song-filters-sheet__key-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.5rem;
+  margin-top: 0.55rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+  background: var(--app-bg);
+  color: var(--app-accent-text);
+  font: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .song-filters-sheet__chip {

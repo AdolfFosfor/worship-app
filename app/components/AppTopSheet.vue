@@ -9,16 +9,22 @@ const open = defineModel<boolean>('open', { default: false })
 const props = withDefaults(
   defineProps<{
     title?: string
+    /** aria-label диалога, если title пустой (без шапки) */
+    ariaLabel?: string
     expanded?: boolean
     /** Подпись кнопки сохранения; null — без кнопки */
     confirmLabel?: string | null
+    /** Выделенный хвост на кнопке (например тональность) */
+    confirmBadge?: string | null
     confirmDisabled?: boolean
     dismissable?: boolean
   }>(),
   {
     title: '',
+    ariaLabel: '',
     expanded: false,
     confirmLabel: null,
+    confirmBadge: null,
     confirmDisabled: false,
     dismissable: true,
   },
@@ -87,7 +93,7 @@ onBeforeUnmount(() => {
           :class="{ 'app-top-sheet__panel--expanded': expanded }"
           role="dialog"
           aria-modal="true"
-          :aria-label="title || undefined"
+          :aria-label="title || ariaLabel || undefined"
         >
           <header
             v-if="title || $slots.header"
@@ -107,7 +113,11 @@ onBeforeUnmount(() => {
               :disabled="confirmDisabled"
               @click="onConfirm"
             >
-              {{ confirmLabel }}
+              <span>{{ confirmLabel }}</span>
+              <span
+                v-if="confirmBadge"
+                class="app-top-sheet__confirm-badge"
+              >{{ confirmBadge }}</span>
             </button>
           </footer>
         </div>
@@ -151,11 +161,11 @@ onBeforeUnmount(() => {
     --app-frame-height залочен на stableHeight.
   */
   max-height: min(26rem, calc(var(--app-frame-height, 100lvh) * 0.52));
+  /* Absolute overlay ignores shell padding — safe как в Daylo */
   padding-top: var(--app-safe-top);
   padding-left: var(--app-safe-left);
   padding-right: var(--app-safe-right);
-  padding-bottom: max(var(--app-safe-bottom), var(--app-space-3));
-  border-radius: 0 0 var(--app-radius-xl) var(--app-radius-xl);
+  border-radius: 0 0 var(--app-radius-lg) var(--app-radius-lg);
   background: var(--app-surface);
   box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
   pointer-events: auto;
@@ -174,7 +184,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-shrink: 0;
   gap: var(--app-space-3);
-  padding: var(--app-space-3) var(--app-page-inline) var(--app-space-1);
+  padding: 1rem 1rem 0.5rem;
 }
 
 .app-top-sheet__title {
@@ -182,11 +192,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex: 1;
   font-size: var(--app-text-lg);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   line-height: 1.25;
   color: var(--app-ink);
-  text-align: center;
+  text-align: left;
 }
 
 .app-top-sheet__body {
@@ -195,7 +205,7 @@ onBeforeUnmount(() => {
   gap: var(--app-space-3);
   flex: 1;
   min-height: 0;
-  padding: var(--app-space-3) var(--app-page-inline) var(--app-space-3);
+  padding: 1rem;
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -203,22 +213,43 @@ onBeforeUnmount(() => {
 
 .app-top-sheet__footer {
   flex-shrink: 0;
-  padding: 0 var(--app-page-inline) var(--app-space-3);
+  padding: 0 1rem max(1rem, var(--app-safe-bottom));
 }
 
 .app-top-sheet__confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0 0.85rem;
+  min-height: var(--app-touch-min);
+  padding: 0.75rem 1rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius-lg);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;
   font-size: var(--app-text-sm);
-  font-weight: 750;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+.app-top-sheet__confirm-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1rem;
+  min-height: 1.55rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: var(--app-radius-sm);
+  background: color-mix(in srgb, var(--app-accent-contrast) 22%, transparent);
+  color: var(--app-accent-contrast);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .app-top-sheet__confirm:disabled {

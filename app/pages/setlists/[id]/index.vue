@@ -8,6 +8,7 @@ import {
 import { localDayKey } from '~/utils/dates'
 import { icons } from '~/utils/icons'
 import { soundingKey } from '~/utils/music/capo'
+import { formatKeyDisplay } from '~/utils/music/keys'
 
 const route = useRoute()
 const workspace = useWorkspaceStore()
@@ -193,7 +194,7 @@ function effectiveKey(item: SetlistItemWithSong) {
 
 function songMetaLabel(item: SetlistItemWithSong) {
   const key = item.key ?? soundingKey(item.song.key, item.song.capo)
-  const parts = [key]
+  const parts = [formatKeyDisplay(key)]
   if (item.song.bpm) parts.push(String(item.song.bpm))
   if (item.song.timeSignature) parts.push(item.song.timeSignature)
   return parts.join(' · ')
@@ -923,7 +924,7 @@ const { revealEditable } = useHeaderEditableTitle({
               @click="pickSong(song)"
             >
               <span>{{ song.title }}</span>
-              <span class="picker-row__key">{{ song.key }}</span>
+              <span class="picker-row__key">{{ formatKeyDisplay(song.key) }}</span>
             </button>
           </AppSurfaceList>
         </div>

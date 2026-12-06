@@ -304,6 +304,7 @@ export function useSongs() {
     const song = mapSong(data as DbSong)
     songs.value = songs.value.map((s) => (s.id === id ? song : s))
     rememberSong(song)
+    useSetlistCache().patchSongInSetlists(song)
     bumpSongDependents()
     return song
   }
