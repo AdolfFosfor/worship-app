@@ -34,6 +34,41 @@ export function scrollShellToTop(path?: string) {
   el.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
 }
 
+/**
+ * Якорь в `.app-shell__content` с записью в память скролла —
+ * иначе restore после навигации (0/48/120/280ms) перебивает scrollIntoView.
+ */
+export function scrollShellToId(
+  id: string,
+  opts?: { behavior?: ScrollBehavior; path?: string },
+): boolean {
+  if (!import.meta.client) return false
+  const target = document.getElementById(id)
+  const scroller = document.querySelector<HTMLElement>('.app-shell__content')
+  if (!target || !scroller) return false
+
+  const route = useRoute()
+  const path = opts?.path ?? route.fullPath
+  const positions = useState<Record<string, number>>('app-shell-scroll', () => ({}))
+
+  const marginTop = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0
+  const y = Math.round(
+    target.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top +
+      scroller.scrollTop -
+      marginTop,
+  )
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+  const clamped = Math.max(0, Math.min(y, max))
+
+  positions.value[path] = clamped
+
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior = opts?.behavior ?? (reduced ? 'auto' : 'smooth')
+  scroller.scrollTo({ top: clamped, behavior })
+  return true
+}
+
 export function useShellScrollMemory(scrollRef: Ref<HTMLElement | null>) {
   const route = useRoute()
   const router = useRouter()

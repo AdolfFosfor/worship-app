@@ -34,17 +34,33 @@ function sectionIdFromKey(section: unknown) {
   return null
 }
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({
-    behavior: 'smooth',
-    block: 'start',
-  })
+/** Совпадает с таймингами restore в useShellScrollMemory + запас на дорисовку списков. */
+const SECTION_SCROLL_RETRY_MS = [0, 48, 120, 280, 480] as const
+let sectionScrollToken = 0
+
+function scrollToSection(id: string, behavior: ScrollBehavior = 'smooth') {
+  scrollShellToId(id, { behavior })
 }
 
 function focusSectionFromQuery() {
   const id = sectionIdFromKey(route.query.section)
   if (!id) return
-  nextTick(() => scrollToSection(id))
+
+  const token = ++sectionScrollToken
+  const run = (behavior: ScrollBehavior) => {
+    if (token !== sectionScrollToken) return
+    if (sectionIdFromKey(route.query.section) !== id) return
+    if (!pageReady.value) return
+    scrollShellToId(id, { behavior })
+  }
+
+  void nextTick(() => {
+    run('smooth')
+    for (const ms of SECTION_SCROLL_RETRY_MS) {
+      if (ms === 0) continue
+      window.setTimeout(() => run('auto'), ms)
+    }
+  })
 }
 
 const preview = REPERTOIRE_THRESHOLDS.sectionPreviewLimit
@@ -133,6 +149,11 @@ async function load(opts?: { quiet?: boolean }) {
     /* error in composable */
   } finally {
     pageReady.value = true
+    // После fetch высота секций меняется — догоняем якорь из query
+    if (sectionIdFromKey(route.query.section)) {
+      await nextTick()
+      focusSectionFromQuery()
+    }
   }
 }
 
