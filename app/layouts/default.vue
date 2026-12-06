@@ -780,6 +780,12 @@ const hideNav = computed(() => {
 }
 
 .p-datepicker-panel .p-datepicker-calendar {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Таблица дней — .p-datepicker-day-view (не div.calendar) */
+.p-datepicker-panel .p-datepicker-day-view {
   width: 100% !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -788,8 +794,9 @@ const hideNav = computed(() => {
   border-spacing: 0.22rem !important;
 }
 
-.p-datepicker-panel .p-datepicker-calendar th,
-.p-datepicker-panel .p-datepicker-calendar td {
+.p-datepicker-panel .p-datepicker-day-view th,
+.p-datepicker-panel .p-datepicker-day-view td {
+  width: 14.2857% !important;
   padding: 0 !important;
   text-align: center !important;
   vertical-align: middle !important;
