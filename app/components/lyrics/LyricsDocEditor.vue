@@ -487,7 +487,7 @@ const typeMenuCurrent = computed(() => {
 
 .lyrics-editor__add-pill {
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   padding: 0.28rem 0.65rem;
   background: var(--app-hover);
   color: var(--app-ink);
@@ -573,7 +573,7 @@ const typeMenuCurrent = computed(() => {
 .lyrics-editor__dot {
   width: 0.45rem;
   height: 0.45rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--section-accent);
 }
 
@@ -653,7 +653,7 @@ const typeMenuCurrent = computed(() => {
 .lyrics-editor__type-dot {
   width: 0.45rem;
   height: 0.45rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--type-accent);
 }
 </style>

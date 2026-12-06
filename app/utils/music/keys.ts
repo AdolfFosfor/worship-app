@@ -130,6 +130,28 @@ export function keyDistance(fromKey: string, toKey: string): number {
 }
 
 /**
+ * Параллельная (относительная) тональность: C ↔ Am, Bb ↔ Gm.
+ * Мажор → минор −3 полутона; минор → мажор +3.
+ */
+export function relativeKey(key: string): string {
+  const parts = parseKeyParts(key)
+  const root = `${parts.letter}${parts.accidental}`
+  const preferFlats = parts.accidental === 'b'
+  if (parts.minor) {
+    return formatKey(shiftRoot(root, 3, preferFlats), false)
+  }
+  return formatKey(shiftRoot(root, -3, preferFlats), true)
+}
+
+/** Пара мажор↔параллельный минор (или наоборот) — аккорды не транспонируем. */
+export function isRelativeMajorMinorPair(a: string, b: string): boolean {
+  const from = parseKey(a)
+  const to = parseKey(b)
+  if (from.minor === to.minor) return false
+  return keysEqualPitch(relativeKey(a), b)
+}
+
+/**
  * Transpose a key label.
  * Preserves flat spelling when the source uses `b`; otherwise prefers sharps.
  * Pass `forceSharps: true` for DB sounding_key / filters.

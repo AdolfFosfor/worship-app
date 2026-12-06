@@ -104,7 +104,7 @@ defineProps<{
   align-items: center;
   min-height: 1.5rem;
   padding: 0 0.55rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-xs);

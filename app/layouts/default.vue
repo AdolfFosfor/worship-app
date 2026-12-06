@@ -194,7 +194,7 @@ const hideNav = computed(() => {
   gap: 0.4rem;
   max-width: min(92%, 18rem);
   padding: 0.38rem 0.8rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: color-mix(in srgb, var(--app-surface) 88%, transparent);
   color: var(--app-muted);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--app-ink) 6%, transparent);
@@ -482,7 +482,7 @@ const hideNav = computed(() => {
   margin: 0 !important;
   padding: 0 !important;
   border: 0 !important;
-  border-radius: var(--app-radius-pill) !important;
+  border-radius: var(--app-control-radius) !important;
   background: transparent !important;
   color: var(--app-muted) !important;
   box-shadow: none !important;

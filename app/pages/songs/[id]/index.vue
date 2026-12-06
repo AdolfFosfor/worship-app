@@ -1686,7 +1686,7 @@ const { revealEditable } = useHeaderEditableTitle({
   margin: 0;
   padding: 0.3rem 0.55rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-accent-text);
   font: inherit;
@@ -1961,7 +1961,7 @@ const { revealEditable } = useHeaderEditableTitle({
   font-weight: 700;
   color: var(--app-accent-text);
   padding: 0.2rem 0.5rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
 }
 
@@ -1973,7 +1973,7 @@ const { revealEditable } = useHeaderEditableTitle({
   min-height: 2.5rem;
   padding: 0 1.1rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;

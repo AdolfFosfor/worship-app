@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { authErrorMessage } from '~/utils/authError'
+import {
+  DEV_SESSION_EMAIL,
+  readDevSessionEmail,
+  rememberDevSessionEmail,
+} from '~/utils/devSessionEmail'
 
 definePageMeta({
   hideNav: true,
@@ -14,9 +19,7 @@ const toast = useToast()
 const config = useRuntimeConfig()
 const { t } = useAppLocale()
 
-const DEV_EMAIL_KEY = 'worship-dev-email'
-
-const email = ref('')
+const email = ref(DEV_SESSION_EMAIL)
 const sent = ref(false)
 const busy = ref(false)
 const telegramFailed = ref(false)
@@ -92,11 +95,7 @@ async function loginDev() {
   busy.value = true
   try {
     await auth.signInWithDevSession(trimmed)
-    try {
-      localStorage.setItem(DEV_EMAIL_KEY, trimmed)
-    } catch {
-      /* ignore */
-    }
+    rememberDevSessionEmail(trimmed)
     const workspace = useWorkspaceStore()
     await workspace.loadCurrent()
     await navigateTo(workspace.hasWorkspace ? '/' : '/onboarding')
@@ -114,12 +113,7 @@ async function loginDev() {
 
 onMounted(async () => {
   if (import.meta.client && allowDevSession.value) {
-    try {
-      const saved = localStorage.getItem(DEV_EMAIL_KEY)?.trim()
-      if (saved && !email.value) email.value = saved
-    } catch {
-      /* ignore */
-    }
+    email.value = readDevSessionEmail()
   }
   if (auth.isAuthenticated) {
     await navigateTo('/')
@@ -128,6 +122,11 @@ onMounted(async () => {
   // Silent Telegram login only inside real Mini App
   if (telegram.isTelegramEnvironment.value && telegram.getInitDataRaw()) {
     await loginTelegram()
+    return
+  }
+  // Browser + dev mock: сразу войти основным аккаунтом, без клика
+  if (allowDevSession.value && email.value.trim()) {
+    await loginDev()
   }
 })
 </script>

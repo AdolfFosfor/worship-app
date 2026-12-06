@@ -34,3 +34,13 @@ export function writeKeyViewPrefs(songId: string, prefs: KeyViewPrefs) {
     // private mode / quota
   }
 }
+
+/** После смены key/capo в редакторе — сброс степпера/капо на экране просмотра. */
+export function clearKeyViewPrefs(songId: string) {
+  if (!import.meta.client || !songId) return
+  try {
+    localStorage.removeItem(storageKey(songId))
+  } catch {
+    // private mode
+  }
+}

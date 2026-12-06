@@ -305,7 +305,7 @@ function close() {
   min-height: 2rem;
   padding: 0 0.75rem;
   border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-bg);
   color: var(--app-ink);
   font: inherit;

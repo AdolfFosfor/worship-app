@@ -163,7 +163,7 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
 .song-stat__badge {
   flex-shrink: 0;
   padding: 0.1rem 0.45rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-2xs);
@@ -209,7 +209,7 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
 .song-stat__bar {
   width: min(100%, 12rem);
   height: 0.28rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   overflow: hidden;
 }

@@ -385,7 +385,7 @@ useAppHeader(() => ({
   min-height: 2rem;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-muted);
   font: inherit;
@@ -524,7 +524,7 @@ useAppHeader(() => ({
 .pulse-all-search :deep(input) {
   min-height: 2.75rem;
   padding-left: 2.5rem;
-  border-radius: var(--app-radius-pill) !important;
+  border-radius: var(--app-control-radius) !important;
 }
 
 .pulse-all-sort {

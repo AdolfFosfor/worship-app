@@ -30,7 +30,7 @@ const { t } = useAppLocale()
   height: 1.5rem;
   border: 2px solid color-mix(in srgb, var(--app-accent) 25%, transparent);
   border-top-color: var(--app-accent);
-  border-radius: 50%;
+  border-radius: var(--app-radius-full);
   animation: app-spin 0.7s linear infinite;
 }
 

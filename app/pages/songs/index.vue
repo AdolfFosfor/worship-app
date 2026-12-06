@@ -555,7 +555,7 @@ onMounted(() => {
   min-width: 1.05rem;
   height: 1.05rem;
   padding: 0 0.25rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-text);
   color: var(--app-accent-contrast);
   font-size: 0.65rem;
@@ -572,7 +572,7 @@ onMounted(() => {
   min-height: 2rem;
   padding: 0 0.75rem;
   border: 1px solid transparent;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   font: inherit;
   font-size: var(--app-text-xs);
   font-weight: 650;
@@ -674,7 +674,7 @@ onMounted(() => {
   min-height: 2.75rem;
   padding-left: 2.5rem;
   padding-block: 0.7rem;
-  border-radius: var(--app-radius-pill) !important;
+  border-radius: var(--app-control-radius) !important;
   border: 1px solid var(--app-border) !important;
   background: var(--app-surface) !important;
 }
@@ -743,7 +743,7 @@ onMounted(() => {
   font-weight: 700;
   color: var(--app-accent-text);
   padding: 0.2rem 0.5rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
 }
 
@@ -755,7 +755,7 @@ onMounted(() => {
   min-height: 2.5rem;
   padding: 0 1.1rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;

@@ -749,7 +749,7 @@ function expandQuick() {
   height: 2rem;
   min-height: 2rem;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--app-control-radius);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -811,7 +811,7 @@ function expandQuick() {
   min-height: 2rem;
   padding: 0 0.65rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-ink);
   font: inherit;
@@ -921,7 +921,7 @@ function expandQuick() {
   width: 2.25rem;
   height: 2.25rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-ink);
   cursor: pointer;
@@ -934,7 +934,7 @@ function expandQuick() {
   min-height: 2.25rem;
   padding: 0 0.85rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;
@@ -1008,7 +1008,7 @@ function expandQuick() {
   width: 2rem;
   height: 2rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: transparent;
   color: var(--app-faint);
   cursor: pointer;
@@ -1022,7 +1022,7 @@ function expandQuick() {
   min-height: 2.5rem;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;

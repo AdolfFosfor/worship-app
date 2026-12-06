@@ -1090,7 +1090,7 @@ const { revealEditable } = useHeaderEditableTitle({
   justify-content: center;
   min-height: 1.5rem;
   padding: 0 0.55rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-xs);
@@ -1131,7 +1131,7 @@ const { revealEditable } = useHeaderEditableTitle({
   min-height: 2.75rem;
   padding-left: 2.5rem;
   padding-block: 0.7rem;
-  border-radius: var(--app-radius-pill) !important;
+  border-radius: var(--app-control-radius) !important;
   border: 1px solid var(--app-border) !important;
   background: var(--app-bg) !important;
 }
@@ -1177,7 +1177,7 @@ const { revealEditable } = useHeaderEditableTitle({
   align-items: center;
   min-height: 1.35rem;
   padding: 0 0.5rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-xs);
@@ -1198,7 +1198,7 @@ const { revealEditable } = useHeaderEditableTitle({
 .setlist-header__draft {
   flex-shrink: 0;
   padding: 0.12rem 0.4rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: color-mix(in srgb, var(--app-muted) 18%, transparent);
   color: var(--app-muted);
   font-size: 0.62rem;

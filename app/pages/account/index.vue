@@ -187,7 +187,7 @@ useAppHeader(() => ({
   height: 3.75rem;
   flex-shrink: 0;
   overflow: hidden;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius-full);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-md);

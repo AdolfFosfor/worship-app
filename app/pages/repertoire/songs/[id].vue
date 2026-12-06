@@ -259,7 +259,7 @@ useAppHeader(() => ({
   min-height: 2rem;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-muted);
   font: inherit;
@@ -380,7 +380,7 @@ useAppHeader(() => ({
 .song-pulse__play-event {
   flex-shrink: 0;
   padding: 0.12rem 0.4rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: 0.62rem;

@@ -329,7 +329,7 @@ useAppHeader(() => ({
   width: 100%;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;
@@ -416,7 +416,7 @@ useAppHeader(() => ({
   height: 2.5rem;
   flex-shrink: 0;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-sm);
@@ -514,7 +514,7 @@ useAppHeader(() => ({
   height: 2.75rem;
   flex-shrink: 0;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-sm);

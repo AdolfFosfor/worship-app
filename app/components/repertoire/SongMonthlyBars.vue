@@ -162,7 +162,7 @@ function formatMonthLabel(ym: string): string {
 .month-bars__zero {
   width: 100%;
   height: 2px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: color-mix(in srgb, var(--app-ink) 12%, transparent);
 }
 

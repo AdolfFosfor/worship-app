@@ -1941,7 +1941,7 @@ onBeforeUnmount(() => {
   min-height: 2rem;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;
@@ -1979,7 +1979,7 @@ onBeforeUnmount(() => {
   height: 2rem;
   padding: 0;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-ink);
   font-size: 1rem;
@@ -2031,7 +2031,7 @@ onBeforeUnmount(() => {
   min-height: 1.75rem;
   padding: 0 0.65rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-accent-text);
   font: inherit;
@@ -2045,12 +2045,16 @@ onBeforeUnmount(() => {
 }
 
 .chart-section {
+  --app-nest-radius: var(--app-radius);
+  --app-nest-pad: 0.5rem;
+  --app-nest-inner: max(0px, calc(var(--app-nest-radius) - var(--app-nest-pad)));
+
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  padding: 0.5rem 0.75rem 0.55rem;
-  border-radius: var(--app-radius-lg);
+  padding: var(--app-nest-pad) 0.75rem 0.55rem;
+  border-radius: var(--app-nest-radius);
   border-left: 3px solid var(--section-accent);
   background: var(--section-wash);
   overflow: visible;
@@ -2073,7 +2077,7 @@ onBeforeUnmount(() => {
   left: 0.35rem;
   right: 0.35rem;
   height: 3px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 28%, transparent);
   pointer-events: none;
@@ -2101,7 +2105,7 @@ onBeforeUnmount(() => {
   min-height: 1.4rem;
   padding: 0.12rem 0.55rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-nest-inner);
   background: color-mix(in srgb, var(--section-accent) 16%, transparent);
   color: var(--app-ink);
   font: inherit;
@@ -2126,7 +2130,7 @@ onBeforeUnmount(() => {
   width: 0.4rem;
   height: 0.4rem;
   flex-shrink: 0;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--section-accent);
 }
 
@@ -2143,7 +2147,7 @@ onBeforeUnmount(() => {
   height: 4px;
   min-height: 4px;
   margin: 0;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: transparent;
   transition:
     background-color var(--app-duration) var(--app-ease),
@@ -2166,7 +2170,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   min-height: 2.6rem;
   padding: 0.15rem 0.15rem;
-  border-radius: var(--app-radius);
+  border-radius: var(--app-nest-inner, var(--app-radius));
   cursor: text;
   transition: background-color var(--app-duration) var(--app-ease);
 }
@@ -2192,7 +2196,7 @@ onBeforeUnmount(() => {
   top: 0.1rem;
   bottom: 0.1rem;
   width: 3px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 28%, transparent);
   pointer-events: none;
@@ -2356,7 +2360,7 @@ onBeforeUnmount(() => {
   min-height: 1.65rem;
   padding: 0 0.5rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-ink);
   font: inherit;
@@ -2425,7 +2429,7 @@ onBeforeUnmount(() => {
   top: 0.15rem;
   bottom: 0.15rem;
   width: 3px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent);
   pointer-events: none;
 }
@@ -2460,7 +2464,7 @@ onBeforeUnmount(() => {
   margin-left: 0;
   padding: 0 0.85rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-accent-text);
   font: inherit;
@@ -2518,7 +2522,7 @@ onBeforeUnmount(() => {
   min-height: 2rem;
   padding: 0 0.7rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-muted);
   font: inherit;
@@ -2576,7 +2580,7 @@ onBeforeUnmount(() => {
   width: 0.45rem;
   height: 0.45rem;
   flex-shrink: 0;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--type-accent, var(--app-accent));
 }
 </style>

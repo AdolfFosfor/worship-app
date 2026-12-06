@@ -222,8 +222,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 0.5rem;
   width: 100%;
-  min-height: var(--app-touch-min);
-  padding: 0.75rem 1rem;
+  min-height: 2.5rem;
+  padding: 0.55rem 1rem;
   border: 0;
   border-radius: var(--app-radius-lg);
   background: var(--app-accent);

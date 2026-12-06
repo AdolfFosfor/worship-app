@@ -65,13 +65,13 @@ withDefaults(
 .app-skeleton--pill {
   width: 5.5rem;
   height: 1.65rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
 }
 
 .app-skeleton--circle {
   width: 1.35rem;
   height: 1.35rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius-full);
 }
 
 .app-skeleton--block {

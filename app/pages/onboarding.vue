@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSessionEmail'
+
 definePageMeta({
   hideNav: true,
 })
@@ -26,14 +28,10 @@ const showDevEscape = computed(
 async function goDevLogin() {
   recoveringDev.value = true
   try {
-    let email = ''
-    try {
-      email = localStorage.getItem('worship-dev-email')?.trim() || ''
-    } catch {
-      /* ignore */
-    }
+    const email = readDevSessionEmail()
     if (email) {
       await auth.signInWithDevSession(email)
+      rememberDevSessionEmail(email)
       await workspace.loadCurrent()
       if (workspace.hasWorkspace) {
         await navigateTo('/')
@@ -231,14 +229,14 @@ useAppHeader(() => ({
   grid-template-columns: 1fr 1fr;
   gap: var(--app-space-1);
   padding: var(--app-space-1);
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-surface);
 }
 
 .onboarding__tab {
   min-height: 2.5rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: transparent;
   color: var(--app-muted);
   font: inherit;

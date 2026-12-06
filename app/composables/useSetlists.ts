@@ -9,6 +9,7 @@ import type {
 } from '~~/shared/types'
 import { mapSetlist, mapSetlistItem, mapSong } from '~/utils/mappers'
 import { localTodayKey } from '~/utils/dates'
+import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSessionEmail'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
@@ -238,18 +239,14 @@ export function useSetlists() {
       return auth.session?.access_token || ''
     }
 
-    // Browser / Dev Login: remint from saved email (zombie JWT otherwise sticks forever).
+    // Browser / Dev Login: remint from hardcoded/saved email (zombie JWT otherwise sticks).
     const config = useRuntimeConfig()
     if (!config.public.allowTelegramDevMock) return ''
-    let email: string
-    try {
-      email = localStorage.getItem('worship-dev-email')?.trim() || ''
-    } catch {
-      return ''
-    }
+    const email = readDevSessionEmail()
     if (!email) return ''
     try {
       await auth.signInWithDevSession(email)
+      rememberDevSessionEmail(email)
       return auth.session?.access_token || ''
     } catch {
       return ''

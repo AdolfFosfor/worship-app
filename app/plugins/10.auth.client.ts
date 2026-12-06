@@ -3,10 +3,9 @@ import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 import { useTelegramApp } from '~/composables/useTelegramApp'
 import { useInviteShare } from '~/composables/useInviteShare'
+import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSessionEmail'
 import { DEV_MOCK_USER } from '~/utils/telegram/devMock'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
-
-const DEV_EMAIL_KEY = 'worship-dev-email'
 
 export default defineNuxtPlugin(async () => {
   const auth = useAuthStore()
@@ -38,15 +37,11 @@ export default defineNuxtPlugin(async () => {
     if (!config.public.allowTelegramDevMock) return false
     if (telegram.isTelegramEnvironment.value) return false
     if (import.meta.dev === false && process.env.NODE_ENV === 'production') return false
-    let email: string
-    try {
-      email = localStorage.getItem(DEV_EMAIL_KEY)?.trim() || ''
-    } catch {
-      return false
-    }
+    const email = readDevSessionEmail()
     if (!email) return false
     try {
       await auth.signInWithDevSession(email)
+      rememberDevSessionEmail(email)
       return true
     } catch {
       return false
@@ -136,11 +131,13 @@ export default defineNuxtPlugin(async () => {
 
       workspace.clear()
 
-      // Сессия пропала в TMA (refresh fail / storage) — тихо восстановить до /login
-      if (wasOk && telegram.isTelegramEnvironment.value && !recovering) {
+      // Сессия пропала (refresh fail / storage) — тихо восстановить до /login
+      if (wasOk && !recovering) {
         recovering = true
         try {
-          const restored = await tryTelegramSignIn()
+          const restored = telegram.isTelegramEnvironment.value
+            ? await tryTelegramSignIn()
+            : await trySavedDevSession()
           if (restored) {
             await workspace.loadCurrent()
             await openPendingInvite()

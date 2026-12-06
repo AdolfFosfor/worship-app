@@ -16,7 +16,11 @@ import {
   songThemeMessageKey,
   songTypeMessageKey,
 } from '~~/shared/songs/library'
-import { formatKeyDisplay, keyDistance } from '~/utils/music/keys'
+import {
+  formatKeyDisplay,
+  isRelativeMajorMinorPair,
+  keyDistance,
+} from '~/utils/music/keys'
 import { transposeChart } from '~/utils/music/chart'
 import { transposeText } from '~/utils/music/transpose'
 import { icons } from '~/utils/icons'
@@ -60,6 +64,11 @@ function onChartUpdate(chart: ChordChart) {
 function onKeyChange(nextKey: string) {
   const prev = props.modelValue.key
   if (!nextKey || nextKey === prev) {
+    patch('key', nextKey)
+    return
+  }
+  // Параллельные C↔Am: те же аккорды, только смена лада — без транспонирования
+  if (isRelativeMajorMinorPair(prev, nextKey)) {
     patch('key', nextKey)
     return
   }
@@ -917,7 +926,7 @@ defineExpose({
   min-height: 2rem;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   font: inherit;
   font-size: var(--app-text-xs);
   font-weight: 650;
@@ -969,7 +978,7 @@ defineExpose({
   min-height: 2rem;
   padding: 0 0.65rem;
   border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-surface);
   color: var(--app-ink);
   font: inherit;

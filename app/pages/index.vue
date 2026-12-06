@@ -428,7 +428,7 @@ async function commitTitle() {
   text-decoration: none;
   color: inherit;
   cursor: pointer;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   transition: opacity 200ms var(--app-ease);
 }
 

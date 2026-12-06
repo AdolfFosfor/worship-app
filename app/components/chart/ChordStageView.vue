@@ -236,18 +236,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="chord-stage" :class="`chord-stage--${size}`">
     <div class="chord-stage__toolbar">
-      <div class="chord-stage__sizes" role="group" :aria-label="t('stage.ariaSize')">
-        <button
-          v-for="opt in sizeOptions"
-          :key="opt.value"
-          type="button"
-          class="chord-stage__size"
-          :class="{ 'chord-stage__size--active': size === opt.value }"
-          @click="size = opt.value"
-        >
-          {{ opt.label }}
-        </button>
-      </div>
+      <AppSegmentedControl
+        v-model="size"
+        class="chord-stage__sizes"
+        :options="sizeOptions"
+        :aria-label="t('stage.ariaSize')"
+      />
       <div class="chord-stage__mid">
         <div v-if="factsVisible" class="app-fact-row" role="group">
           <span v-if="tempo" class="app-fact app-fact--bpm">{{ tempo }}</span>
@@ -329,18 +323,12 @@ onBeforeUnmount(() => {
       @wheel="onWheel"
     >
       <div class="chord-stage__toolbar">
-        <div class="chord-stage__sizes" role="group" :aria-label="t('stage.ariaSize')">
-          <button
-            v-for="opt in sizeOptions"
-            :key="`fs-${opt.value}`"
-            type="button"
-            class="chord-stage__size"
-            :class="{ 'chord-stage__size--active': size === opt.value }"
-            @click="size = opt.value"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
+        <AppSegmentedControl
+          v-model="size"
+          class="chord-stage__sizes"
+          :options="sizeOptions"
+          :aria-label="t('stage.ariaSize')"
+        />
         <div class="chord-stage__mid">
           <div v-if="factsVisible" class="app-fact-row" role="group">
             <span v-if="tempo" class="app-fact app-fact--bpm">{{ tempo }}</span>
@@ -537,7 +525,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   color: var(--app-accent-text);
   cursor: pointer;
@@ -563,50 +551,9 @@ onBeforeUnmount(() => {
 }
 
 .chord-stage__sizes {
-  display: inline-flex;
   justify-self: start;
-  padding: 0.15rem;
-  border-radius: var(--app-radius-pill);
-  background: var(--app-hover);
-}
-
-.chord-stage__size {
-  min-width: 2.25rem;
-  min-height: 2rem;
-  border: 0;
-  border-radius: var(--app-radius-pill);
-  background: transparent;
-  color: var(--app-muted);
-  font: inherit;
-  font-size: var(--app-text-xs);
-  font-weight: 750;
-  cursor: pointer;
-  transition:
-    background-color 220ms var(--app-ease),
-    color 220ms var(--app-ease),
-    opacity 220ms var(--app-ease);
-}
-
-.chord-stage__size--active {
-  background: var(--app-surface);
-  color: var(--app-ink);
-  box-shadow: var(--app-shadow-soft);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chord-stage__size:hover:not(.chord-stage__size--active) {
-    color: color-mix(in srgb, var(--app-ink) 72%, var(--app-muted));
-    background: color-mix(in srgb, var(--app-surface) 55%, transparent);
-  }
-
-  .chord-stage__size--active:hover {
-    opacity: 0.92;
-  }
-}
-
-.chord-stage__size:active:not(.chord-stage__size--active) {
-  color: var(--app-ink);
-  background: color-mix(in srgb, var(--app-surface) 75%, transparent);
+  width: fit-content;
+  max-width: 100%;
 }
 
 .chord-stage__fs {
@@ -615,9 +562,14 @@ onBeforeUnmount(() => {
 }
 
 .chord-stage__section {
-  border-radius: var(--app-radius);
+  --app-nest-radius: var(--app-radius);
+  --app-nest-pad: var(--app-space-2);
+  --app-nest-inner: max(0px, calc(var(--app-nest-radius) - var(--app-nest-pad)));
+
+  border-radius: var(--app-nest-radius);
   border-left: 3px solid var(--section-accent, var(--app-accent));
-  padding: var(--app-space-2) var(--app-space-3);
+  padding: var(--app-nest-pad) var(--app-space-3);
+  overflow: hidden;
 }
 
 .chord-stage__section-head {
@@ -651,6 +603,10 @@ onBeforeUnmount(() => {
 }
 
 .chord-stage__bar {
+  --app-nest-radius: var(--app-nest-inner);
+  --app-nest-pad: 0.3rem;
+  --app-nest-inner: max(0px, calc(var(--app-nest-radius) - var(--app-nest-pad)));
+
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -658,8 +614,8 @@ onBeforeUnmount(() => {
   width: fit-content;
   max-width: 100%;
   min-height: 2rem;
-  padding: 0.3rem 0.45rem;
-  border-radius: var(--app-radius-sm);
+  padding: var(--app-nest-pad) 0.45rem;
+  border-radius: var(--app-nest-radius);
   border: var(--app-hairline) solid var(--app-border);
   background: color-mix(in srgb, var(--app-surface) 70%, transparent);
   box-sizing: border-box;
@@ -670,7 +626,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 0.15rem 0.45rem;
-  border-radius: var(--app-radius-sm);
+  border-radius: var(--app-nest-inner);
   font-weight: 750;
   letter-spacing: -0.02em;
   line-height: 1.1;

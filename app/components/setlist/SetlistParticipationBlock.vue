@@ -318,7 +318,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
   width: 2.25rem;
   height: 2.25rem;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: 0.7rem;
@@ -339,7 +339,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
   bottom: -0.05rem;
   width: 0.62rem;
   height: 0.62rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   border: 2px solid var(--app-surface);
   background: var(--app-muted);
   box-sizing: border-box;
@@ -371,7 +371,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
   min-height: 2rem;
   padding: 0.35rem 0.5rem;
   border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: transparent;
   color: var(--app-ink);
   font: inherit;
@@ -446,7 +446,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
   width: 3rem;
   height: 3rem;
   flex-shrink: 0;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   background: var(--app-accent-muted);
   color: var(--app-accent-text);
   font-size: var(--app-text-sm);
@@ -458,7 +458,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
   height: 100%;
   object-fit: cover;
   display: block;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
 }
 
 .setlist-rsvp-sheet__dot {
@@ -467,7 +467,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
   bottom: 0;
   width: 0.75rem;
   height: 0.75rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-full);
   border: 2px solid var(--app-surface);
   box-sizing: border-box;
 }

@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0.35rem 0.75rem 0.35rem 0.9rem;
   border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-surface);
   color: var(--app-muted);
   font: inherit;
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 1.35rem;
   height: 1.35rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   font-size: var(--app-text-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -594,7 +594,7 @@ onBeforeUnmount(() => {
 
 .pulse-card__bar {
   height: 0.28rem;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-control-radius);
   background: var(--app-hover);
   overflow: hidden;
 }

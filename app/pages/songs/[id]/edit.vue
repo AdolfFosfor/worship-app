@@ -2,6 +2,7 @@
 import type { SongInput } from '~~/shared/types'
 import type { SongExtraKind } from '~/components/SongForm.vue'
 import { navigateAppBack } from '~/composables/useTelegramBackButton'
+import { clearKeyViewPrefs } from '~/utils/music/keyViewPrefs'
 import { songToInput } from '~/utils/mappers'
 import { icons } from '~/utils/icons'
 import { safeInternalPath } from '~/utils/safeInternalPath'
@@ -10,6 +11,7 @@ const route = useRoute()
 const workspace = useWorkspaceStore()
 const { t } = useAppLocale()
 const { getSong, updateSong } = useSongs()
+const { syncSongsOnActivate } = useSongsRevision()
 const toast = useToast()
 
 const id = computed(() => String(route.params.id))
@@ -64,22 +66,36 @@ function songViewTarget(opts?: { dropKey?: boolean }) {
   }
 }
 
+function applySongInput(input: SongInput) {
+  form.value = input
+  baseline.value = fingerprint(input)
+}
+
+async function loadSong(opts?: { quiet?: boolean }) {
+  if (!opts?.quiet) loading.value = true
+  try {
+    const song = await getSong(id.value, opts?.quiet ? undefined : { force: true })
+    applySongInput(songToInput(song))
+    error.value = null
+  } catch (e) {
+    if (!opts?.quiet || !baseline.value) {
+      error.value = e instanceof Error ? e.message : t('common.notFound')
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
 onMounted(async () => {
   if (!workspace.canEditSongs) {
     await navigateTo(songViewTarget(), { replace: true })
     return
   }
-  try {
-    const song = await getSong(id.value)
-    const input = songToInput(song)
-    form.value = input
-    baseline.value = fingerprint(input)
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : t('common.notFound')
-  } finally {
-    loading.value = false
-  }
+  await loadSong()
 })
+
+/** KeepAlive: после save на view baseline иначе остаётся старым (Am→Gm→Am = «не dirty»). */
+const { markSongsSynced } = syncSongsOnActivate(() => loadSong({ quiet: true }))
 
 function toggleExtras() {
   extrasMenuOpen.value = !extrasMenuOpen.value
@@ -106,7 +122,10 @@ async function save() {
       before
       && (before.key !== form.value.key || before.capo !== form.value.capo),
     )
-    await updateSong(id.value, form.value)
+    const saved = await updateSong(id.value, form.value)
+    applySongInput(songToInput(saved))
+    markSongsSynced()
+    if (keyOrCapoChanged) clearKeyViewPrefs(id.value)
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2000 })
     // replace: иначе view→edit→view и Back в TMA зацикливается
     await navigateTo(songViewTarget({ dropKey: keyOrCapoChanged }), { replace: true })
