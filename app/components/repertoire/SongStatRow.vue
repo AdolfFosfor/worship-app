@@ -25,6 +25,10 @@ const props = withDefaults(
     variant?: 'default' | 'frequent' | 'stale'
     /** Макс. исполнений в списке (лидер) для полосы популярности */
     popularityMax?: number
+    /** Свайп вправо → добавить в сет-лист */
+    swipeAdd?: boolean
+    /** Держать peek, пока открыт picker */
+    held?: boolean
   }>(),
   {
     badge: undefined,
@@ -33,8 +37,14 @@ const props = withDefaults(
     playsMode: 'period',
     variant: 'default',
     popularityMax: 0,
+    swipeAdd: false,
+    held: false,
   },
 )
+
+const emit = defineEmits<{
+  addToSetlist: []
+}>()
 
 const { t, locale } = useAppLocale()
 
@@ -66,63 +76,76 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
 </script>
 
 <template>
-  <NuxtLink
-    :to="songLink"
-    class="song-stat app-press"
-    :class="`song-stat--${variant}`"
+  <SwipeDeleteRow
+    class="song-stat-swipe"
+    :disabled="!swipeAdd"
+    :end-enabled="false"
+    :start-enabled="swipeAdd"
+    :held="held"
+    @start="emit('addToSetlist')"
   >
-    <div class="song-stat__main">
-      <div class="song-stat__title-row">
-        <span class="song-stat__title">{{ song.title }}</span>
-        <span v-if="badge" class="song-stat__badge">{{ badge }}</span>
+    <NuxtLink
+      :to="songLink"
+      class="song-stat app-press"
+      :class="`song-stat--${variant}`"
+    >
+      <div class="song-stat__main">
+        <div class="song-stat__title-row">
+          <span class="song-stat__title">{{ song.title }}</span>
+          <span v-if="badge" class="song-stat__badge">{{ badge }}</span>
+        </div>
+
+        <template v-if="variant === 'frequent'">
+          <div class="song-stat__freq">
+            <span class="song-stat__plays">
+              {{ playsLabel(playsShown) }}
+            </span>
+            <div
+              class="song-stat__bar"
+              role="meter"
+              :aria-valuenow="barWidth"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-label="playsLabel(playsShown)"
+            >
+              <span class="song-stat__bar-fill" :style="{ width: `${barWidth}%` }" />
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="variant === 'stale'">
+          <div class="song-stat__stale-meta">
+            <span>{{ lastLabel }}</span>
+            <span class="song-stat__dot">·</span>
+            <span>{{ sinceLabel }}</span>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="song-stat__meta">
+            <span>{{ playsLabel(playsShown) }}</span>
+            <span class="song-stat__dot">·</span>
+            <span>
+              {{
+                sinceMode
+                  ? sinceLabel
+                  : t('repertoire.lastPlayed', { date: lastLabel })
+              }}
+            </span>
+          </div>
+        </template>
       </div>
 
-      <template v-if="variant === 'frequent'">
-        <div class="song-stat__freq">
-          <span class="song-stat__plays">
-            {{ playsLabel(playsShown) }}
-          </span>
-          <div
-            class="song-stat__bar"
-            role="meter"
-            :aria-valuenow="barWidth"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-label="playsLabel(playsShown)"
-          >
-            <span class="song-stat__bar-fill" :style="{ width: `${barWidth}%` }" />
-          </div>
-        </div>
-      </template>
-
-      <template v-else-if="variant === 'stale'">
-        <div class="song-stat__stale-meta">
-          <span>{{ lastLabel }}</span>
-          <span class="song-stat__dot">·</span>
-          <span>{{ sinceLabel }}</span>
-        </div>
-      </template>
-
-      <template v-else>
-        <div class="song-stat__meta">
-          <span>{{ playsLabel(playsShown) }}</span>
-          <span class="song-stat__dot">·</span>
-          <span>
-            {{
-              sinceMode
-                ? sinceLabel
-                : t('repertoire.lastPlayed', { date: lastLabel })
-            }}
-          </span>
-        </div>
-      </template>
-    </div>
-
-    <AppIcon :name="icons.chevronRight" class="song-stat__chevron" size="1.05rem" />
-  </NuxtLink>
+      <AppIcon :name="icons.chevronRight" class="song-stat__chevron" size="1.05rem" />
+    </NuxtLink>
+  </SwipeDeleteRow>
 </template>
 
 <style scoped>
+.song-stat-swipe {
+  border-radius: 0;
+}
+
 .song-stat {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
