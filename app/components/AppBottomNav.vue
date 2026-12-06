@@ -2,6 +2,7 @@
 import { icons } from '~/utils/icons'
 
 const route = useRoute()
+const router = useRouter()
 const { t } = useAppLocale()
 const positions = useState<Record<string, number>>('app-shell-scroll', () => ({}))
 
@@ -67,11 +68,30 @@ function measure() {
   thumbReady.value = true
 }
 
+/* Как Daylo: 5 быстрых тапов по «Настройки» → песочница тостов /dev/ui */
+const settingsTapTimes: number[] = []
+
+function onSettingsTap(event: MouseEvent) {
+  if (!import.meta.dev) return
+  const now = Date.now()
+  settingsTapTimes.push(now)
+  while (settingsTapTimes.length > 0 && now - (settingsTapTimes[0] ?? now) > 2500) {
+    settingsTapTimes.shift()
+  }
+  if (settingsTapTimes.length >= 5) {
+    settingsTapTimes.length = 0
+    event.preventDefault()
+    if (route.path !== '/dev/ui') void router.push('/dev/ui')
+  }
+}
+
 /** Повторный тап по активной вкладке — скролл наверх (как в iOS). */
 function onTabClick(
   tab: { to: string; match: (path: string) => boolean },
   event: MouseEvent,
 ) {
+  if (tab.to === '/account') onSettingsTap(event)
+
   if (!tab.match(route.path)) return
 
   if (route.path === tab.to) {

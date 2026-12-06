@@ -378,6 +378,25 @@ export function useSetlists() {
     return Boolean(data)
   }
 
+  /**
+   * Ближайшие (не просроченные) сет-листы:
+   * available — куда ещё можно добавить;
+   * alreadyIn — где песня уже есть (показываем в пикере, без выбора).
+   */
+  async function listUpcomingSetlistsForSong(songId: string) {
+    const today = localTodayKey()
+    const all = await fetchSetlists()
+    const upcoming = all
+      .filter((s) => s.serviceDate >= today)
+      .slice()
+      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))
+    if (!upcoming.length) return { available: [] as typeof upcoming, alreadyIn: [] as typeof upcoming }
+    const flags = await Promise.all(upcoming.map((s) => songInSetlist(s.id, songId)))
+    const available = upcoming.filter((_, i) => !flags[i])
+    const alreadyIn = upcoming.filter((_, i) => flags[i])
+    return { available, alreadyIn }
+  }
+
   async function addSongToSetlist(
     setlistId: string,
     songId: string,
@@ -468,6 +487,7 @@ export function useSetlists() {
     publishSetlist,
     resendSetlistNotify,
     songInSetlist,
+    listUpcomingSetlistsForSong,
     addSongToSetlist,
     updateItemKey,
     removeItem,

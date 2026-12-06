@@ -139,7 +139,8 @@
 
   /* Как в TMA docs: только safe + content-safe, без доп. «воздуха» */
   --app-overlay-gap: 0px;
-  --app-toast-offset-top: calc(var(--app-safe-top) + var(--app-overlay-gap));
+  /* Toast: чуть ниже safe-area (как Daylo overlay-gap), иначе липнет к краю */
+  --app-toast-offset-top: calc(var(--app-safe-top) + var(--app-space-2));
   --app-frame-height: var(--tg-viewport-stable-height, 100svh);
 
   /* Chord chart — soft washes + accent marks (light) */

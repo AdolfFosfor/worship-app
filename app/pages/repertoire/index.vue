@@ -2,7 +2,6 @@
 import { REPERTOIRE_THRESHOLDS, type RepertoirePeriodKey } from '~~/shared/repertoire/thresholds'
 import type { RepertoireSongSort, RepertoireSongStat, Setlist } from '~~/shared/types'
 import { icons } from '~/utils/icons'
-import { localTodayKey } from '~/utils/dates'
 import { REPERTOIRE_PERIODS, periodLabelKey } from '~/utils/repertoire/period'
 import { isStaleSong, staleTierOf } from '~/utils/repertoire/status'
 
@@ -21,7 +20,7 @@ const {
   setPeriod,
 } = useRepertoirePulse()
 const { syncRepertoireOnActivate } = useRepertoirePulseRevision()
-const { fetchSetlists, songInSetlist, addSongToSetlist } = useSetlists()
+const { listUpcomingSetlistsForSong, addSongToSetlist } = useSetlists()
 const toast = useToast()
 
 const pageReady = ref(Boolean(summary.value && songs.value))
@@ -38,32 +37,28 @@ const pickerLoading = ref(false)
 const pickerBusy = ref(false)
 const pendingSong = ref<RepertoireSongStat | null>(null)
 const upcomingSetlists = ref<Setlist[]>([])
+const alreadyInSetlists = ref<Setlist[]>([])
 const createSetlistOpen = ref(false)
 const createSetlistSheet = ref<{ open: () => void } | null>(null)
-
-const dateLocaleTag = computed(
-  () => ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB',
-)
 
 function clearSwipeHold(id: string) {
   if (swipeHoldId.value === id) swipeHoldId.value = null
 }
 
 watch(pickerVisible, (visible) => {
-  if (!visible && pendingSong.value) {
-    clearSwipeHold(pendingSong.value.songId)
-  }
+  if (!visible) swipeHoldId.value = null
 })
 
-function formatSetlistDate(iso: string) {
+function setlistToastDetail(serviceDate: string) {
   try {
-    return new Intl.DateTimeFormat(dateLocaleTag.value, {
+    const tag = ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB'
+    return new Intl.DateTimeFormat(tag, {
       weekday: 'short',
       day: 'numeric',
       month: 'short',
-    }).format(new Date(`${iso}T12:00:00`))
+    }).format(new Date(`${serviceDate}T12:00:00`))
   } catch {
-    return iso
+    return serviceDate
   }
 }
 
@@ -73,12 +68,9 @@ async function openAddToSetlist(song: RepertoireSongStat) {
   pendingSong.value = song
   pickerLoading.value = true
   try {
-    const today = localTodayKey()
-    const all = await fetchSetlists()
-    upcomingSetlists.value = all
-      .filter((s) => s.serviceDate >= today)
-      .slice()
-      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))
+    const listed = await listUpcomingSetlistsForSong(song.songId)
+    upcomingSetlists.value = listed.available
+    alreadyInSetlists.value = listed.alreadyIn
     pickerVisible.value = true
   } catch (e) {
     pendingSong.value = null
@@ -103,26 +95,15 @@ async function addPendingToSetlist(setlist: Setlist) {
   const song = pendingSong.value
   if (!song || pickerBusy.value) return
   pickerBusy.value = true
+  const title = sessionTitle(setlist.title)
   try {
-    if (await songInSetlist(setlist.id, song.songId)) {
-      toast.add({
-        severity: 'info',
-        summary: t('setlist.alreadyIn'),
-        detail: sessionTitle(setlist.title),
-        life: 2500,
-      })
-      pickerVisible.value = false
-      pendingSong.value = null
-      return
-    }
-
     await addSongToSetlist(setlist.id, song.songId)
     pickerVisible.value = false
     pendingSong.value = null
     toast.add({
       severity: 'success',
-      summary: t('setlist.added'),
-      detail: sessionTitle(setlist.title),
+      summary: t('setlist.added', { title }),
+      detail: setlistToastDetail(setlist.serviceDate),
       life: 2500,
     })
   } catch (e) {
@@ -134,6 +115,29 @@ async function addPendingToSetlist(setlist: Setlist) {
     })
   } finally {
     pickerBusy.value = false
+  }
+}
+
+async function onSetlistCreatedFromPicker(setlist: Setlist) {
+  const song = pendingSong.value
+  if (!song) return
+  try {
+    await addSongToSetlist(setlist.id, song.songId)
+    pendingSong.value = null
+    toast.add({
+      severity: 'success',
+      summary: t('setlist.added', { title: sessionTitle(setlist.title) }),
+      detail: setlistToastDetail(setlist.serviceDate),
+      life: 2500,
+    })
+  } catch (e) {
+    pendingSong.value = null
+    toast.add({
+      severity: 'error',
+      summary: t('common.error'),
+      detail: e instanceof Error ? e.message : t('common.addFailed'),
+      life: 4000,
+    })
   }
 }
 
@@ -515,47 +519,22 @@ useAppHeader(() => ({
       </AppSection>
     </template>
 
-    <AppTopSheet
+    <AddToSetlistSheet
       v-model:open="pickerVisible"
-      :title="t('songs.addToSetlistDialog')"
-      expanded
-    >
-      <AppLoading v-if="pickerLoading" />
-      <AppEmptyState
-        v-else-if="!upcomingSetlists.length"
-        compact
-        :title="t('songs.noUpcomingSetlists')"
-        :description="t('songs.noUpcomingHint')"
-      >
-        <template #action>
-          <button
-            type="button"
-            class="pulse-picker-cta"
-            autofocus
-            @click="openCreateSetlistFromPicker"
-          >
-            <AppIcon :name="icons.add" size="1.1rem" />
-            {{ t('common.create') }}
-          </button>
-        </template>
-      </AppEmptyState>
-      <AppSurfaceList v-else>
-        <button
-          v-for="(item, index) in upcomingSetlists"
-          :key="item.id"
-          type="button"
-          class="pulse-picker-row"
-          :autofocus="index === 0"
-          :disabled="pickerBusy"
-          @click="addPendingToSetlist(item)"
-        >
-          <span class="pulse-picker-title">{{ sessionTitle(item.title) }}</span>
-          <span class="pulse-picker-date">{{ formatSetlistDate(item.serviceDate) }}</span>
-        </button>
-      </AppSurfaceList>
-    </AppTopSheet>
+      :setlists="upcomingSetlists"
+      :already-in="alreadyInSetlists"
+      :loading="pickerLoading"
+      :busy="pickerBusy"
+      @select="addPendingToSetlist"
+      @create="openCreateSetlistFromPicker"
+    />
 
-    <CreateSetlistSheet ref="createSetlistSheet" v-model:open="createSetlistOpen" />
+    <CreateSetlistSheet
+      ref="createSetlistSheet"
+      v-model:open="createSetlistOpen"
+      :navigate-on-create="false"
+      @created="onSetlistCreatedFromPicker"
+    />
   </div>
 </template>
 
@@ -717,70 +696,4 @@ useAppHeader(() => ({
   width: 100%;
 }
 
-.pulse-picker-row {
-  position: relative;
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-  min-height: 3.25rem;
-  padding: var(--app-space-3) var(--app-page-inline);
-  border: 0;
-  background: transparent;
-  color: var(--app-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.pulse-picker-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: var(--app-page-inline);
-  right: 0;
-  bottom: 0;
-  height: var(--app-hairline);
-  background: var(--app-border);
-}
-
-.pulse-picker-row:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
-.pulse-picker-title {
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pulse-picker-date {
-  flex-shrink: 0;
-  font-size: var(--app-text-xs);
-  font-weight: 700;
-  color: var(--app-accent-text);
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--app-control-radius);
-  background: var(--app-accent-muted);
-}
-
-.pulse-picker-cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  min-height: 2.5rem;
-  padding: 0 1.1rem;
-  border: 0;
-  border-radius: var(--app-control-radius);
-  background: var(--app-accent);
-  color: var(--app-accent-contrast);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-}
 </style>

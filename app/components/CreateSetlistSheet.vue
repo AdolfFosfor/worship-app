@@ -4,7 +4,21 @@ import { canonicalizeSessionTitle } from '~~/shared/i18n/messages'
 import { localDayKey } from '~/utils/dates'
 import { icons } from '~/utils/icons'
 
+import type { Setlist } from '~~/shared/types'
+
 const open = defineModel<boolean>('open', { default: false })
+
+const props = withDefaults(
+  defineProps<{
+    /** false — не уходить на страницу сета (свайп «в сет» → создать и остаться) */
+    navigateOnCreate?: boolean
+  }>(),
+  { navigateOnCreate: true },
+)
+
+const emit = defineEmits<{
+  created: [setlist: Setlist]
+}>()
 
 const workspace = useWorkspaceStore()
 const { t } = useAppLocale()
@@ -94,10 +108,13 @@ async function save() {
       title: canonicalizeSessionTitle(title.value.trim()),
       serviceDate: localDayKey(serviceDate.value),
     })
-    toast.add({ severity: 'success', summary: t('common.created'), life: 2000 })
     pendingFocus.value = false
     open.value = false
-    await navigateTo(`/setlists/${setlist.id}`)
+    emit('created', setlist)
+    if (props.navigateOnCreate) {
+      toast.add({ severity: 'success', summary: t('common.created'), life: 2000 })
+      await navigateTo(`/setlists/${setlist.id}`)
+    }
   } catch (e) {
     toast.add({
       severity: 'error',
@@ -129,7 +146,7 @@ defineExpose({
 
   <AppTopSheet
     v-model:open="open"
-    :title="t('setlists.newTitle')"
+    :aria-label="t('setlists.newTitle')"
     :dismissable="!busy"
     @dismiss="close"
     @after-enter="onAfterEnter"

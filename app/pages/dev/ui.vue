@@ -27,8 +27,8 @@ function showSuccess() {
 function showSuccessDetail() {
   toast.add({
     severity: 'success',
-    summary: 'Готово',
-    detail: 'Песня добавлена в сет-лист «Воскресное служение».',
+    summary: 'Добавлено в «Воскресное служение»',
+    detail: 'вс, 13 дек.',
     life: 3500,
   })
 }

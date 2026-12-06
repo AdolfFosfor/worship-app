@@ -26,7 +26,6 @@ import {
   importPdfChordSheet,
   type ChordSheetImportMode,
 } from '~/utils/music/import'
-import { localTodayKey } from '~/utils/dates'
 import { songThemeMessageKey, songTypeMessageKey } from '~~/shared/songs/library'
 import { songToInput } from '~/utils/mappers'
 import { safeInternalPath } from '~/utils/safeInternalPath'
@@ -34,14 +33,10 @@ import { safeInternalPath } from '~/utils/safeInternalPath'
 const route = useRoute()
 const workspace = useWorkspaceStore()
 const { t, sessionTitle, locale } = useAppLocale()
-
-const dateLocaleTag = computed(
-  () => ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB',
-)
 const { getSong, peekSong, updateSong } = useSongs()
 const { songById } = useSongCache()
 const { syncSongsOnActivate } = useSongsRevision()
-const { fetchSetlists, songInSetlist, addSongToSetlist, getSetlist } = useSetlists()
+const { listUpcomingSetlistsForSong, addSongToSetlist, getSetlist } = useSetlists()
 const { rememberSetlist, peekSetlist } = useSetlistCache()
 const toast = useToast()
 const haptics = useHaptics()
@@ -74,6 +69,7 @@ const pickerBusy = ref(false)
 const createSetlistOpen = ref(false)
 const createSetlistSheet = ref<{ open: () => void } | null>(null)
 const upcomingSetlists = ref<Setlist[]>([])
+const alreadyInSetlists = ref<Setlist[]>([])
 
 function openCreateSetlistFromPicker() {
   pickerVisible.value = false
@@ -864,18 +860,6 @@ watch(viewKey, () => {
   persistKeyView()
 })
 
-function formatSetlistDate(iso: string) {
-  try {
-    return new Intl.DateTimeFormat(dateLocaleTag.value, {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    }).format(new Date(iso + 'T12:00:00'))
-  } catch {
-    return iso
-  }
-}
-
 function openTrackNote() {
   personalNoteTarget.value = { kind: 'track' }
   personalNoteDraft.value = personalTrackNote.value
@@ -981,16 +965,26 @@ watch(
   },
 )
 
+function setlistToastDetail(serviceDate: string) {
+  try {
+    const tag = ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB'
+    return new Intl.DateTimeFormat(tag, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(new Date(`${serviceDate}T12:00:00`))
+  } catch {
+    return serviceDate
+  }
+}
+
 async function openSetlistPicker() {
+  if (!song.value) return
   pickerLoading.value = true
   try {
-    const today = localTodayKey()
-    const all = await fetchSetlists()
-    upcomingSetlists.value = all
-      .filter((s) => s.serviceDate >= today)
-      .slice()
-      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))
-    // Открываем после данных — иначе Dialog фокусирует close до появления CTA.
+    const listed = await listUpcomingSetlistsForSong(song.value.id)
+    upcomingSetlists.value = listed.available
+    alreadyInSetlists.value = listed.alreadyIn
     pickerVisible.value = true
   } catch (e) {
     toast.add({
@@ -1007,25 +1001,15 @@ async function openSetlistPicker() {
 async function addToSetlist(setlist: Setlist) {
   if (!song.value || pickerBusy.value) return
   pickerBusy.value = true
+  const title = sessionTitle(setlist.title)
   try {
-    if (await songInSetlist(setlist.id, song.value.id)) {
-      toast.add({
-        severity: 'info',
-        summary: t('setlist.alreadyIn'),
-        detail: sessionTitle(setlist.title),
-        life: 2500,
-      })
-      pickerVisible.value = false
-      return
-    }
-
     const overrideKey = viewKey.value !== song.value.key ? viewKey.value : null
     await addSongToSetlist(setlist.id, song.value.id, overrideKey)
     pickerVisible.value = false
     toast.add({
       severity: 'success',
-      summary: t('setlist.added'),
-      detail: sessionTitle(setlist.title),
+      summary: t('setlist.added', { title }),
+      detail: setlistToastDetail(setlist.serviceDate),
       life: 2500,
     })
   } catch (e) {
@@ -1037,6 +1021,27 @@ async function addToSetlist(setlist: Setlist) {
     })
   } finally {
     pickerBusy.value = false
+  }
+}
+
+async function onSetlistCreatedFromPicker(setlist: Setlist) {
+  if (!song.value) return
+  try {
+    const overrideKey = viewKey.value !== song.value.key ? viewKey.value : null
+    await addSongToSetlist(setlist.id, song.value.id, overrideKey)
+    toast.add({
+      severity: 'success',
+      summary: t('setlist.added', { title: sessionTitle(setlist.title) }),
+      detail: setlistToastDetail(setlist.serviceDate),
+      life: 2500,
+    })
+  } catch (e) {
+    toast.add({
+      severity: 'error',
+      summary: t('common.error'),
+      detail: e instanceof Error ? e.message : t('common.addFailed'),
+      life: 4000,
+    })
   }
 }
 
@@ -1498,47 +1503,22 @@ const { revealEditable } = useHeaderEditableTitle({
         </button>
       </AppTopSheet>
 
-      <AppTopSheet
+      <AddToSetlistSheet
         v-model:open="pickerVisible"
-        :title="t('songs.addToSetlistDialog')"
-        expanded
-      >
-        <AppLoading v-if="pickerLoading" />
-        <AppEmptyState
-          v-else-if="!upcomingSetlists.length"
-          compact
-          :title="t('songs.noUpcomingSetlists')"
-          :description="t('songs.noUpcomingHint')"
-        >
-          <template #action>
-            <button
-              type="button"
-              class="song-view__picker-cta"
-              autofocus
-              @click="openCreateSetlistFromPicker"
-            >
-              <AppIcon :name="icons.add" size="1.1rem" />
-              {{ t('common.create') }}
-            </button>
-          </template>
-        </AppEmptyState>
-        <AppSurfaceList v-else>
-          <button
-            v-for="(item, index) in upcomingSetlists"
-            :key="item.id"
-            type="button"
-            class="song-view__picker-row"
-            :autofocus="index === 0"
-            :disabled="pickerBusy"
-            @click="addToSetlist(item)"
-          >
-            <span class="song-view__picker-title">{{ sessionTitle(item.title) }}</span>
-            <span class="song-view__picker-date">{{ formatSetlistDate(item.serviceDate) }}</span>
-          </button>
-        </AppSurfaceList>
-      </AppTopSheet>
+        :setlists="upcomingSetlists"
+        :already-in="alreadyInSetlists"
+        :loading="pickerLoading"
+        :busy="pickerBusy"
+        @select="addToSetlist"
+        @create="openCreateSetlistFromPicker"
+      />
 
-      <CreateSetlistSheet ref="createSetlistSheet" v-model:open="createSetlistOpen" />
+      <CreateSetlistSheet
+        ref="createSetlistSheet"
+        v-model:open="createSetlistOpen"
+        :navigate-on-create="false"
+        @created="onSetlistCreatedFromPicker"
+      />
     </template>
   </div>
 </template>
@@ -2202,70 +2182,4 @@ const { revealEditable } = useHeaderEditableTitle({
   cursor: pointer;
 }
 
-.song-view__picker-row {
-  position: relative;
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-  min-height: 3.25rem;
-  padding: var(--app-space-3) var(--app-page-inline);
-  border: 0;
-  background: transparent;
-  color: var(--app-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.song-view__picker-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: var(--app-page-inline);
-  right: 0;
-  bottom: 0;
-  height: var(--app-hairline);
-  background: var(--app-border);
-}
-
-.song-view__picker-row:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
-.song-view__picker-title {
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.song-view__picker-date {
-  flex-shrink: 0;
-  font-size: var(--app-text-xs);
-  font-weight: 700;
-  color: var(--app-accent-text);
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--app-control-radius);
-  background: var(--app-accent-muted);
-}
-
-.song-view__picker-cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  min-height: 2.5rem;
-  padding: 0 1.1rem;
-  border: 0;
-  border-radius: var(--app-control-radius);
-  background: var(--app-accent);
-  color: var(--app-accent-contrast);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-}
 </style>

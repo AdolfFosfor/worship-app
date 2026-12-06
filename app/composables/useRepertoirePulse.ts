@@ -19,25 +19,37 @@ import { useWorkspaceStore } from '~/stores/workspace'
 /** KeepAlive / мутации сетов — перезагрузка pulse. */
 export function useRepertoirePulseRevision() {
   const revision = useState('repertoire-pulse-revision', () => 0)
-  const summary = useState<RepertoirePulseSummary | null>('repertoire-pulse-summary', () => null)
-  const songs = useState<RepertoireSongStat[] | null>('repertoire-pulse-songs', () => null)
   const cachedPeriod = useState<RepertoirePeriodKey | null>('repertoire-pulse-period', () => null)
 
   function bumpRepertoirePulseRevision() {
     revision.value += 1
-    summary.value = null
-    songs.value = null
+    // Не обнуляем summary/songs: иначе активный экран пульса пустеет до reload.
+    // Сбрасываем только метку кэша — fetch с force перезапишет данные.
     cachedPeriod.value = null
   }
 
   function syncRepertoireOnActivate(reload: () => void | Promise<void>) {
     const seen = ref(revision.value)
+    /** Пока экран активен: bump (добавление в сет и т.п.) иначе обнуляет кэш без reload. */
+    const pageActive = usePageActive()
 
-    onActivated(() => {
+    function pullIfStale() {
       if (seen.value === revision.value) return
       seen.value = revision.value
       void reload()
+    }
+
+    onActivated(() => {
+      pullIfStale()
     })
+
+    watch(
+      revision,
+      () => {
+        if (!pageActive.value) return
+        pullIfStale()
+      },
+    )
 
     return {
       markRepertoireSynced() {
