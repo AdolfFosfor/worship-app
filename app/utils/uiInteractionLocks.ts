@@ -8,7 +8,8 @@
 const BLOCKING_SELECTOR = [
   '.app-sheet',
   '.app-top-sheet',
-  '.create-setlist-sheet-mask',
+  '.app-confirm-sheet',
+  '.app-menu-sheet',
   '.member-sheet-mask',
   '.p-dialog-mask',
   '.chord-stage--fullscreen',

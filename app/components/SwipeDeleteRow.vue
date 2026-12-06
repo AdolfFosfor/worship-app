@@ -237,8 +237,9 @@ function fireStart() {
 
 watch(
   () => props.held,
-  (held, wasHeld) => {
-    if (wasHeld && !held && gestureLocked) {
+  (held) => {
+    // После leave confirm (Daylo: onHide в after-leave) — вернуть карточку
+    if (!held && gestureLocked) {
       releasePeek()
     }
   },
@@ -677,7 +678,8 @@ defineExpose({ reset })
   justify-content: flex-end;
   padding-left: var(--app-space-4);
   padding-right: calc(var(--app-space-6) + var(--app-safe-right));
-  border-radius: inherit;
+  /* Правый край скруглён — peek не торчит квадратом */
+  border-radius: 0 var(--app-radius) var(--app-radius) 0;
   background: var(--app-destructive);
 }
 
@@ -685,7 +687,7 @@ defineExpose({ reset })
   justify-content: flex-start;
   padding-right: var(--app-space-4);
   padding-left: calc(var(--app-space-6) + var(--app-safe-left));
-  border-radius: inherit;
+  border-radius: var(--app-radius) 0 0 var(--app-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
 }

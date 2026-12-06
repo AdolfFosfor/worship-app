@@ -1,5 +1,3 @@
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
-
 type AppConfirmOptions = {
   /** Главный вопрос / заголовок */
   title: string
@@ -10,15 +8,15 @@ type AppConfirmOptions = {
   accept: () => void | Promise<void>
   /** Закрытие / Отмена — для async gate (route leave и т.п.) */
   reject?: () => void | Promise<void>
-  /** После закрытия шита (accept / reject / mask) — снять swipe-peek */
+  /** После leave-анимации шита — снять swipe-peek */
   onHide?: () => void
 }
 
 /**
- * Confirm как нижний sheet (TMA), без дефолтного PrimeVue chrome.
+ * Confirm как top-sheet (Daylo-архитектура), без PrimeVue ConfirmDialog.
  */
 export function useAppConfirm() {
-  const confirm = useConfirm()
+  const { require } = useAppConfirmBus()
   const { t } = useAppLocale()
   const haptics = useHaptics()
 
@@ -29,7 +27,7 @@ export function useAppConfirm() {
     if (opts.warningHaptic) haptics.warning()
     else haptics.tap()
 
-    /** Маска зовёт close() без reject — onHide добивает один settle. */
+    /** Один settle на accept/reject; onHide шита отдельно (peek). */
     let settled = false
     const settle = (kind: 'accept' | 'reject') => {
       if (settled) return
@@ -38,27 +36,16 @@ export function useAppConfirm() {
       else void options.reject?.()
     }
 
-    const payload: ConfirmationOptions = {
-      position: 'bottom',
+    require({
       header: options.title,
       message: options.message,
       acceptLabel: options.acceptLabel ?? t('common.confirm'),
       rejectLabel: options.rejectLabel ?? t('common.cancel'),
       acceptClass: opts.acceptClass,
-      defaultFocus: 'reject',
-      blockScroll: true,
-      appendTo: '.app-shell',
-      accept: () => {
-        haptics.impact(opts.warningHaptic ? 'heavy' : 'medium')
-        settle('accept')
-      },
+      accept: () => settle('accept'),
       reject: () => settle('reject'),
-      onHide: () => {
-        settle('reject')
-        options.onHide?.()
-      },
-    }
-    confirm.require(payload)
+      onHide: options.onHide,
+    })
   }
 
   /** Удаление / необратимое — красная кнопка */

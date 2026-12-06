@@ -1379,13 +1379,10 @@ const { revealEditable } = useHeaderEditableTitle({
         </button>
       </AppTopSheet>
 
-      <Dialog
-        v-model:visible="pickerVisible"
-        modal
-        dismissable-mask
-        :header="t('songs.addToSetlistDialog')"
-        :style="{ width: 'min(24rem, 100%)' }"
-        append-to=".app-shell"
+      <AppTopSheet
+        v-model:open="pickerVisible"
+        :title="t('songs.addToSetlistDialog')"
+        expanded
       >
         <AppLoading v-if="pickerLoading" />
         <AppEmptyState
@@ -1420,7 +1417,7 @@ const { revealEditable } = useHeaderEditableTitle({
             <span class="song-view__picker-date">{{ formatSetlistDate(item.serviceDate) }}</span>
           </button>
         </AppSurfaceList>
-      </Dialog>
+      </AppTopSheet>
 
       <CreateSetlistSheet ref="createSetlistSheet" v-model:open="createSetlistOpen" />
     </template>

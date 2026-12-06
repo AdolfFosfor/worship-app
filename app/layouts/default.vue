@@ -10,7 +10,6 @@ useToastSwipeDismiss()
 const ptr = usePullToRefresh(scrollRef)
 
 const route = useRoute()
-const confirm = useConfirm()
 const { t } = useAppLocale()
 
 const ptrLabel = computed(() => {
@@ -23,18 +22,6 @@ const hideNav = computed(() => {
   const meta = route.meta as { hideNav?: boolean }
   return Boolean(meta.hideNav)
 })
-
-/** ConfirmDialog не пробрасывает dismissableMask — закрываем сами по клику на маску. */
-function onConfirmMaskClick(event: MouseEvent) {
-  if (event.target !== event.currentTarget) return
-  confirm.close()
-}
-
-const confirmPt = {
-  mask: {
-    onClick: onConfirmMaskClick,
-  },
-}
 </script>
 
 <template>
@@ -62,37 +49,7 @@ const confirmPt = {
           position="top-center"
           :close-button-props="{ autofocus: false }"
         />
-        <ConfirmDialog
-          :draggable="false"
-          :breakpoints="{ '960px': '100vw' }"
-          :pt="confirmPt"
-        >
-          <template #container="{ message, acceptCallback, rejectCallback }">
-            <div class="app-confirm">
-              <div class="app-confirm__copy">
-                <p v-if="message.header" class="app-confirm__title">{{ message.header }}</p>
-                <p v-if="message.message" class="app-confirm__message">{{ message.message }}</p>
-              </div>
-              <div class="app-confirm__actions">
-                <button
-                  type="button"
-                  class="app-confirm__btn"
-                  :class="message.acceptClass || 'app-confirm__btn--danger'"
-                  @click="acceptCallback"
-                >
-                  {{ message.acceptLabel || t('common.delete') }}
-                </button>
-                <button
-                  type="button"
-                  class="app-confirm__btn app-confirm__btn--cancel"
-                  @click="rejectCallback"
-                >
-                  {{ message.rejectLabel || t('common.cancel') }}
-                </button>
-              </div>
-            </div>
-          </template>
-        </ConfirmDialog>
+        <AppConfirmDialog />
 
         <AppShellHeader />
 
@@ -569,37 +526,12 @@ const confirmPt = {
   padding-right: var(--app-safe-right);
 }
 
-.p-dialog,
-.p-confirmdialog.p-dialog {
+.p-dialog {
   background: var(--app-surface) !important;
   color: var(--app-ink) !important;
   border: 0 !important;
   border-radius: var(--app-radius-xl) !important;
   box-shadow: var(--app-shadow-soft) !important;
-}
-
-/* Пикер песен на весь .app-shell (не viewport) */
-.p-dialog.setlist-song-picker {
-  width: 100% !important;
-  max-width: 100% !important;
-  height: 100% !important;
-  max-height: 100% !important;
-  margin: 0 !important;
-  display: flex !important;
-  flex-direction: column !important;
-}
-
-.p-dialog.setlist-song-picker .p-dialog-header {
-  flex-shrink: 0;
-}
-
-.p-dialog.setlist-song-picker .p-dialog-content,
-.p-dialog.setlist-song-picker .setlist-song-picker__content {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  overflow: hidden !important;
-  display: flex !important;
-  flex-direction: column !important;
 }
 
 .p-dialog .p-dialog-header {
@@ -644,152 +576,6 @@ const confirmPt = {
 .p-dialog .p-dialog-close-button:active {
   color: var(--app-ink) !important;
   background: var(--app-press) !important;
-}
-
-/* Confirm — нижний sheet в стиле TMA */
-.p-dialog-mask:has(.p-confirmdialog) {
-  align-items: flex-end !important;
-  justify-content: center !important;
-  /* sheet сам учитывает safe-bottom; маске safe-area не нужны */
-  padding: 0 !important;
-  /* свой цвет + !important: иначе leave прыгает на dt(mask.background) и мигает */
-  background: color-mix(in srgb, #000 48%, transparent) !important;
-  cursor: pointer;
-}
-
-/* Enter: без анимации фона. Leave: только opacity всего слоя (без смены background). */
-.p-dialog-mask:has(.p-confirmdialog).p-overlay-mask-enter-active {
-  animation: none !important;
-}
-
-.p-dialog-mask:has(.p-confirmdialog).p-overlay-mask-leave-active {
-  animation: app-confirm-mask-leave 120ms linear forwards !important;
-}
-
-.p-confirmdialog.p-dialog {
-  width: min(28rem, 100%) !important;
-  max-width: 100% !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 1.25rem 1.25rem 0 0 !important;
-  box-shadow: 0 -16px 40px color-mix(in srgb, #000 32%, transparent);
-  overflow: hidden;
-  cursor: default;
-  will-change: transform;
-}
-
-.p-confirmdialog.p-dialog-enter-active {
-  animation: app-confirm-enter 160ms cubic-bezier(0.32, 0.72, 0, 1) !important;
-}
-
-.p-confirmdialog.p-dialog-leave-active {
-  animation: app-confirm-leave 120ms cubic-bezier(0.4, 0, 1, 1) !important;
-}
-
-@keyframes app-confirm-enter {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes app-confirm-leave {
-  to {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes app-confirm-mask-leave {
-  to {
-    opacity: 0;
-  }
-}
-
-.app-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-5);
-  padding: var(--app-space-5) var(--app-page-inline)
-    calc(var(--app-space-4) + var(--app-safe-bottom));
-}
-
-.app-confirm__copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-  padding-inline: var(--app-space-1);
-  text-align: center;
-}
-
-.app-confirm__title {
-  margin: 0;
-  font-size: var(--app-text-lg);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
-  color: var(--app-ink);
-}
-
-.app-confirm__message {
-  margin: 0;
-  font-size: var(--app-text-md);
-  line-height: 1.4;
-  color: var(--app-muted);
-}
-
-.app-confirm__actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-}
-
-.app-confirm__btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: var(--app-touch-min);
-  padding: 0.75rem 1rem;
-  border-radius: var(--app-radius-lg);
-  border: 0;
-  font: inherit;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  cursor: pointer;
-  transition:
-    background-color var(--app-duration) var(--app-ease),
-    transform var(--app-duration) var(--app-ease);
-}
-
-.app-confirm__btn:active {
-  transform: scale(0.985);
-}
-
-.app-confirm__btn--danger {
-  background: color-mix(in srgb, var(--app-destructive) 16%, var(--app-surface));
-  color: var(--app-destructive);
-}
-
-.app-confirm__btn--danger:active {
-  background: color-mix(in srgb, var(--app-destructive) 24%, var(--app-surface));
-}
-
-.app-confirm__btn--accent {
-  background: var(--app-accent);
-  color: var(--app-accent-contrast, #fff);
-}
-
-.app-confirm__btn--accent:active {
-  filter: brightness(0.94);
-}
-
-.app-confirm__btn--cancel {
-  background: var(--app-hover);
-  color: var(--app-ink);
-}
-
-.app-confirm__btn--cancel:active {
-  background: color-mix(in srgb, var(--app-ink) 12%, var(--app-surface));
 }
 
 /*

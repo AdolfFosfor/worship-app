@@ -15,13 +15,8 @@
   display: none;
 }
 
-/* Сплошной список: углы клиппит оболочка, у строк radius 0 */
+/* Сплошной список: углы клиппит оболочка; action сам скругляет peek */
 .app-surface-list :deep(> .swipe-delete) {
-  border-radius: 0;
-}
-
-.app-surface-list :deep(> .swipe-delete .swipe-delete__action--end),
-.app-surface-list :deep(> .swipe-delete .swipe-delete__action--start) {
   border-radius: 0;
 }
 </style>

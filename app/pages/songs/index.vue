@@ -464,13 +464,10 @@ onMounted(() => {
       />
     </template>
 
-    <Dialog
-      v-model:visible="pickerVisible"
-      modal
-      dismissable-mask
-      :header="t('songs.addToSetlistDialog')"
-      :style="{ width: 'min(24rem, 100%)' }"
-      append-to=".app-shell"
+    <AppTopSheet
+      v-model:open="pickerVisible"
+      :title="t('songs.addToSetlistDialog')"
+      expanded
     >
       <AppLoading v-if="pickerLoading" />
       <AppEmptyState
@@ -505,7 +502,7 @@ onMounted(() => {
           <span class="songs-picker-date">{{ formatSetlistDate(item.serviceDate) }}</span>
         </button>
       </AppSurfaceList>
-    </Dialog>
+    </AppTopSheet>
 
     <CreateSetlistSheet ref="createSetlistSheet" v-model:open="createSetlistOpen" />
     <SongFiltersSheet
@@ -681,9 +678,8 @@ onMounted(() => {
   background: var(--app-surface) !important;
 }
 
-.songs-swipe,
-.songs-swipe :deep(.swipe-delete__action--end),
-.songs-swipe :deep(.swipe-delete__action--start) {
+/* Сплошной список: оболочка без radius; у action — скругление из SwipeDeleteRow */
+.songs-swipe {
   border-radius: 0;
 }
 

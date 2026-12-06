@@ -1,18 +1,26 @@
 <script setup lang="ts">
+/**
+ * Top-sheet как в Daylo: выезд сверху, safe-area на панели, dismiss закрывает model.
+ */
+defineOptions({ inheritAttrs: false })
+
 const open = defineModel<boolean>('open', { default: false })
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
-    title: string
+    title?: string
     expanded?: boolean
     /** Подпись кнопки сохранения; null — без кнопки */
     confirmLabel?: string | null
     confirmDisabled?: boolean
+    dismissable?: boolean
   }>(),
   {
+    title: '',
     expanded: false,
     confirmLabel: null,
     confirmDisabled: false,
+    dismissable: true,
   },
 )
 
@@ -20,11 +28,17 @@ const emit = defineEmits<{
   dismiss: []
   confirm: []
   'after-enter': []
+  'after-leave': []
 }>()
 
 const { t } = useAppLocale()
 
+/** Явная длительность: Vue смотрит только корень, анимируются дети. */
+const SHEET_MS = 300
+
 function onDismiss() {
+  if (!open.value || !props.dismissable) return
+  open.value = false
   emit('dismiss')
 }
 
@@ -49,14 +63,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to=".app-shell">
-    <Transition name="app-top-sheet" @after-enter="emit('after-enter')">
+  <Teleport to=".app-shell" defer>
+    <Transition
+      name="app-top-sheet"
+      :duration="SHEET_MS"
+      @after-enter="emit('after-enter')"
+      @after-leave="emit('after-leave')"
+    >
       <div
         v-if="open"
         class="app-top-sheet"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="title"
+        v-bind="$attrs"
+        role="presentation"
       >
         <button
           type="button"
@@ -67,9 +85,17 @@ onBeforeUnmount(() => {
         <div
           class="app-top-sheet__panel"
           :class="{ 'app-top-sheet__panel--expanded': expanded }"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="title || undefined"
         >
-          <header class="app-top-sheet__head">
-            <h2 class="app-top-sheet__title">{{ title }}</h2>
+          <header
+            v-if="title || $slots.header"
+            class="app-top-sheet__head"
+          >
+            <slot name="header">
+              <h2 class="app-top-sheet__title">{{ title }}</h2>
+            </slot>
           </header>
           <div class="app-top-sheet__body">
             <slot />
@@ -97,6 +123,7 @@ onBeforeUnmount(() => {
   z-index: 50;
   display: flex;
   flex-direction: column;
+  justify-content: flex-start;
   pointer-events: none;
 }
 
@@ -124,37 +151,36 @@ onBeforeUnmount(() => {
     --app-frame-height залочен на stableHeight.
   */
   max-height: min(26rem, calc(var(--app-frame-height, 100lvh) * 0.52));
-  padding-top: calc(
-    max(var(--app-safe-top), env(safe-area-inset-top, 0px)) + var(--app-overlay-gap)
-  );
-  padding-left: max(var(--app-safe-left), env(safe-area-inset-left, 0px));
-  padding-right: max(var(--app-safe-right), env(safe-area-inset-right, 0px));
-  padding-bottom: max(
-    var(--app-safe-bottom),
-    env(safe-area-inset-bottom, 0px),
-    var(--app-space-3)
-  );
+  padding-top: var(--app-safe-top);
+  padding-left: var(--app-safe-left);
+  padding-right: var(--app-safe-right);
+  padding-bottom: max(var(--app-safe-bottom), var(--app-space-3));
   border-radius: 0 0 var(--app-radius-xl) var(--app-radius-xl);
   background: var(--app-surface);
-  box-shadow: 0 16px 40px color-mix(in srgb, #000 28%, transparent);
+  box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
   pointer-events: auto;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  will-change: transform;
 }
 
 .app-top-sheet__panel--expanded {
-  max-height: min(32rem, calc(var(--app-frame-height, 100lvh) * 0.72));
+  max-height: min(88dvh, calc(var(--app-frame-height, 100lvh) * 0.82));
 }
 
 .app-top-sheet__head {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   flex-shrink: 0;
-  padding: var(--app-space-2) var(--app-page-inline) var(--app-space-1);
+  gap: var(--app-space-3);
+  padding: var(--app-space-3) var(--app-page-inline) var(--app-space-1);
 }
 
 .app-top-sheet__title {
   margin: 0;
   min-width: 0;
+  flex: 1;
   font-size: var(--app-text-lg);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -171,6 +197,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   padding: var(--app-space-3) var(--app-page-inline) var(--app-space-3);
   overflow: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -244,23 +271,32 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-.app-top-sheet-enter-active,
-.app-top-sheet-leave-active {
-  transition: opacity 160ms var(--app-ease, ease);
+.app-top-sheet-enter-active .app-top-sheet__mask,
+.app-top-sheet-leave-active .app-top-sheet__mask {
+  transition: opacity 0.3s ease;
+}
+
+.app-top-sheet-enter-from .app-top-sheet__mask,
+.app-top-sheet-leave-to .app-top-sheet__mask {
+  opacity: 0;
 }
 
 .app-top-sheet-enter-active .app-top-sheet__panel,
 .app-top-sheet-leave-active .app-top-sheet__panel {
-  transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.app-top-sheet-enter-from,
-.app-top-sheet-leave-to {
-  opacity: 0;
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .app-top-sheet-enter-from .app-top-sheet__panel,
 .app-top-sheet-leave-to .app-top-sheet__panel {
-  transform: translateY(-12%);
+  transform: translateY(-100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-top-sheet-enter-active .app-top-sheet__mask,
+  .app-top-sheet-leave-active .app-top-sheet__mask,
+  .app-top-sheet-enter-active .app-top-sheet__panel,
+  .app-top-sheet-leave-active .app-top-sheet__panel {
+    transition: none;
+  }
 }
 </style>

@@ -305,9 +305,7 @@ useAppHeader(() => ({
   overflow: hidden;
 }
 
-.setlists-row-swipe,
-.setlists-row-swipe :deep(.swipe-delete__action--end),
-.setlists-row-swipe :deep(.swipe-delete__action--start) {
+.setlists-row-swipe {
   border-radius: 0;
 }
 

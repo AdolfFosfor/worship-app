@@ -886,18 +886,12 @@ const { revealEditable } = useHeaderEditableTitle({
       </div>
     </template>
 
-    <Dialog
-      v-model:visible="pickerVisible"
-      modal
-      dismissable-mask
-      :header="t('songs.library')"
-      class="setlist-song-picker"
-      :pt="{
-        root: { class: 'setlist-song-picker' },
-        content: { class: 'setlist-song-picker__content' },
-      }"
-      append-to=".app-shell"
-      @hide="pickerQuery = ''"
+    <AppTopSheet
+      v-model:open="pickerVisible"
+      :title="t('songs.library')"
+      expanded
+      @dismiss="pickerQuery = ''"
+      @after-leave="pickerQuery = ''"
     >
       <div class="setlist-picker">
         <div class="setlist-picker__search">
@@ -934,7 +928,7 @@ const { revealEditable } = useHeaderEditableTitle({
           </AppSurfaceList>
         </div>
       </div>
-    </Dialog>
+    </AppTopSheet>
   </div>
 </template>
 
@@ -973,9 +967,7 @@ const { revealEditable } = useHeaderEditableTitle({
   touch-action: manipulation;
 }
 
-.setlist-item :deep(.swipe-delete),
-.setlist-item :deep(.swipe-delete__action--end),
-.setlist-item :deep(.swipe-delete__action--start) {
+.setlist-item :deep(.swipe-delete) {
   border-radius: 0;
 }
 
