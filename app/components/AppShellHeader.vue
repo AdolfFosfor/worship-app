@@ -41,20 +41,37 @@ watchEffect(() => {
             :class="{ 'app-header__title--display': titleSize === 'display' }"
             :aria-label="title"
           >
-            <span aria-hidden="true">{{ typedTitle }}</span>
-            <span
-              v-show="isTyping && !customTitle"
-              class="app-header__title-caret"
-              aria-hidden="true"
-            />
+            <!--
+              Sizer держит ширину/высоту целевого title — печать не сжимает
+              хедер и не дёргает main ниже.
+            -->
+            <span class="app-header__title-sizer" aria-hidden="true">{{ title }}</span>
+            <span class="app-header__title-typed" aria-hidden="true">
+              <span>{{ typedTitle }}</span>
+              <span
+                v-show="isTyping && !customTitle"
+                class="app-header__title-caret"
+              />
+            </span>
           </h1>
         </div>
         <div data-app-header-subtitle class="app-header__subtitle-slot">
+          <!--
+            Sizer всегда в потоке (nbsp без subtitle) — высота хедера
+            стабильна между страницами; видимый текст absolute, Transition
+            не схлопывает хедер между leave/enter.
+          -->
+          <p
+            class="app-header__subtitle app-header__subtitle--sizer"
+            aria-hidden="true"
+          >
+            {{ subtitle || '\u00a0' }}
+          </p>
           <Transition name="header-subtitle">
             <p
               v-if="subtitle && !customSubtitle"
               :key="subtitle"
-              class="app-header__subtitle"
+              class="app-header__subtitle app-header__subtitle--view"
             >
               {{ subtitle }}
             </p>
@@ -88,9 +105,16 @@ watchEffect(() => {
 
 .app-header__title-slot,
 .app-header__subtitle-slot {
+  position: relative;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+}
+
+/* Custom subtitle (Teleport) — sizer/view прячем, слот меряет портал */
+.app-header__subtitle-slot:has(> :not(.app-header__subtitle)) .app-header__subtitle--sizer,
+.app-header__subtitle-slot:has(> :not(.app-header__subtitle)) .app-header__subtitle--view {
+  display: none;
 }
 
 .app-header__title-slot:has(> :not(.app-header__title)) .app-header__title {
@@ -98,9 +122,9 @@ watchEffect(() => {
 }
 
 .app-header__title {
+  position: relative;
   margin: 0;
-  display: flex;
-  align-items: center;
+  display: block;
   width: fit-content;
   max-width: 100%;
   font-size: var(--app-text-2xl);
@@ -109,10 +133,28 @@ watchEffect(() => {
   line-height: 1.15;
   color: var(--app-ink);
   white-space: nowrap;
-  overflow: hidden;
 }
 
-.app-header__title > span:first-child {
+.app-header__title-sizer {
+  display: block;
+  visibility: hidden;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header__title-typed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.app-header__title-typed > span:first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -140,10 +182,21 @@ watchEffect(() => {
   margin: 0.15rem 0 0;
   font-size: var(--app-text-sm);
   font-weight: 500;
+  line-height: 1.25;
   color: var(--app-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.app-header__subtitle--sizer {
+  visibility: hidden;
+}
+
+.app-header__subtitle--view {
+  position: absolute;
+  inset: 0;
+  margin: 0.15rem 0 0;
 }
 
 .app-header__trailing {
