@@ -183,6 +183,7 @@ const ru: MessageDict = {
 
   'songs.title': 'Песни',
   'songs.ariaAdd': 'Добавить песню',
+  'songs.ariaPulse': 'Пульс репертуара',
   'songs.searchPlaceholder': 'Название или исполнитель',
   'songs.emptyTitle': 'Библиотека пуста',
   'songs.emptyDesc': 'Добавьте первую песню команды',
@@ -689,6 +690,7 @@ const ro: MessageDict = {
 
   'songs.title': 'Cântece',
   'songs.ariaAdd': 'Adaugă cântec',
+  'songs.ariaPulse': 'Pulsul repertoriului',
   'songs.searchPlaceholder': 'Titlu sau interpret',
   'songs.emptyTitle': 'Biblioteca e goală',
   'songs.emptyDesc': 'Adăugați primul cântec al echipei',
@@ -1195,6 +1197,7 @@ const en: MessageDict = {
 
   'songs.title': 'Songs',
   'songs.ariaAdd': 'Add song',
+  'songs.ariaPulse': 'Repertoire pulse',
   'songs.searchPlaceholder': 'Title or artist',
   'songs.emptyTitle': 'Library is empty',
   'songs.emptyDesc': 'Add your team’s first song',

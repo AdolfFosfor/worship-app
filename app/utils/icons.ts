@@ -20,6 +20,8 @@ export const icons = {
   add: 'add-circle-bold',
   search: 'magnifier-linear',
   filter: 'filters-bold',
+  /** Пульс репертуара */
+  pulse: 'chart-2-bold',
   trash: 'trash-bin-trash-linear',
   edit: 'pen-linear',
   save: 'diskette-bold',

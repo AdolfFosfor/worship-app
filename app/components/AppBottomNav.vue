@@ -19,7 +19,9 @@ const tabs = computed(() => [
     label: t('nav.songs'),
     icon: icons.musicLinear,
     iconActive: icons.music,
-    match: (path: string) => path.startsWith('/songs'),
+    // Пульс репертуара — раздел песен, не отдельная вкладка
+    match: (path: string) =>
+      path.startsWith('/songs') || path.startsWith('/repertoire'),
   },
   {
     to: '/setlists',

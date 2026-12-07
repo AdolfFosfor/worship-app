@@ -347,6 +347,13 @@ onMounted(() => {
 <template>
   <div class="app-page">
     <AppHeaderTrailing>
+      <NuxtLink
+        to="/repertoire"
+        class="app-header-action"
+        :aria-label="t('songs.ariaPulse')"
+      >
+        <AppIcon :name="icons.pulse" />
+      </NuxtLink>
       <Transition name="header-action">
         <button
           v-if="filterActionAvailable"
