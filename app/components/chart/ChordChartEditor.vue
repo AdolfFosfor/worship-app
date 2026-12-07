@@ -18,22 +18,19 @@ import {
   getMeter,
   isPlainProgression,
   isValidTimeSignature,
+  normalizeChordChart,
   parseLegacyChords,
   sectionAutoTitle,
 } from '~/utils/music/chart'
 import {
   addBar,
   addSection,
-  // clearBar,
-  // mergeBars,
-  moveBar,
+  clearBar,
   moveItem,
   moveSection,
-  duplicateBar,
   duplicateItem,
   duplicateSection,
   swapItems,
-  removeBar,
   removeItem,
   replaceItem,
   removeSection,
@@ -134,7 +131,7 @@ const typeMenuCurrentType = computed(() => {
   return chart.value.sections.find((s) => s.id === id)?.type ?? null
 })
 
-type DragKind = 'item' | 'bar' | 'section'
+type DragKind = 'item' | 'section'
 const drag = ref<{
   kind: DragKind
   sectionId: string
@@ -159,16 +156,7 @@ const sectionDragArmed = ref<{
   y: number
 } | null>(null)
 const sectionDragSuppressClick = ref(false)
-const barGripSuppressClick = ref(false)
 const itemChipSuppressClick = ref(false)
-/** Grip: ждать сдвиг, иначе это клик → выбор такта */
-const barDragArmed = ref<{
-  sectionId: string
-  barId: string
-  x: number
-  y: number
-  itemCount: number
-} | null>(null)
 /** Чип: ждать сдвиг / long-press, иначе клик → выбор аккорда */
 const itemDragArmed = ref<{
   sectionId: string
@@ -181,10 +169,8 @@ const itemDragArmed = ref<{
 /** Точка pointerdown — не коммитить swap/move при почти-клике */
 const itemDragOrigin = ref<{ x: number; y: number } | null>(null)
 
-/** ⌥-copy для тактов и чипов */
-const isCopyDragActive = computed(
-  () => drag.value?.kind === 'item' || drag.value?.kind === 'bar',
-)
+/** ⌥-copy для чипов */
+const isCopyDragActive = computed(() => drag.value?.kind === 'item')
 const {
   wantsCopy: dragWantsCopy,
   isDuplicating: isDragDuplicating,
@@ -194,7 +180,7 @@ const {
 
 watch(dragWantsCopy, (on) => {
   if (!on || !drag.value || drag.value.duplicate) return
-  if (drag.value.kind !== 'item' && drag.value.kind !== 'bar') return
+  if (drag.value.kind !== 'item') return
   drag.value = { ...drag.value, duplicate: true }
 })
 
@@ -554,14 +540,6 @@ function moveCaret(delta: number) {
   revealSelection({ force: true })
 }
 
-function onBarGripClick(sectionId: string, barId: string, itemCount: number) {
-  if (barGripSuppressClick.value) {
-    barGripSuppressClick.value = false
-    return
-  }
-  selectBar(sectionId, barId, itemCount)
-}
-
 function selectItem(sectionId: string, barId: string, itemId: string, afterIndex: number) {
   barMenuId.value = null
   selected.value = { sectionId, barId, insertIndex: afterIndex + 1, itemId }
@@ -576,28 +554,6 @@ function onItemChipClick(sectionId: string, barId: string, itemId: string, after
   }
   selectItem(sectionId, barId, itemId, afterIndex)
 }
-
-function onRemoveBar(sectionId: string, barId: string) {
-  commit(removeBar(currentChart(), sectionId, barId))
-  if (selected.value?.barId === barId) selected.value = null
-}
-
-// Меню такта временно отключено
-// function onClearBar(sectionId: string, barId: string) {
-//   commit(clearBar(currentChart(), sectionId, barId))
-//   if (selected.value?.barId === barId) {
-//     selected.value = { sectionId, barId, insertIndex: 0 }
-//   }
-// }
-//
-// function onMergeWithNext(sectionId: string, barId: string) {
-//   const section = currentChart().sections.find((s) => s.id === sectionId)
-//   if (!section) return
-//   const idx = section.bars.findIndex((b) => b.id === barId)
-//   const next = section.bars[idx + 1]
-//   if (!next) return
-//   commit(mergeBars(currentChart(), sectionId, barId, next.id))
-// }
 
 function resolveInsertTarget(base: ChordChart) {
   const target = selected.value
@@ -663,22 +619,6 @@ function onAnnotation(text: string, preset?: AnnotationPreset) {
   void nextTick(() => revealSelection({ force: true }))
 }
 
-function onNextBar() {
-  const base = currentChart()
-  const sectionId = selected.value?.sectionId ?? base.sections[0]?.id
-  if (!sectionId) return
-  const section = base.sections.find((s) => s.id === sectionId)
-  if (!section) return
-  const afterId = selected.value?.barId ?? section.bars[section.bars.length - 1]?.id
-  const next = addBar(base, sectionId, afterId)
-  commit(next)
-  const updated = next.sections.find((s) => s.id === sectionId)
-  const afterIdx = afterId ? (updated?.bars.findIndex((x) => x.id === afterId) ?? -1) : -1
-  const newBar = updated?.bars[afterIdx + 1] ?? updated?.bars[updated.bars.length - 1]
-  if (newBar) selected.value = { sectionId, barId: newBar.id, insertIndex: 0 }
-  void nextTick(() => revealSelection({ force: true }))
-}
-
 function onRemoveItem(sectionId: string, barId: string, itemId: string) {
   const bar = currentChart().sections.find((s) => s.id === sectionId)?.bars.find((b) => b.id === barId)
   const idx = bar?.items.findIndex((i) => i.id === itemId) ?? -1
@@ -696,7 +636,8 @@ function onKeyboardDelete() {
   if (sel.itemId) {
     onRemoveItem(sel.sectionId, sel.barId, sel.itemId)
   } else {
-    onRemoveBar(sel.sectionId, sel.barId)
+    commit(clearBar(currentChart(), sel.sectionId, sel.barId))
+    selected.value = { sectionId: sel.sectionId, barId: sel.barId, insertIndex: 0 }
   }
   haptics.warning()
 }
@@ -724,7 +665,7 @@ function updateItemDropHintAt(clientX: number, clientY: number) {
   }
   const bar = target.closest('[data-drop-bar]') as HTMLElement | null
   if (!bar) return
-  dropHint.value = itemDropHintFromBar(bar, clientX, drag.value.itemId)
+  dropHint.value = itemDropHintFromBar(bar, clientX, clientY, drag.value.itemId)
 }
 
 function beginItemDrag(
@@ -820,113 +761,6 @@ function startSectionDrag(sectionId: string, e: PointerEvent) {
   }, 320)
 }
 
-function beginBarDrag(sectionId: string, barId: string) {
-  if (drag.value?.kind === 'bar' && drag.value.barId === barId) return
-  barMenuId.value = null
-  barDragArmed.value = null
-  drag.value = {
-    kind: 'bar',
-    sectionId,
-    barId,
-    duplicate: dragWantsCopy.value,
-  }
-  haptics.grab()
-}
-
-function startBarDrag(
-  sectionId: string,
-  barId: string,
-  e: PointerEvent,
-  itemCount = 0,
-) {
-  // Не preventDefault на pointerdown — иначе клик выбора не приходит
-  clearLongPress()
-  resetDragCopyModifier()
-  armDragCopyFromPointer(e)
-  barGripSuppressClick.value = false
-  barDragArmed.value = {
-    sectionId,
-    barId,
-    x: e.clientX,
-    y: e.clientY,
-    itemCount,
-  }
-
-  // Touch: long-press сразу в drag; мышь — только после сдвига ≥8px
-  if (e.pointerType === 'touch') {
-    longPressTimer.value = setTimeout(() => {
-      beginBarDrag(sectionId, barId)
-    }, 320)
-  }
-}
-
-function updateBarDropHintAt(clientX: number, clientY: number) {
-  if (drag.value?.kind !== 'bar' || !drag.value.barId) return
-  const target = document.elementFromPoint(clientX, clientY) as HTMLElement | null
-  if (!target) return
-
-  // Явные слоты: начало секции / «+ такт» в конце
-  const sectionDrop = target.closest(
-    '[data-drop-section], [data-drop-section-end]',
-  ) as HTMLElement | null
-  if (sectionDrop?.dataset.sectionId) {
-    dropHint.value = {
-      sectionId: sectionDrop.dataset.sectionId,
-      index: Number(sectionDrop.dataset.barIndex ?? 0),
-      mode: 'insert',
-      edge: Number(sectionDrop.dataset.barIndex ?? 0) === 0 ? 'before' : 'after',
-    }
-    return
-  }
-
-  const bar = target.closest('[data-drop-bar]') as HTMLElement | null
-  if (bar && bar.dataset.barId !== drag.value.barId) {
-    dropHint.value = barDropHintFromBar(bar, clientX)
-    return
-  }
-
-  // Весь блок секции: верх → в начало, низ → в конец
-  const block = target.closest('[data-drop-section-block]') as HTMLElement | null
-  if (!block?.dataset.sectionId) return
-  const sectionId = block.dataset.sectionId
-  const bars = [
-    ...block.querySelectorAll<HTMLElement>(':scope [data-drop-bar]'),
-  ]
-  if (!bars.length) {
-    dropHint.value = { sectionId, index: 0, edge: 'before', mode: 'insert' }
-    return
-  }
-  const first = bars[0]!.getBoundingClientRect()
-  const last = bars[bars.length - 1]!.getBoundingClientRect()
-  if (clientY < first.top + Math.min(28, first.height * 0.45)) {
-    dropHint.value = { sectionId, index: 0, edge: 'before', mode: 'insert' }
-    return
-  }
-  if (clientY > last.bottom - Math.min(28, last.height * 0.45)) {
-    dropHint.value = {
-      sectionId,
-      index: bars.length,
-      edge: 'after',
-      mode: 'insert',
-    }
-    return
-  }
-  // Ближайший такт по Y
-  let best: HTMLElement | null = null
-  let bestDist = Infinity
-  for (const b of bars) {
-    if (b.dataset.barId === drag.value.barId) continue
-    const r = b.getBoundingClientRect()
-    const cy = (r.top + r.bottom) / 2
-    const d = Math.abs(clientY - cy)
-    if (d < bestDist) {
-      bestDist = d
-      best = b
-    }
-  }
-  if (best) dropHint.value = barDropHintFromBar(best, clientX)
-}
-
 /** Индекс вставки секции по Y: верх первой → 0, низ последней → length. */
 function sectionDropHintFromY(clientY: number): {
   sectionId: string
@@ -962,30 +796,6 @@ function sectionDropHintFromY(clientY: number): {
   }
 }
 
-function barDropHintFromBar(
-  bar: HTMLElement,
-  clientX: number,
-): {
-  sectionId: string
-  barId: string
-  index: number
-  edge: 'before' | 'after'
-  mode: 'insert'
-} {
-  const sectionId = bar.dataset.sectionId!
-  const barId = bar.dataset.barId!
-  const barIndex = Number(bar.dataset.barIndex ?? 0)
-  const rect = bar.getBoundingClientRect()
-  const edge: 'before' | 'after' = clientX < rect.left + rect.width / 2 ? 'before' : 'after'
-  return {
-    sectionId,
-    barId,
-    index: edge === 'before' ? barIndex : barIndex + 1,
-    edge,
-    mode: 'insert',
-  }
-}
-
 watch(
   () =>
     dropHint.value
@@ -1000,6 +810,7 @@ watch(
 function itemDropHintFromBar(
   bar: HTMLElement,
   clientX: number,
+  clientY: number,
   dragItemId: string,
 ): {
   sectionId: string
@@ -1018,10 +829,42 @@ function itemDropHintFromBar(
     return { sectionId, barId, index: 0, mode: 'insert' }
   }
 
-  for (let i = 0; i < chips.length; i++) {
-    const chip = chips[i]!
+  /*
+   * Wrap: чипы разных строк делят один clientX. Сначала берём строку под
+   * пальцем (Y), иначе верхняя строка всегда перехватывает drop.
+   */
+  const yPad = 10
+  let rowChips = chips.filter((chip) => {
+    const r = chip.getBoundingClientRect()
+    return clientY >= r.top - yPad && clientY <= r.bottom + yPad
+  })
+  if (!rowChips.length) {
+    let nearest: HTMLElement | null = null
+    let nearestDy = Infinity
+    for (const chip of chips) {
+      const r = chip.getBoundingClientRect()
+      const dy = Math.abs(clientY - (r.top + r.bottom) / 2)
+      if (dy < nearestDy) {
+        nearestDy = dy
+        nearest = chip
+      }
+    }
+    if (nearest) {
+      const nr = nearest.getBoundingClientRect()
+      const rowMid = (nr.top + nr.bottom) / 2
+      const rowTol = Math.max(nr.height, 16) * 0.65
+      rowChips = chips.filter((chip) => {
+        const r = chip.getBoundingClientRect()
+        return Math.abs((r.top + r.bottom) / 2 - rowMid) <= rowTol
+      })
+    }
+  }
+  if (!rowChips.length) rowChips = chips
+
+  for (let i = 0; i < rowChips.length; i++) {
+    const chip = rowChips[i]!
     const rect = chip.getBoundingClientRect()
-    const next = chips[i + 1]
+    const next = rowChips[i + 1]
     const zoneRight = next
       ? (rect.right + next.getBoundingClientRect().left) / 2
       : rect.right + 48
@@ -1082,7 +925,7 @@ function itemDropHintFromBar(
     }
   }
 
-  const last = chips[chips.length - 1]!
+  const last = rowChips[rowChips.length - 1]!
   return {
     sectionId,
     barId,
@@ -1091,14 +934,6 @@ function itemDropHintFromBar(
     overItemId: last.dataset.itemId,
     mode: 'insert',
   }
-}
-
-function maybeStartArmedBarDrag(clientX: number, clientY: number) {
-  const armed = barDragArmed.value
-  if (!armed || drag.value) return false
-  if (Math.hypot(clientX - armed.x, clientY - armed.y) < 8) return false
-  beginBarDrag(armed.sectionId, armed.barId)
-  return true
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -1112,10 +947,6 @@ function onPointerMove(e: PointerEvent) {
     armDragCopyFromPointer(e)
     maybeStartArmedItemDrag(e.clientX, e.clientY)
   }
-  if (barDragArmed.value && !drag.value) {
-    armDragCopyFromPointer(e)
-    maybeStartArmedBarDrag(e.clientX, e.clientY)
-  }
   if (!drag.value) return
 
   if (drag.value.kind === 'section') {
@@ -1127,13 +958,6 @@ function onPointerMove(e: PointerEvent) {
   if (drag.value.kind === 'item') {
     armDragCopyFromPointer(e)
     updateItemDropHintAt(e.clientX, e.clientY)
-    return
-  }
-
-  if (drag.value.kind === 'bar') {
-    armDragCopyFromPointer(e)
-    updateBarDropHintAt(e.clientX, e.clientY)
-    return
   }
 }
 
@@ -1149,10 +973,7 @@ function onPointerCancel(e: Event) {
     return
   }
   // ⌥: cancel без цели — ждём mouseup; с целью — коммитим сразу
-  if (
-    (drag.value?.kind === 'item' || drag.value?.kind === 'bar') &&
-    !dropHint.value
-  ) {
+  if (drag.value?.kind === 'item' && !dropHint.value) {
     return
   }
   finishDrag(e)
@@ -1168,16 +989,7 @@ function onMouseDragMove(e: MouseEvent) {
     })
     maybeStartArmedItemDrag(e.clientX, e.clientY)
   }
-  if (barDragArmed.value && !drag.value) {
-    armDragCopyFromPointer({
-      altKey: e.altKey,
-      ctrlKey: e.ctrlKey,
-      shiftKey: e.shiftKey,
-      pointerType: 'mouse',
-    })
-    maybeStartArmedBarDrag(e.clientX, e.clientY)
-  }
-  if (drag.value?.kind !== 'item' && drag.value?.kind !== 'bar') return
+  if (drag.value?.kind !== 'item') return
   armDragCopyFromPointer({
     altKey: e.altKey,
     ctrlKey: e.ctrlKey,
@@ -1187,8 +999,7 @@ function onMouseDragMove(e: MouseEvent) {
   if (drag.value.duplicate !== true && dragWantsCopy.value) {
     drag.value = { ...drag.value, duplicate: true }
   }
-  if (drag.value.kind === 'item') updateItemDropHintAt(e.clientX, e.clientY)
-  else updateBarDropHintAt(e.clientX, e.clientY)
+  updateItemDropHintAt(e.clientX, e.clientY)
 }
 
 function onMouseDragUp(e: MouseEvent) {
@@ -1196,11 +1007,7 @@ function onMouseDragUp(e: MouseEvent) {
     finishArmedItemTap()
     return
   }
-  if (barDragArmed.value && !drag.value) {
-    finishArmedBarTap()
-    return
-  }
-  if (drag.value?.kind !== 'item' && drag.value?.kind !== 'bar') return
+  if (drag.value?.kind !== 'item') return
   finishDrag(e)
 }
 
@@ -1211,24 +1018,7 @@ function onPointerUp(e?: Event) {
     finishArmedItemTap()
     return
   }
-  if (barDragArmed.value && !drag.value) {
-    // Мышь: selection через mouseup/click; touch — здесь
-    if (e instanceof PointerEvent && e.pointerType === 'mouse') return
-    finishArmedBarTap()
-    return
-  }
   finishDrag(e)
-}
-
-/** Короткий тап по grip без сдвига → выбрать такт */
-function finishArmedBarTap() {
-  const armed = barDragArmed.value
-  clearLongPress()
-  barDragArmed.value = null
-  resetDragCopyModifier()
-  if (!armed) return
-  selectBar(armed.sectionId, armed.barId, armed.itemCount)
-  barGripSuppressClick.value = true
 }
 
 function finishDrag(e?: Event) {
@@ -1237,18 +1027,13 @@ function finishDrag(e?: Event) {
 
   clearLongPress()
   sectionDragArmed.value = null
-  barDragArmed.value = null
   itemDragArmed.value = null
 
   // Финальная точка + модификаторы с события отпускания
   let itemDragDistance = Infinity
-  if (
-    (drag.value.kind === 'item' || drag.value.kind === 'bar') &&
-    e &&
-    'clientX' in e
-  ) {
+  if (drag.value.kind === 'item' && e && 'clientX' in e) {
     const ev = e as PointerEvent | MouseEvent
-    if (drag.value.kind === 'item' && itemDragOrigin.value) {
+    if (itemDragOrigin.value) {
       itemDragDistance = Math.hypot(
         ev.clientX - itemDragOrigin.value.x,
         ev.clientY - itemDragOrigin.value.y,
@@ -1264,12 +1049,10 @@ function finishDrag(e?: Event) {
       drag.value = { ...drag.value, duplicate: true }
     }
     // Почти-клик после long-press: не пересчитывать drop → не swap
-    if (drag.value.kind === 'item' && itemDragDistance < 8) {
+    if (itemDragDistance < 8) {
       dropHint.value = null
-    } else if (drag.value.kind === 'item') {
-      updateItemDropHintAt(ev.clientX, ev.clientY)
     } else {
-      updateBarDropHintAt(ev.clientX, ev.clientY)
+      updateItemDropHintAt(ev.clientX, ev.clientY)
     }
   }
 
@@ -1359,60 +1142,6 @@ function finishDrag(e?: Event) {
           }
         }
       }
-    } else if (drag.value.kind === 'bar' && drag.value.barId) {
-      const barId = drag.value.barId
-      const fromIdx =
-        currentChart()
-          .sections.find((s) => s.id === drag.value!.sectionId)
-          ?.bars.findIndex((b) => b.id === barId) ?? -1
-      const toSectionId = dropHint.value.sectionId
-      const toIndex = dropHint.value.index
-      const wantsDuplicate = Boolean(drag.value.duplicate) || dragWantsCopy.value
-
-      if (wantsDuplicate && fromIdx >= 0) {
-        const next = duplicateBar(
-          currentChart(),
-          { sectionId: drag.value.sectionId, barId },
-          { sectionId: toSectionId, index: toIndex },
-        )
-        commit(next)
-        const sec = next.sections.find((s) => s.id === toSectionId)
-        const placedBar = sec
-          ? (sec.bars[Math.min(toIndex, Math.max(0, sec.bars.length - 1))] ??
-            sec.bars[0])
-          : undefined
-        if (placedBar) {
-          selected.value = {
-            sectionId: toSectionId,
-            barId: placedBar.id,
-            insertIndex: placedBar.items.length,
-          }
-        }
-        moved = true
-      } else {
-        const sameSection = drag.value.sectionId === toSectionId
-        const unchanged =
-          sameSection &&
-          fromIdx >= 0 &&
-          (fromIdx === toIndex || fromIdx + 1 === toIndex)
-        if (!unchanged && fromIdx >= 0) {
-          const next = moveBar(
-            currentChart(),
-            { sectionId: drag.value.sectionId, barId },
-            { sectionId: toSectionId, index: toIndex },
-          )
-          commit(next)
-          selected.value = {
-            sectionId: toSectionId,
-            barId,
-            insertIndex:
-              next.sections
-                .find((s) => s.id === toSectionId)
-                ?.bars.find((b) => b.id === barId)?.items.length ?? 0,
-          }
-          moved = true
-        }
-      }
     } else if (drag.value.kind === 'section') {
       const fromIdx = currentChart().sections.findIndex(
         (s) => s.id === drag.value!.sectionId,
@@ -1426,7 +1155,6 @@ function finishDrag(e?: Event) {
       }
     }
   }
-  const wasBarDrag = drag.value?.kind === 'bar'
   const wasItemDrag = drag.value?.kind === 'item'
   const itemPath =
     wasItemDrag && drag.value.itemId && drag.value.barId
@@ -1437,12 +1165,8 @@ function finishDrag(e?: Event) {
         }
       : null
   if (moved) {
-    if (wasBarDrag) barGripSuppressClick.value = true
     if (wasItemDrag) itemChipSuppressClick.value = true
     haptics.drop()
-  } else if (wasBarDrag) {
-    // Был drag (даже без move) — не дублировать select через click
-    barGripSuppressClick.value = true
   } else if (wasItemDrag && itemPath) {
     // Long-press без сдвига / drop без изменений → выбрать чип
     const bar = currentChart()
@@ -1481,7 +1205,12 @@ function onKeydown(e: KeyboardEvent) {
     if (selected.value.itemId) {
       onRemoveItem(selected.value.sectionId, selected.value.barId, selected.value.itemId)
     } else {
-      onRemoveBar(selected.value.sectionId, selected.value.barId)
+      commit(clearBar(currentChart(), selected.value.sectionId, selected.value.barId))
+      selected.value = {
+        sectionId: selected.value.sectionId,
+        barId: selected.value.barId,
+        insertIndex: 0,
+      }
     }
   }
 }
@@ -1516,34 +1245,6 @@ function isDropOnItem(itemId: string, edge: 'before' | 'after') {
 
 function isDropSwap(itemId: string) {
   return dropHint.value?.mode === 'swap' && dropHint.value.overItemId === itemId
-}
-
-function isBarDropEdge(barId: string, edge: 'before' | 'after') {
-  return (
-    drag.value?.kind === 'bar' &&
-    dropHint.value?.mode === 'insert' &&
-    dropHint.value.barId === barId &&
-    dropHint.value.edge === edge
-  )
-}
-
-function isSectionDrop(sectionId: string) {
-  return (
-    drag.value?.kind === 'bar' &&
-    dropHint.value?.mode === 'insert' &&
-    dropHint.value.sectionId === sectionId &&
-    !dropHint.value.barId
-  )
-}
-
-function isBarInsertAt(sectionId: string, index: number) {
-  return (
-    drag.value?.kind === 'bar' &&
-    dropHint.value?.mode === 'insert' &&
-    dropHint.value.sectionId === sectionId &&
-    dropHint.value.index === index &&
-    !dropHint.value.barId
-  )
 }
 
 function isItemSectionDrop(sectionId: string) {
@@ -1583,9 +1284,17 @@ watch(
 onMounted(() => {
   if (!props.modelValue && !props.legacyChords?.trim()) {
     ensureChart()
-  } else if (props.modelValue) {
-    draftChart.value = props.modelValue
+    return
   }
+  if (!props.modelValue) return
+  const collapsed = normalizeChordChart(props.modelValue)
+  if (!collapsed) {
+    draftChart.value = props.modelValue
+    return
+  }
+  draftChart.value = collapsed
+  const needsCollapse = props.modelValue.sections.some((s) => s.bars.length !== 1)
+  if (needsCollapse) emit('update:modelValue', collapsed)
 })
 
 useEventListener(window, 'pointermove', onPointerMove, { passive: true })
@@ -1610,7 +1319,6 @@ onBeforeUnmount(() => {
     :class="{
       'chart-editor--kb-open': keyboardOpen,
       'chart-editor--dragging': Boolean(drag),
-      'chart-editor--dragging-bar': drag?.kind === 'bar',
       'chart-editor--dragging-section': drag?.kind === 'section',
       'chart-editor--duplicating': isDragDuplicating,
     }"
@@ -1704,12 +1412,9 @@ onBeforeUnmount(() => {
           class="chart-section__empty"
         >
           <div
-            v-if="drag?.kind === 'bar' || drag?.kind === 'item'"
+            v-if="drag?.kind === 'item'"
             class="chart-section__drop"
-            :class="{
-              'chart-section__drop--on':
-                isSectionDrop(section.id) || isItemSectionDrop(section.id),
-            }"
+            :class="{ 'chart-section__drop--on': isItemSectionDrop(section.id) }"
             data-drop-section
             :data-section-id="section.id"
             :data-bar-id="section.bars[0]?.id"
@@ -1727,45 +1432,20 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div v-else class="chart-section__flow">
+        <div v-else-if="section.bars[0]" class="chart-section__flow">
           <div
-            v-if="drag?.kind === 'bar'"
-            class="chart-bar-drop-start"
-            :class="{ 'chart-bar-drop-start--on': isBarInsertAt(section.id, 0) }"
-            data-drop-section
-            :data-section-id="section.id"
-            data-bar-index="0"
-            :aria-hidden="true"
-          />
-          <div
-            v-for="(bar, barIndex) in section.bars"
-            :key="bar.id"
             class="chart-bar"
             :class="{
-              'chart-bar--selected': isBarSelected(section.id, bar.id),
-              'chart-bar--empty': !bar.items.length,
-              'chart-bar--dragging': drag?.kind === 'bar' && drag.barId === bar.id,
-              'chart-bar--drop-before': isBarDropEdge(bar.id, 'before'),
-              'chart-bar--drop-after': isBarDropEdge(bar.id, 'after'),
+              'chart-bar--selected': isBarSelected(section.id, section.bars[0].id),
+              'chart-bar--empty': !section.bars[0].items.length,
             }"
             data-drop-bar
             :data-section-id="section.id"
-            :data-bar-id="bar.id"
-            :data-bar-index="barIndex"
-            :data-item-count="bar.items.length"
-            @click="selectBar(section.id, bar.id, bar.items.length)"
+            :data-bar-id="section.bars[0].id"
+            data-bar-index="0"
+            :data-item-count="section.bars[0].items.length"
+            @click="selectBar(section.id, section.bars[0].id, section.bars[0].items.length)"
           >
-            <button
-              type="button"
-              class="chart-bar__grip"
-              :aria-label="t('chart.moveBar')"
-              @pointerdown.stop="startBarDrag(section.id, bar.id, $event, bar.items.length)"
-              @dragstart.prevent
-              @click.stop="onBarGripClick(section.id, bar.id, bar.items.length)"
-            >
-              <AppIcon :name="icons.grip" size="0.9rem" />
-            </button>
-
             <!--
               body + display:contents у items: полоски и чипы в одном wrap-потоке,
               закрывающая | не наезжает, а уходит за последний чип / на следующую строку.
@@ -1773,21 +1453,33 @@ onBeforeUnmount(() => {
             <div class="chart-bar__body">
               <span class="chart-bar__pipe chart-bar__pipe--start" aria-hidden="true" />
 
-              <div class="chart-bar__items" :class="{ 'chart-bar__items--dragging': drag?.kind === 'item' }">
+              <div
+                class="chart-bar__items"
+                :class="{ 'chart-bar__items--dragging': drag?.kind === 'item' }"
+              >
                 <button
                   type="button"
                   class="chart-caret-slot"
-                  :class="{ 'chart-caret-slot--on': isInsertActive(section.id, bar.id, 0) }"
+                  :class="{
+                    'chart-caret-slot--on': isInsertActive(section.id, section.bars[0].id, 0),
+                  }"
                   data-insert-slot
-                  :data-bar-id="bar.id"
+                  :data-bar-id="section.bars[0].id"
                   data-index="0"
                   :aria-label="t('chart.addChord')"
-                  @click.stop="selectInsert(section.id, bar.id, 0)"
+                  @click.stop="selectInsert(section.id, section.bars[0].id, 0)"
                 >
-                  <span v-if="isInsertActive(section.id, bar.id, 0)" class="chart-caret" aria-hidden="true" />
+                  <span
+                    v-if="isInsertActive(section.id, section.bars[0].id, 0)"
+                    class="chart-caret"
+                    aria-hidden="true"
+                  />
                 </button>
 
-                <template v-for="(item, itemIndex) in bar.items" :key="item.id">
+                <template
+                  v-for="(item, itemIndex) in section.bars[0].items"
+                  :key="item.id"
+                >
                   <button
                     type="button"
                     class="chart-chip"
@@ -1806,11 +1498,26 @@ onBeforeUnmount(() => {
                     data-drop-item
                     :data-item-id="item.id"
                     :data-section-id="section.id"
-                    :data-bar-id="bar.id"
+                    :data-bar-id="section.bars[0].id"
                     :data-item-index="itemIndex"
-                    @pointerdown.stop="startItemDrag(section.id, bar.id, item.id, itemIndex, $event)"
+                    @pointerdown.stop="
+                      startItemDrag(
+                        section.id,
+                        section.bars[0]!.id,
+                        item.id,
+                        itemIndex,
+                        $event,
+                      )
+                    "
                     @dragstart.prevent
-                    @click.stop="onItemChipClick(section.id, bar.id, item.id, itemIndex)"
+                    @click.stop="
+                      onItemChipClick(
+                        section.id,
+                        section.bars[0]!.id,
+                        item.id,
+                        itemIndex,
+                      )
+                    "
                   >
                     <template v-if="item.kind === 'chord'">
                       {{ item.symbol }}
@@ -1828,16 +1535,24 @@ onBeforeUnmount(() => {
                     type="button"
                     class="chart-caret-slot"
                     :class="{
-                      'chart-caret-slot--on': isInsertActive(section.id, bar.id, itemIndex + 1),
+                      'chart-caret-slot--on': isInsertActive(
+                        section.id,
+                        section.bars[0].id,
+                        itemIndex + 1,
+                      ),
                     }"
                     data-insert-slot
-                    :data-bar-id="bar.id"
+                    :data-bar-id="section.bars[0].id"
                     :data-index="itemIndex + 1"
                     :aria-label="t('chart.insertHere')"
-                    @click.stop="selectInsert(section.id, bar.id, itemIndex + 1)"
+                    @click.stop="
+                      selectInsert(section.id, section.bars[0]!.id, itemIndex + 1)
+                    "
                   >
                     <span
-                      v-if="isInsertActive(section.id, bar.id, itemIndex + 1)"
+                      v-if="
+                        isInsertActive(section.id, section.bars[0].id, itemIndex + 1)
+                      "
                       class="chart-caret"
                       aria-hidden="true"
                     />
@@ -1848,15 +1563,6 @@ onBeforeUnmount(() => {
               <span class="chart-bar__pipe chart-bar__pipe--end" aria-hidden="true" />
             </div>
           </div>
-
-          <div
-            class="chart-section__drop-end"
-            :class="{ 'chart-section__drop-end--on': isSectionDrop(section.id) }"
-            data-drop-section-end
-            :data-section-id="section.id"
-            :data-bar-index="section.bars.length"
-            aria-hidden="true"
-          />
         </div>
         </section>
       </SwipeDeleteRow>
@@ -1875,7 +1581,6 @@ onBeforeUnmount(() => {
       @close="closeChrome"
       @chord="onChord"
       @annotation="onAnnotation"
-      @next-bar="onNextBar"
       @delete="onKeyboardDelete"
       @caret-move="moveCaret"
     />
@@ -2147,31 +1852,12 @@ onBeforeUnmount(() => {
   gap: 0.35rem 0.45rem;
 }
 
-.chart-bar-drop-start {
-  flex: 1 0 100%;
-  width: 100%;
-  height: 4px;
-  min-height: 4px;
-  margin: 0;
-  border-radius: var(--app-radius-full);
-  background: transparent;
-  transition:
-    background-color var(--app-duration) var(--app-ease),
-    box-shadow var(--app-duration) var(--app-ease);
-}
-
-.chart-bar-drop-start--on {
-  background: var(--app-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 28%, transparent);
-}
-
 .chart-bar {
   position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-wrap: nowrap;
   align-items: flex-start;
-  gap: 0.15rem;
   width: fit-content;
   max-width: 100%;
   min-height: 2.6rem;
@@ -2187,69 +1873,14 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   column-gap: 0;
-  row-gap: 0.2rem;
+  /* Зазор между wrap-строками — иначе drop на нижнюю почти не поймать */
+  row-gap: 0.55rem;
   min-width: 0;
   max-width: 100%;
 }
 
 .chart-bar--selected {
   background: color-mix(in srgb, var(--app-accent) 10%, transparent);
-}
-
-.chart-bar--dragging {
-  opacity: 0.4;
-}
-
-.chart-bar--drop-before,
-.chart-bar--drop-after {
-  position: relative;
-  z-index: 1;
-}
-
-.chart-bar--drop-before::before,
-.chart-bar--drop-after::after {
-  content: '';
-  position: absolute;
-  top: 0.1rem;
-  bottom: 0.1rem;
-  width: 3px;
-  border-radius: var(--app-radius-full);
-  background: var(--app-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 28%, transparent);
-  pointer-events: none;
-}
-
-.chart-bar--drop-before::before {
-  left: -0.2rem;
-}
-
-.chart-bar--drop-after::after {
-  right: -0.2rem;
-}
-
-.chart-bar__grip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.55rem;
-  height: 2.35rem;
-  flex-shrink: 0;
-  padding: 0;
-  user-select: none;
-  -webkit-user-drag: none;
-  border: 0;
-  background: transparent;
-  color: var(--app-faint);
-  cursor: grab;
-  touch-action: none;
-  opacity: 0;
-  transition: opacity var(--app-duration) var(--app-ease);
-}
-
-.chart-bar--selected .chart-bar__grip,
-.chart-bar:hover .chart-bar__grip,
-.chart-editor--dragging-bar .chart-bar__grip {
-  opacity: 1;
 }
 
 .chart-bar__pipe {
@@ -2322,19 +1953,6 @@ onBeforeUnmount(() => {
   100% {
     opacity: 0;
   }
-}
-
-.chart-section__drop-end {
-  flex: 1 1 1.5rem;
-  min-width: 1.5rem;
-  min-height: 2.2rem;
-  border-radius: var(--app-radius-sm);
-  background: transparent;
-}
-
-.chart-section__drop-end--on {
-  background: color-mix(in srgb, var(--app-accent) 18%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 40%, transparent);
 }
 
 .chart-bar__menu {

@@ -27,7 +27,6 @@ const emit = defineEmits<{
   close: []
   chord: [symbol: string]
   annotation: [text: string, preset?: AnnotationPreset]
-  nextBar: []
   delete: []
   caretMove: [delta: number]
 }>()
@@ -294,15 +293,6 @@ function expandQuick() {
             @click="emit('close')"
           >
             <AppIcon :name="icons.close" size="1.15rem" />
-          </button>
-          <button
-            type="button"
-            class="chord-kb__next"
-            :aria-label="t('chart.addBlock')"
-            @pointerdown.stop
-            @click="emit('nextBar')"
-          >
-            {{ t('chart.addBlock') }}
           </button>
           <button
             type="button"
@@ -624,9 +614,9 @@ function expandQuick() {
 }
 
 .chord-kb__top {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--app-space-2);
   margin-bottom: var(--app-space-1);
 }
@@ -637,12 +627,13 @@ function expandQuick() {
 }
 
 .chord-kb__delete,
-.chord-kb__next,
 .chord-kb__close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 2.15rem;
   min-height: 2.15rem;
+  padding: 0;
   border: 0;
   border-radius: var(--app-radius);
   background: var(--app-hover);
@@ -653,27 +644,7 @@ function expandQuick() {
   cursor: pointer;
 }
 
-.chord-kb__close {
-  justify-self: start;
-  width: 2.15rem;
-  padding: 0;
-}
-
-.chord-kb__next {
-  justify-self: center;
-  min-width: 8.25rem;
-  min-height: 2.35rem;
-  padding: 0 1.2rem;
-  color: var(--app-accent-text);
-  font-size: var(--app-text-sm);
-  font-weight: 750;
-  white-space: nowrap;
-}
-
 .chord-kb__delete {
-  justify-self: end;
-  width: 2.15rem;
-  padding: 0;
   color: var(--app-destructive);
 }
 

@@ -124,14 +124,22 @@ export function removeBar(chart: ChordChart, sectionId: string, barId: string): 
   })
 }
 
-/** Убрать пустые такты секции (после ухода фокуса с блока). */
+/**
+ * После ухода с секции: одна фраза на секцию.
+ * Пустые «лишние» такты больше не заводим — склеиваем в bars[0].
+ */
 export function pruneEmptyBars(chart: ChordChart, sectionId: string): ChordChart {
   return withChart(chart, (d) => {
     const s = findSection(d, sectionId)
     if (!s) return
-    const next = s.bars.filter((b) => b.items.length > 0)
-    if (next.length === s.bars.length) return
-    s.bars = next
+    if (s.bars.length === 0) {
+      s.bars = [createBar()]
+      return
+    }
+    if (s.bars.length === 1) return
+    const first = s.bars[0]!
+    first.items = s.bars.flatMap((b) => b.items)
+    s.bars = [first]
   })
 }
 
