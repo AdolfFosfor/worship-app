@@ -25,7 +25,6 @@ import {
 import {
   addBar,
   addSection,
-  clearBar,
   moveItem,
   moveSection,
   duplicateItem,
@@ -245,6 +244,7 @@ function onKeyboardOutsidePointerDown(event: PointerEvent) {
   if (
     target.closest(
       [
+        '.chord-kb-dock',
         '.chord-kb',
         '.chart-note-sheet',
         '.chart-editor__score',
@@ -630,18 +630,6 @@ function onRemoveItem(sectionId: string, barId: string, itemId: string) {
   }
 }
 
-function onKeyboardDelete() {
-  const sel = selected.value
-  if (!sel) return
-  if (sel.itemId) {
-    onRemoveItem(sel.sectionId, sel.barId, sel.itemId)
-  } else {
-    commit(clearBar(currentChart(), sel.sectionId, sel.barId))
-    selected.value = { sectionId: sel.sectionId, barId: sel.barId, insertIndex: 0 }
-  }
-  haptics.warning()
-}
-
 /** Backspace: выделенный чип или элемент сразу перед кареткой */
 function onKeyboardBackspace() {
   const sel = selected.value
@@ -775,16 +763,23 @@ function beginSectionDrag(sectionId: string) {
   haptics.grab()
 }
 
+function clearSectionDragArm() {
+  clearLongPress()
+  sectionDragArmed.value = null
+}
+
 function startSectionDrag(sectionId: string, e: PointerEvent) {
   if (e.button != null && e.button !== 0) return
   const el = e.currentTarget as HTMLElement
   el.setPointerCapture?.(e.pointerId)
-  clearLongPress()
+  clearSectionDragArm()
   sectionDragSuppressClick.value = false
   sectionDragArmed.value = { sectionId, x: e.clientX, y: e.clientY }
+  // Только long-press: сдвиг пальца при тапе не должен стартовать drag
   longPressTimer.value = setTimeout(() => {
+    if (!sectionDragArmed.value || sectionDragArmed.value.sectionId !== sectionId) return
     beginSectionDrag(sectionId)
-  }, 320)
+  }, 420)
 }
 
 /** Индекс вставки секции по Y: верх первой → 0, низ последней → length. */
@@ -965,8 +960,9 @@ function itemDropHintFromBar(
 function onPointerMove(e: PointerEvent) {
   if (sectionDragArmed.value && !drag.value) {
     const armed = sectionDragArmed.value
-    if (Math.hypot(e.clientX - armed.x, e.clientY - armed.y) >= 8) {
-      beginSectionDrag(armed.sectionId)
+    // Срыв long-press при сдвиге — иначе тап «плавает» в drag
+    if (Math.hypot(e.clientX - armed.x, e.clientY - armed.y) >= 12) {
+      clearSectionDragArm()
     }
   }
   if (itemDragArmed.value && !drag.value) {
@@ -991,6 +987,9 @@ function onPointerMove(e: PointerEvent) {
 let dragFinishLock = false
 
 function onPointerCancel(e: Event) {
+  if (sectionDragArmed.value && !drag.value) {
+    clearSectionDragArm()
+  }
   if (itemDragArmed.value && !drag.value) {
     clearLongPress()
     itemDragArmed.value = null
@@ -1038,6 +1037,10 @@ function onMouseDragUp(e: MouseEvent) {
 }
 
 function onPointerUp(e?: Event) {
+  // Тап по бейджу: снять arm/таймер, иначе через ~420ms стартует drag
+  if (sectionDragArmed.value && !drag.value) {
+    clearSectionDragArm()
+  }
   if (itemDragArmed.value && !drag.value) {
     // Мышь: selection через mouseup/click; touch — здесь
     if (e instanceof PointerEvent && e.pointerType === 'mouse') return
@@ -1594,12 +1597,10 @@ onBeforeUnmount(() => {
 
     <ChordKeyboard
       :open="keyboardOpen"
-      :can-delete="Boolean(selected)"
       :can-backspace="canKeyboardBackspace"
       @close="closeChrome"
       @chord="onChord"
       @annotation="onAnnotation"
-      @delete="onKeyboardDelete"
       @backspace="onKeyboardBackspace"
       @caret-move="moveCaret"
     />
@@ -1833,9 +1834,9 @@ onBeforeUnmount(() => {
   gap: 0.35rem;
   max-width: 100%;
   min-height: 1.4rem;
-  padding: 0.12rem 0.55rem;
+  padding: 0.18rem 0.7rem;
   border: 0;
-  border-radius: var(--app-nest-inner);
+  border-radius: var(--app-radius-sm);
   background: color-mix(in srgb, var(--section-accent) 16%, transparent);
   color: var(--app-ink);
   font: inherit;
@@ -1843,7 +1844,7 @@ onBeforeUnmount(() => {
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.2;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
 }

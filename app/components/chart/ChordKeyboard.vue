@@ -16,19 +16,16 @@ const { t } = useAppLocale()
 const props = withDefaults(
   defineProps<{
     open: boolean
-    /** Выделен блок или чип — удаление из шапки */
-    canDelete?: boolean
     /** Есть элемент перед кареткой / выделенный чип — стереть */
     canBackspace?: boolean
   }>(),
-  { canDelete: false, canBackspace: false },
+  { canBackspace: false },
 )
 
 const emit = defineEmits<{
   close: []
   chord: [symbol: string]
   annotation: [text: string, preset?: AnnotationPreset]
-  delete: []
   backspace: []
   caretMove: [delta: number]
 }>()
@@ -78,9 +75,6 @@ const focusProxy = ref<HTMLInputElement | null>(null)
 const noteInput = ref<HTMLInputElement | null>(null)
 let panelResizeObs: ResizeObserver | null = null
 
-/** Слайд при входе/выходе из Сбора */
-const modeSlide = ref<'kb-mode-left' | 'kb-mode-right'>('kb-mode-left')
-
 const roots = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const
 const qualities = ['', 'm', '7', 'm7', 'maj7', 'sus4', 'add9', 'dim', 'aug', '6'] as const
 const quickAll = ['G', 'C', 'D', 'Em', 'Am', 'F', 'Bm', 'A', 'E', 'Dm', 'B', 'F#m', 'Bb', 'Cm', 'Gm', 'D7']
@@ -93,6 +87,7 @@ const bassAccidental = ref<'' | '#' | 'b'>('')
 const customNote = ref('')
 
 const favorites = ref<string[]>([])
+const dockEl = ref<HTMLElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
 
 const {
@@ -104,14 +99,12 @@ const {
 
 function openBuild() {
   if (tab.value === 'build') return
-  modeSlide.value = 'kb-mode-left'
   tab.value = 'build'
   void nextTick(() => publishHeight())
 }
 
 function closeBuild() {
   if (tab.value !== 'build') return
-  modeSlide.value = 'kb-mode-right'
   tab.value = 'chords'
   void nextTick(() => publishHeight())
 }
@@ -127,18 +120,14 @@ function syncShellNav(hide: boolean) {
 
 function publishHeight() {
   if (!import.meta.client) return
+  const insetEl = dockEl.value ?? panelEl.value
   const sheetH =
-    props.open && !noteSheetOpen.value && panelEl.value
-      ? Math.round(panelEl.value.getBoundingClientRect().height)
+    props.open && !noteSheetOpen.value && insetEl
+      ? Math.round(insetEl.getBoundingClientRect().height)
       : 0
   document.documentElement.style.setProperty('--chart-kb-inset', `${sheetH}px`)
   document.documentElement.style.setProperty('--app-composer-inset', '0px')
 }
-
-const sheetStyle = computed(() => ({
-  height: 'auto',
-  bottom: '0px',
-}))
 
 function openNoteSheet() {
   focusProxy.value?.focus({ preventScroll: true })
@@ -214,9 +203,9 @@ onMounted(() => {
   if (props.open) syncShellNav(true)
   void nextTick(() => {
     publishHeight()
-    if (panelEl.value && typeof ResizeObserver !== 'undefined') {
+    if (dockEl.value && typeof ResizeObserver !== 'undefined') {
       panelResizeObs = new ResizeObserver(() => publishHeight())
-      panelResizeObs.observe(panelEl.value)
+      panelResizeObs.observe(dockEl.value)
     }
   })
 })
@@ -276,97 +265,96 @@ function favActive(symbol: string) {
       autocomplete="off"
     >
 
-    <aside
+    <div
       v-show="shellUiActive && open && !noteSheetOpen"
-      ref="panelEl"
-      class="chord-kb"
-      :class="`chord-kb--${tab}`"
-      :style="sheetStyle"
-      :aria-label="t('chartKb.ariaPanel')"
+      ref="dockEl"
+      class="chord-kb-dock"
       @pointerdown.stop
     >
-      <div class="chord-kb__chrome">
-        <div class="chord-kb__top">
-          <button
-            v-if="tab === 'build'"
-            type="button"
-            class="chord-kb__close"
-            :aria-label="t('chartKb.tabChords')"
-            @pointerdown.stop
-            @click="closeBuild"
-          >
-            <AppIcon :name="icons.arrowLeft" size="1.15rem" />
-          </button>
-          <button
-            v-else
-            type="button"
-            class="chord-kb__close"
-            :aria-label="t('common.close')"
-            @pointerdown.stop
-            @click="emit('close')"
-          >
-            <AppIcon :name="icons.close" size="1.15rem" />
-          </button>
-
-          <div
-            class="app-h-scroll-fade chord-kb__notes-fade"
-            :class="{
-              'app-h-scroll-fade--left': notesFadeLeft,
-              'app-h-scroll-fade--right': notesFadeRight,
-            }"
-          >
-            <div
-              ref="notesTrackEl"
-              class="app-h-scroll-fade__track chord-kb__notes"
-              role="toolbar"
-              :aria-label="t('chartKb.tabNotes')"
-              @scroll.passive="updateNotesEdges"
+      <aside
+        ref="panelEl"
+        class="chord-kb"
+        :class="`chord-kb--${tab}`"
+        :aria-label="t('chartKb.ariaPanel')"
+      >
+        <div class="chord-kb__chrome">
+          <div class="chord-kb__top">
+            <button
+              v-if="tab === 'build'"
+              type="button"
+              class="chord-kb__close chord-kb__close--back"
+              :aria-label="t('chartKb.tabChords')"
+              @pointerdown.stop
+              @click="closeBuild"
             >
-              <button
-                v-for="p in ANNOTATION_PRESETS"
-                :key="p.preset"
-                type="button"
-                class="chord-kb__chip chord-kb__chip--note"
-                :class="{ 'chord-kb__chip--pipe': p.text === '|' }"
-                :aria-label="p.text === '|' ? '|' : undefined"
-                @pointerdown.stop
-                @click="emit('annotation', p.text, p.preset)"
+              <AppIcon :name="icons.down" size="1.15rem" />
+            </button>
+            <button
+              v-else
+              type="button"
+              class="chord-kb__close"
+              :aria-label="t('common.close')"
+              @pointerdown.stop
+              @click="emit('close')"
+            >
+              <AppIcon :name="icons.down" size="1.15rem" />
+            </button>
+
+            <div
+              class="app-h-scroll-fade chord-kb__notes-fade"
+              :class="{
+                'app-h-scroll-fade--left': notesFadeLeft,
+                'app-h-scroll-fade--right': notesFadeRight,
+              }"
+            >
+              <div
+                ref="notesTrackEl"
+                class="app-h-scroll-fade__track chord-kb__notes"
+                role="toolbar"
+                :aria-label="t('chartKb.tabNotes')"
+                @scroll.passive="updateNotesEdges"
               >
-                <span
-                  v-if="p.text === '|'"
-                  class="chord-kb__chip-rule"
-                  aria-hidden="true"
-                />
-                <template v-else>{{ p.text }}</template>
-              </button>
-              <button
-                type="button"
-                class="chord-kb__chip chord-kb__chip--note chord-kb__chip--custom"
-                @pointerdown.stop
-                @click="openNoteSheet"
-              >
-                {{ t('chartKb.customNote') }}
-              </button>
+                <button
+                  v-for="p in ANNOTATION_PRESETS"
+                  :key="p.preset"
+                  type="button"
+                  class="chord-kb__chip chord-kb__chip--note"
+                  :class="{ 'chord-kb__chip--pipe': p.text === '|' }"
+                  :aria-label="p.text === '|' ? '|' : undefined"
+                  @pointerdown.stop
+                  @click="emit('annotation', p.text, p.preset)"
+                >
+                  <span
+                    v-if="p.text === '|'"
+                    class="chord-kb__chip-rule"
+                    aria-hidden="true"
+                  />
+                  <template v-else>{{ p.text }}</template>
+                </button>
+                <button
+                  type="button"
+                  class="chord-kb__chip chord-kb__chip--note chord-kb__chip--custom"
+                  @pointerdown.stop
+                  @click="openNoteSheet"
+                >
+                  {{ t('chartKb.customNote') }}
+                </button>
+              </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            class="chord-kb__delete"
-            :disabled="!canDelete"
-            :aria-label="t('chart.deleteBlock')"
-            @pointerdown.stop
-            @click="emit('delete')"
-          >
-            <AppIcon :name="icons.trash" size="1.15rem" />
-          </button>
         </div>
-      </div>
 
-      <div class="chord-kb__body">
-        <Transition :name="modeSlide" mode="out-in">
-          <div v-if="tab === 'chords'" key="chords" class="chord-kb__panel">
-            <div class="chord-kb__block chord-kb__block--quick">
+        <div class="chord-kb__body">
+          <!--
+            Оба панели всегда в DOM: высота = сборка (база).
+            Без out-in → нет схлопывания / фликов при слайде.
+          -->
+          <div class="chord-kb__modes">
+            <div
+              class="chord-kb__panel chord-kb__panel--chords"
+              :class="{ 'is-on': tab === 'chords' }"
+              :aria-hidden="tab !== 'chords'"
+            >
               <div class="chord-kb__actions">
                 <button
                   type="button"
@@ -387,157 +375,168 @@ function favActive(symbol: string) {
                   <span>{{ t('chartKb.erase') }}</span>
                 </button>
               </div>
-              <div class="chord-kb__grid">
-                <button
-                  v-for="c in quickAll"
-                  :key="`q-${c}`"
-                  type="button"
-                  class="chord-kb__chip"
-                  @click="emitChord(c)"
-                >
-                  {{ c }}
-                </button>
-              </div>
-            </div>
 
-            <div v-if="favorites.length" class="chord-kb__block">
-              <span class="chord-kb__label">{{ t('chartKb.favorites') }}</span>
-              <div class="chord-kb__rail">
-                <button
-                  v-for="c in favorites"
-                  :key="`f-${c}`"
-                  type="button"
-                  class="chord-kb__chip chord-kb__chip--fav"
-                  @click="emitChord(c)"
-                >
-                  {{ c }}
-                </button>
-              </div>
-            </div>
-          </div>
+              <div class="chord-kb__chords-foot">
+                <div v-if="favorites.length" class="chord-kb__block">
+                  <span class="chord-kb__label">{{ t('chartKb.favorites') }}</span>
+                  <div class="chord-kb__rail">
+                    <button
+                      v-for="c in favorites"
+                      :key="`f-${c}`"
+                      type="button"
+                      class="chord-kb__chip chord-kb__chip--fav"
+                      @click="emitChord(c)"
+                    >
+                      {{ c }}
+                    </button>
+                  </div>
+                </div>
 
-          <div v-else key="build" class="chord-kb__panel">
-            <div class="chord-kb__preview">
-              <strong>{{ builtSymbol }}</strong>
-              <button
-                type="button"
-                class="chord-kb__star"
-                :class="{ 'chord-kb__star--on': favActive(builtSymbol) }"
-                :aria-label="t('chartKb.ariaFavorite')"
-                @click="toggleFav(builtSymbol)"
-              >
-                ★
-              </button>
-              <button type="button" class="chord-kb__add" @click="emitChord(builtSymbol)">
-                {{ t('common.add') }}
-              </button>
-            </div>
-
-            <div class="chord-kb__block">
-              <span class="chord-kb__label">{{ t('chartKb.note') }}</span>
-              <div class="chord-kb__note-row">
-                <div class="chord-kb__roots">
+                <div class="chord-kb__grid chord-kb__grid--quick">
                   <button
-                    v-for="r in roots"
-                    :key="r"
+                    v-for="c in quickAll"
+                    :key="`q-${c}`"
                     type="button"
                     class="chord-kb__chip"
-                    :class="{ 'chord-kb__chip--on': root === r }"
-                    @click="root = r"
+                    @click="emitChord(c)"
                   >
-                    {{ r }}
+                    {{ c }}
                   </button>
                 </div>
-                <div class="chord-kb__accidentals">
-                  <button
-                    type="button"
-                    class="chord-kb__chip chord-kb__chip--round"
-                    :class="{ 'chord-kb__chip--on': accidental === '' }"
-                    :aria-label="t('chartKb.accidentalNatural')"
-                    @click="accidental = ''"
-                  >
-                    <AppIcon :name="icons.none" size="1rem" />
-                  </button>
-                  <button
-                    type="button"
-                    class="chord-kb__chip chord-kb__chip--round"
-                    :class="{ 'chord-kb__chip--on': accidental === '#' }"
-                    @click="accidental = '#'"
-                  >
-                    ♯
-                  </button>
-                  <button
-                    type="button"
-                    class="chord-kb__chip chord-kb__chip--round"
-                    :class="{ 'chord-kb__chip--on': accidental === 'b' }"
-                    @click="accidental = 'b'"
-                  >
-                    ♭
-                  </button>
-                </div>
-              </div>
-            </div>
 
-            <div class="chord-kb__block">
-              <span class="chord-kb__label">{{ t('chartKb.quality') }}</span>
-              <div class="chord-kb__grid">
                 <button
-                  v-for="q in qualities"
-                  :key="q || 'none'"
                   type="button"
-                  class="chord-kb__chip"
-                  :class="{
-                    'chord-kb__chip--on': quality === q,
-                    'chord-kb__chip--round': !q,
-                  }"
-                  @click="quality = q"
+                  class="chord-kb__space"
+                  :aria-label="t('chartKb.spaceNav')"
+                  @pointerdown.stop="onSpacePointerDown"
+                  @pointermove="onSpacePointerMove"
+                  @pointerup="onSpacePointerUp"
+                  @pointercancel="onSpacePointerUp"
                 >
-                  <AppIcon v-if="!q" :name="icons.none" size="1rem" />
-                  <template v-else>{{ q }}</template>
+                  <AppIcon :name="icons.swipeCaret" size="1.25rem" />
                 </button>
               </div>
             </div>
 
-            <div class="chord-kb__block">
-              <span class="chord-kb__label">{{ t('chartKb.bass') }}</span>
-              <div class="chord-kb__grid">
+            <div
+              class="chord-kb__panel chord-kb__panel--build"
+              :class="{ 'is-on': tab === 'build' }"
+              :aria-hidden="tab !== 'build'"
+            >
+              <div class="chord-kb__preview app-nest">
+                <strong>{{ builtSymbol }}</strong>
                 <button
                   type="button"
-                  class="chord-kb__chip chord-kb__chip--round"
-                  :class="{ 'chord-kb__chip--on': !bassRoot }"
-                  :aria-label="t('chartKb.bassNone')"
-                  @click="bassRoot = ''; bassAccidental = ''"
+                  class="chord-kb__star app-nest__inner"
+                  :class="{ 'chord-kb__star--on': favActive(builtSymbol) }"
+                  :aria-label="t('chartKb.ariaFavorite')"
+                  @click="toggleFav(builtSymbol)"
                 >
-                  <AppIcon :name="icons.none" size="1rem" />
+                  ★
                 </button>
                 <button
-                  v-for="r in roots"
-                  :key="`b-${r}`"
                   type="button"
-                  class="chord-kb__chip"
-                  :class="{ 'chord-kb__chip--on': bassRoot === r }"
-                  @click="bassRoot = r"
+                  class="chord-kb__add app-nest__inner"
+                  @click="emitChord(builtSymbol)"
                 >
-                  /{{ r }}
+                  {{ t('common.add') }}
                 </button>
+              </div>
+
+              <div class="chord-kb__block">
+                <span class="chord-kb__label">{{ t('chartKb.note') }}</span>
+                <div class="chord-kb__note-row">
+                  <div class="chord-kb__grid chord-kb__grid--roots">
+                    <button
+                      v-for="r in roots"
+                      :key="r"
+                      type="button"
+                      class="chord-kb__chip"
+                      :class="{ 'chord-kb__chip--on': root === r }"
+                      @click="root = r"
+                    >
+                      {{ r }}
+                    </button>
+                  </div>
+                  <div class="chord-kb__accidentals" role="group" :aria-label="t('chartKb.note')">
+                    <button
+                      type="button"
+                      class="chord-kb__chip chord-kb__chip--acc"
+                      :class="{ 'chord-kb__chip--on': accidental === '' }"
+                      :aria-label="t('chartKb.accidentalNatural')"
+                      @click="accidental = ''"
+                    >
+                      <AppIcon :name="icons.none" size="1rem" />
+                    </button>
+                    <button
+                      type="button"
+                      class="chord-kb__chip chord-kb__chip--acc"
+                      :class="{ 'chord-kb__chip--on': accidental === '#' }"
+                      @click="accidental = '#'"
+                    >
+                      ♯
+                    </button>
+                    <button
+                      type="button"
+                      class="chord-kb__chip chord-kb__chip--acc"
+                      :class="{ 'chord-kb__chip--on': accidental === 'b' }"
+                      @click="accidental = 'b'"
+                    >
+                      ♭
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="chord-kb__split">
+                <div class="chord-kb__block chord-kb__block--quality">
+                  <span class="chord-kb__label">{{ t('chartKb.quality') }}</span>
+                  <div class="chord-kb__grid chord-kb__grid--quality">
+                    <button
+                      v-for="q in qualities"
+                      :key="q || 'none'"
+                      type="button"
+                      class="chord-kb__chip"
+                      :class="{ 'chord-kb__chip--on': quality === q }"
+                      :aria-label="q ? undefined : t('chartKb.accidentalNatural')"
+                      @click="quality = q"
+                    >
+                      <AppIcon v-if="!q" :name="icons.none" size="1.05rem" />
+                      <template v-else>{{ q }}</template>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="chord-kb__block chord-kb__block--bass">
+                  <span class="chord-kb__label">{{ t('chartKb.bass') }}</span>
+                  <div class="chord-kb__grid chord-kb__grid--bass">
+                    <button
+                      type="button"
+                      class="chord-kb__chip"
+                      :class="{ 'chord-kb__chip--on': !bassRoot }"
+                      :aria-label="t('chartKb.bassNone')"
+                      @click="bassRoot = ''; bassAccidental = ''"
+                    >
+                      <AppIcon :name="icons.none" size="1.05rem" />
+                    </button>
+                    <button
+                      v-for="r in roots"
+                      :key="`b-${r}`"
+                      type="button"
+                      class="chord-kb__chip"
+                      :class="{ 'chord-kb__chip--on': bassRoot === r }"
+                      @click="bassRoot = r"
+                    >
+                      /{{ r }}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </Transition>
-
-        <button
-          type="button"
-          class="chord-kb__space"
-          :aria-label="t('chartKb.spaceNav')"
-          @pointerdown.stop="onSpacePointerDown"
-          @pointermove="onSpacePointerMove"
-          @pointerup="onSpacePointerUp"
-          @pointercancel="onSpacePointerUp"
-        >
-          <AppIcon :name="icons.swipeCaret" size="1.25rem" />
-        </button>
-      </div>
-    </aside>
+        </div>
+      </aside>
+    </div>
 
     <Transition name="chart-note-sheet" @after-enter="onNoteSheetAfterEnter">
       <div
@@ -606,11 +605,24 @@ function favActive(symbol: string) {
   pointer-events: none;
 }
 
-.chord-kb {
+.chord-kb-dock {
   position: absolute;
   left: 0;
   right: 0;
+  bottom: 0;
   z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.chord-kb-dock > * {
+  pointer-events: auto;
+}
+
+.chord-kb {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: auto;
@@ -634,7 +646,7 @@ function favActive(symbol: string) {
 
 .chord-kb__top {
   display: grid;
-  grid-template-columns: 2.15rem minmax(0, 1fr) 2.15rem;
+  grid-template-columns: 2.15rem minmax(0, 1fr);
   align-items: center;
   gap: var(--app-space-2);
 }
@@ -685,7 +697,6 @@ function favActive(symbol: string) {
   background: var(--chart-annotation-ink);
 }
 
-.chord-kb__delete,
 .chord-kb__close {
   display: inline-flex;
   align-items: center;
@@ -703,14 +714,8 @@ function favActive(symbol: string) {
   cursor: pointer;
 }
 
-.chord-kb__delete {
-  color: var(--app-destructive);
-}
-
-.chord-kb__delete:disabled {
-  color: var(--app-muted);
-  opacity: 0.45;
-  cursor: default;
+.chord-kb__close--back :deep(.app-icon) {
+  transform: rotate(90deg);
 }
 
 .chord-kb__actions {
@@ -752,14 +757,23 @@ function favActive(symbol: string) {
   transform: none;
 }
 
+.chord-kb__chords-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: auto;
+}
+
 .chord-kb__space {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 100%;
-  min-height: 2.35rem;
-  margin-top: var(--app-space-3);
-  padding: 0 var(--app-space-3);
+  min-height: 2.7rem;
+  margin-top: var(--app-space-2);
+  margin-bottom: var(--app-space-2);
+  padding: 0.45rem var(--app-space-3);
   border: 0;
   border-radius: var(--app-radius);
   background: var(--app-hover);
@@ -775,48 +789,64 @@ function favActive(symbol: string) {
   background: color-mix(in srgb, var(--app-accent) 12%, var(--app-hover));
 }
 
-.kb-mode-left-enter-active,
-.kb-mode-left-leave-active,
-.kb-mode-right-enter-active,
-.kb-mode-right-leave-active {
+.chord-kb__body {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+/*
+  Высота стека = панель сборки (база).
+  Chords заполняет ту же высоту; spacebar внутри chords снизу.
+*/
+.chord-kb__modes {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.chord-kb__modes > .chord-kb__panel {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
   transition:
     transform 0.28s var(--app-ease-out, cubic-bezier(0.32, 0.72, 0, 1)),
     opacity 0.22s ease;
 }
 
-.kb-mode-left-enter-from {
-  transform: translateX(22%);
-  opacity: 0;
+.chord-kb__panel--build {
+  position: relative;
+  z-index: 0;
 }
 
-.kb-mode-left-leave-to {
-  transform: translateX(-16%);
-  opacity: 0;
+.chord-kb__panel--chords {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
 }
 
-.kb-mode-right-enter-from {
-  transform: translateX(-22%);
+.chord-kb__modes > .chord-kb__panel:not(.is-on) {
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(12%);
 }
 
-.kb-mode-right-leave-to {
-  transform: translateX(16%);
-  opacity: 0;
+.chord-kb__modes > .chord-kb__panel--chords:not(.is-on) {
+  transform: translateX(-12%);
+  z-index: 0;
+}
+
+.chord-kb__modes > .chord-kb__panel--build.is-on {
+  z-index: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kb-mode-left-enter-active,
-  .kb-mode-left-leave-active,
-  .kb-mode-right-enter-active,
-  .kb-mode-right-leave-active {
+  .chord-kb__modes > .chord-kb__panel {
     transition: none;
   }
-}
-
-.chord-kb__body {
-  flex: 0 0 auto;
-  min-height: 0;
-  overflow: visible;
 }
 
 .chord-kb__panel {
@@ -825,37 +855,64 @@ function favActive(symbol: string) {
   gap: var(--app-space-3);
 }
 
-.chord-kb__note-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-2);
+.chord-kb__split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0.45rem;
+  align-items: start;
 }
 
-.chord-kb__roots {
-  flex: 1;
-  min-width: 0;
+.chord-kb__note-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  align-items: stretch;
+  gap: 0.45rem;
 }
 
 .chord-kb__accidentals {
-  display: flex;
+  display: grid;
   flex-shrink: 0;
+  grid-template-columns: repeat(3, 2rem);
   gap: 0.35rem;
-  align-items: center;
-  margin-left: auto;
+  align-items: stretch;
+  padding-left: 0.45rem;
+  border-left: var(--app-hairline) solid var(--app-border);
 }
 
-.chord-kb__chip--round {
-  width: 2rem;
-  height: 2rem;
-  min-height: 2rem;
-  padding: 0;
-  border-radius: var(--app-control-radius);
+.chord-kb__panel--build .chord-kb__grid--roots,
+.chord-kb__panel--build .chord-kb__grid--quality,
+.chord-kb__panel--build .chord-kb__grid--bass {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.chord-kb__grid--roots {
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.chord-kb__grid--quality {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.chord-kb__grid--bass {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.chord-kb__panel--build .chord-kb__chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0 0.3rem;
+  font-size: var(--app-text-sm);
+}
+
+.chord-kb__panel--build .chord-kb__chip--acc {
+  width: 2rem;
+  padding: 0;
 }
 
 .chord-kb__block {
@@ -864,16 +921,17 @@ function favActive(symbol: string) {
   gap: 0.35rem;
 }
 
-.chord-kb__block--quick {
-  gap: 0.5rem;
-}
-
-.chord-kb__block--quick .chord-kb__grid {
-  justify-content: center;
+.chord-kb__grid--quick {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.45rem;
 }
 
-.chord-kb__block--quick .chord-kb__chip {
+.chord-kb__grid--quick .chord-kb__chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
   min-height: 2.4rem;
   padding: 0 0.85rem;
   font-size: var(--app-text-md);
@@ -1075,27 +1133,32 @@ function favActive(symbol: string) {
 }
 
 .chord-kb__preview {
+  --app-nest-radius: var(--app-radius-lg);
+  --app-nest-pad: 0.22rem;
   display: flex;
   align-items: center;
-  gap: var(--app-space-2);
-  min-height: 2.5rem;
-  padding: 0.2rem 0.35rem 0.2rem 0.75rem;
-  border-radius: var(--app-radius-lg);
+  gap: var(--app-nest-pad);
+  width: 100%;
+  min-height: 2.15rem;
   background: var(--app-hover);
 }
 
 .chord-kb__preview strong {
   flex: 1;
-  font-size: var(--app-text-xl);
+  min-width: 0;
+  padding-inline: 0.45rem;
+  font-size: var(--app-text-lg);
   font-weight: 800;
   letter-spacing: -0.03em;
 }
 
 .chord-kb__star {
-  width: 2rem;
-  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
   border: 0;
-  border-radius: var(--app-control-radius);
   background: transparent;
   color: var(--app-faint);
   cursor: pointer;
@@ -1106,14 +1169,16 @@ function favActive(symbol: string) {
 }
 
 .chord-kb__add {
-  min-height: 2.5rem;
-  padding: 0 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.85rem;
+  padding: 0 0.7rem;
   border: 0;
-  border-radius: var(--app-control-radius);
   background: var(--app-accent);
   color: var(--app-accent-contrast);
   font: inherit;
-  font-size: var(--app-text-sm);
+  font-size: var(--app-text-xs);
   font-weight: 750;
   cursor: pointer;
 }
