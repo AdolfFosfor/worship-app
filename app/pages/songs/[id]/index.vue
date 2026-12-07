@@ -1434,7 +1434,7 @@ const { revealEditable } = useHeaderEditableTitle({
 
       <AppTopSheet
         v-model:open="personalNoteOpen"
-        :title="personalNoteSheetTitle"
+        :aria-label="personalNoteSheetTitle"
         :confirm-label="t('common.save')"
         :confirm-disabled="personalNoteSaving"
         @dismiss="closePersonalNote"
@@ -1461,7 +1461,7 @@ const { revealEditable } = useHeaderEditableTitle({
 
       <AppTopSheet
         v-model:open="importSheetOpen"
-        :title="t('lyrics.importSheetTitle')"
+        :aria-label="t('lyrics.importSheetTitle')"
         :confirm-label="t('lyrics.importConfirm')"
         :confirm-disabled="!importConfirmEnabled"
         @dismiss="closeImportSheet"

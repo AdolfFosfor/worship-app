@@ -579,6 +579,16 @@ html.app-drag-active .app-shell__content {
   background: transparent;
 }
 
+/*
+ * Lead над списком тоже snap-якорь: иначе y mandatory не даёт
+ * остановиться на поиске / периодах / обзоре — только на строках.
+ */
+.app-page > .songs-toolbar,
+.app-page > .pulse-periods,
+.app-page > .app-section {
+  scroll-snap-align: start;
+}
+
 .app-list-cards > .swipe-delete,
 .app-list-cards > .app-list-row,
 .app-list-cards > .setlist-item,

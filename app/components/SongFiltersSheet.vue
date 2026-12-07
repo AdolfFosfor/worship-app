@@ -111,22 +111,17 @@ function close() {
   <AppTopSheet
     v-model:open="open"
     expanded
-    :title="t('songs.filtersTitle')"
-    :confirm-label="t('common.done')"
+    :aria-label="t('songs.filtersTitle')"
     @dismiss="close"
-    @confirm="close"
   >
-    <template #header>
-      <h2 class="song-filters-sheet__title">{{ t('songs.filtersTitle') }}</h2>
-      <button
-        v-if="hasFilters"
-        type="button"
-        class="song-filters-sheet__reset"
-        @click="reset"
-      >
-        {{ t('songs.reset') }}
-      </button>
-    </template>
+    <button
+      v-if="hasFilters"
+      type="button"
+      class="song-filters-sheet__reset"
+      @click="reset"
+    >
+      {{ t('songs.reset') }}
+    </button>
 
     <section class="song-filters-sheet__section">
       <h3>{{ t('songs.filter.types') }}</h3>
@@ -240,19 +235,8 @@ function close() {
 </template>
 
 <style scoped>
-.song-filters-sheet__title {
-  margin: 0;
-  min-width: 0;
-  flex: 1;
-  font-size: var(--app-text-lg);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-  color: var(--app-ink);
-  text-align: left;
-}
-
 .song-filters-sheet__reset {
+  align-self: flex-end;
   border: 0;
   padding: 0;
   background: transparent;
@@ -261,7 +245,6 @@ function close() {
   font-size: var(--app-text-sm);
   font-weight: 700;
   cursor: pointer;
-  flex-shrink: 0;
 }
 
 .song-filters-sheet__section h3 {

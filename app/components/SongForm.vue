@@ -344,8 +344,6 @@ const sheetExpanded = computed(
 )
 
 /** Без визуального заголовка — подпись только в aria-label. */
-const sheetTitle = computed(() => '')
-
 const sheetAriaLabel = computed(() => {
   if (sheetKind.value === 'key') return t('song.fieldKey')
   if (sheetKind.value === 'youtube') return t('song.sheetYoutube')
@@ -684,7 +682,6 @@ defineExpose({
 
     <AppTopSheet
       :open="shellUiActive && formRouteActive && sheetOpen"
-      :title="sheetTitle"
       :expanded="sheetExpanded"
       :confirm-label="sheetConfirmLabel"
       :confirm-badge="sheetConfirmBadge"

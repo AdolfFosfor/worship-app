@@ -894,7 +894,7 @@ const { revealEditable } = useHeaderEditableTitle({
 
     <AppTopSheet
       v-model:open="pickerVisible"
-      :title="t('songs.library')"
+      :aria-label="t('songs.library')"
       expanded
       @dismiss="pickerQuery = ''"
       @after-leave="pickerQuery = ''"
