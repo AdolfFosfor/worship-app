@@ -47,6 +47,8 @@ export const icons = {
   swipeCaret: 'move-horizontal-linear',
   /** Сборка аккорда в chord-kb */
   buildChord: 'widget-add-linear',
+  /** Backspace перед кареткой в chord-kb */
+  backspace: 'backspace-linear',
   capo: 'tuning-2-bold',
   /** Нет капо / отсутствие значения */
   none: 'forbidden-circle-linear',

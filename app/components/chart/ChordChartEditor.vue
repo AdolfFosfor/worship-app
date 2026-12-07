@@ -642,6 +642,32 @@ function onKeyboardDelete() {
   haptics.warning()
 }
 
+/** Backspace: выделенный чип или элемент сразу перед кареткой */
+function onKeyboardBackspace() {
+  const sel = selected.value
+  if (!sel) return
+  if (sel.itemId) {
+    onRemoveItem(sel.sectionId, sel.barId, sel.itemId)
+    haptics.warning()
+    return
+  }
+  if (sel.insertIndex <= 0) return
+  const bar = currentChart().sections
+    .find((s) => s.id === sel.sectionId)
+    ?.bars.find((b) => b.id === sel.barId)
+  const prev = bar?.items[sel.insertIndex - 1]
+  if (!prev) return
+  onRemoveItem(sel.sectionId, sel.barId, prev.id)
+  haptics.warning()
+}
+
+const canKeyboardBackspace = computed(() => {
+  const sel = selected.value
+  if (!sel) return false
+  if (sel.itemId) return true
+  return sel.insertIndex > 0
+})
+
 function clearLongPress() {
   if (longPressTimer.value) {
     clearTimeout(longPressTimer.value)
@@ -1202,16 +1228,7 @@ function onKeydown(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
     e.preventDefault()
-    if (selected.value.itemId) {
-      onRemoveItem(selected.value.sectionId, selected.value.barId, selected.value.itemId)
-    } else {
-      commit(clearBar(currentChart(), selected.value.sectionId, selected.value.barId))
-      selected.value = {
-        sectionId: selected.value.sectionId,
-        barId: selected.value.barId,
-        insertIndex: 0,
-      }
-    }
+    onKeyboardBackspace()
   }
 }
 
@@ -1578,10 +1595,12 @@ onBeforeUnmount(() => {
     <ChordKeyboard
       :open="keyboardOpen"
       :can-delete="Boolean(selected)"
+      :can-backspace="canKeyboardBackspace"
       @close="closeChrome"
       @chord="onChord"
       @annotation="onAnnotation"
       @delete="onKeyboardDelete"
+      @backspace="onKeyboardBackspace"
       @caret-move="moveCaret"
     />
 

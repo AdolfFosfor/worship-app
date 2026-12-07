@@ -18,8 +18,10 @@ const props = withDefaults(
     open: boolean
     /** Выделен блок или чип — удаление из шапки */
     canDelete?: boolean
+    /** Есть элемент перед кареткой / выделенный чип — стереть */
+    canBackspace?: boolean
   }>(),
-  { canDelete: false },
+  { canDelete: false, canBackspace: false },
 )
 
 const emit = defineEmits<{
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   chord: [symbol: string]
   annotation: [text: string, preset?: AnnotationPreset]
   delete: []
+  backspace: []
   caretMove: [delta: number]
 }>()
 
@@ -364,14 +367,26 @@ function favActive(symbol: string) {
         <Transition :name="modeSlide" mode="out-in">
           <div v-if="tab === 'chords'" key="chords" class="chord-kb__panel">
             <div class="chord-kb__block chord-kb__block--quick">
-              <button
-                type="button"
-                class="chord-kb__build-cta"
-                @click="openBuild"
-              >
-                <AppIcon :name="icons.buildChord" size="1.05rem" />
-                <span>{{ t('chartKb.buildChord') }}</span>
-              </button>
+              <div class="chord-kb__actions">
+                <button
+                  type="button"
+                  class="chord-kb__build-cta"
+                  @click="openBuild"
+                >
+                  <AppIcon :name="icons.buildChord" size="1.05rem" />
+                  <span>{{ t('chartKb.buildChord') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="chord-kb__backspace"
+                  :disabled="!canBackspace"
+                  :aria-label="t('chartKb.erase')"
+                  @click="emit('backspace')"
+                >
+                  <AppIcon :name="icons.backspace" size="1.05rem" />
+                  <span>{{ t('chartKb.erase') }}</span>
+                </button>
+              </div>
               <div class="chord-kb__grid">
                 <button
                   v-for="c in quickAll"
@@ -698,11 +713,18 @@ function favActive(symbol: string) {
   cursor: default;
 }
 
-.chord-kb__build-cta {
+.chord-kb__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.chord-kb__build-cta,
+.chord-kb__backspace {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  align-self: center;
   gap: 0.4rem;
   min-height: 2.4rem;
   margin: 0;
@@ -719,8 +741,15 @@ function favActive(symbol: string) {
   -webkit-tap-highlight-color: transparent;
 }
 
-.chord-kb__build-cta:active {
+.chord-kb__build-cta:active,
+.chord-kb__backspace:active {
   transform: scale(0.96);
+}
+
+.chord-kb__backspace:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
 }
 
 .chord-kb__space {

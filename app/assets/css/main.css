@@ -487,6 +487,8 @@ body {
   scroll-snap-type: y mandatory;
 }
 
+/* no-snap: с touchstart у верха — иначе mandatory съедает PTR до ENGAGE */
+.app-shell__content--no-snap.app-shell__content--snap,
 .app-shell__content--ptr.app-shell__content--snap,
 html.setlist-drag-freeze .app-shell__content--snap,
 html.app-drag-active .app-shell__content--snap {
