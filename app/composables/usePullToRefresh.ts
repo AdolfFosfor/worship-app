@@ -62,12 +62,6 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
     return scrollRef.value
   }
 
-  function setNoSnap(on: boolean) {
-    const el = scrollEl()
-    if (!el) return
-    el.classList.toggle('app-shell__content--no-snap', on)
-  }
-
   function writeTransform(y: number, withTransition: boolean) {
     const el = scrollEl()
     if (!el) return
@@ -118,7 +112,6 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
     blockedTarget = false
     dragging.value = false
     armed.value = false
-    setNoSnap(false)
     scrollEl()?.classList.remove('app-shell__content--ptr')
     if (!refreshing.value) {
       setPull(0, { immediate: true, transition: opts?.transition ?? true })
@@ -154,8 +147,7 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
   function begin(clientX: number, clientY: number, target: EventTarget | null) {
     const el = scrollEl()
     if (!el || refreshing.value || hasShellGestureLock()) return
-    // snap иногда оставляет доли пикселя у «верха»
-    if (el.scrollTop > 3) return
+    if (el.scrollTop > 1) return
     if (clientX < EDGE_GUARD) return
     if (isPtrBlockedTarget(target)) {
       blockedTarget = true
@@ -166,8 +158,6 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
     axis = null
     startX = clientX
     startY = clientY
-    // Сразу гасим mandatory snap — иначе жест на мобильном не доходит до ENGAGE
-    setNoSnap(true)
   }
 
   function move(clientX: number, clientY: number): boolean {
@@ -185,20 +175,12 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
       if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
         tracking = false
         axis = 'h'
-        setNoSnap(false)
-        return false
-      }
-      // Палец вверх = скролл списка вниз — snap снова нужен
-      if (dy < 0) {
-        tracking = false
-        setNoSnap(false)
         return false
       }
       if (dy < ENGAGE_DY) return false
       const el = scrollEl()
-      if (!el || el.scrollTop > 3 || hasShellGestureLock()) {
+      if (!el || el.scrollTop > 1 || hasShellGestureLock()) {
         tracking = false
-        setNoSnap(false)
         return false
       }
       axis = 'v'
@@ -229,10 +211,7 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
   }
 
   function end() {
-    if (!tracking && !dragging.value) {
-      setNoSnap(false)
-      return
-    }
+    if (!tracking && !dragging.value) return
     tracking = false
     axis = null
     const el = scrollEl()
@@ -240,19 +219,16 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
     if (hasShellGestureLock()) {
       dragging.value = false
       armed.value = false
-      setNoSnap(false)
       setPull(0, { immediate: true, transition: true })
       return
     }
     const shouldRefresh = pullPx >= THRESHOLD && !refreshing.value
     dragging.value = false
     if (shouldRefresh) {
-      // snap остаётся выключенным на время refresh (класс ptr / transform)
-      void commitRefresh().finally(() => setNoSnap(false))
+      void commitRefresh()
       return
     }
     armed.value = false
-    setNoSnap(false)
     setPull(0, { immediate: true, transition: true })
   }
 
@@ -354,7 +330,6 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
     el.removeEventListener('touchcancel', onTouchCancel)
     el.removeEventListener('wheel', onWheel)
     el.classList.remove('app-shell__content--ptr')
-    el.classList.remove('app-shell__content--no-snap')
     el.style.transform = ''
     el.style.transition = ''
   }

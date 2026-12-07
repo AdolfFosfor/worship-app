@@ -286,7 +286,7 @@ useAppHeader(() => ({
 
 <style scoped>
 .setlists-group {
-  /* заголовок месяца липнет при snap — всегда видна дата-контекст */
+  /* липкий месяц — всегда видна дата-контекст */
   --setlists-sticky-title: 1.85rem;
 }
 
@@ -310,7 +310,7 @@ useAppHeader(() => ({
   -webkit-backdrop-filter: blur(10px);
 }
 
-/* Строка snap'ится под липкий месяц, а не под него */
+/* Отступ под липкий месяц, чтобы строки не прятались */
 .setlists-month.app-list-cards > :deep(.swipe-delete) {
   scroll-margin-top: var(--setlists-sticky-title);
 }

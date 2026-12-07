@@ -2,7 +2,7 @@
 withDefaults(
   defineProps<{
     title?: string
-    /** Липкий заголовок при вертикальном scroll-snap */
+    /** Липкий заголовок секции при скролле */
     sticky?: boolean
   }>(),
   { title: undefined, sticky: false },
@@ -39,7 +39,7 @@ withDefaults(
   -webkit-backdrop-filter: blur(10px);
 }
 
-/* Строки списка snap'ятся под липкий заголовок */
+/* Отступ под липкий заголовок, чтобы строки не прятались */
 .app-section--sticky :deep(.app-list-cards > .swipe-delete),
 .app-section--sticky :deep(.app-list-cards > .app-list-row) {
   scroll-margin-top: var(--app-section-sticky-title);
