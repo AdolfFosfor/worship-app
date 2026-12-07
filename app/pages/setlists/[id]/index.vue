@@ -832,7 +832,7 @@ const { revealEditable } = useHeaderEditableTitle({
       <div
         v-else
         ref="listEl"
-        class="setlist-items app-panel"
+        class="setlist-items app-list-cards"
         :class="{ 'setlist-items--sorting': sorting }"
         :style="{ '--setlist-arm-ms': `${DRAG_DELAY_MS}ms` }"
       >
@@ -957,9 +957,6 @@ const { revealEditable } = useHeaderEditableTitle({
 }
 
 .setlist-items {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
   --setlist-arm-ms: 400ms;
 }
 
@@ -969,24 +966,12 @@ const { revealEditable } = useHeaderEditableTitle({
 
 .setlist-item {
   position: relative;
-  background: var(--app-surface);
   touch-action: manipulation;
 }
 
 .setlist-item :deep(.swipe-delete) {
-  border-radius: 0;
-}
-
-.setlist-item:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: var(--app-page-inline);
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  height: var(--app-hairline);
-  background: var(--app-border);
-  pointer-events: none;
+  border-radius: inherit;
+  background: transparent;
 }
 
 .setlist-item--ghost {

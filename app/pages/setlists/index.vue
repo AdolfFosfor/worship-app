@@ -231,7 +231,7 @@ useAppHeader(() => ({
         class="app-section setlists-group"
       >
         <h2 class="setlists-group__title">{{ group.label }}</h2>
-        <div class="setlists-month app-panel">
+        <div class="setlists-month app-list-cards">
           <SwipeDeleteRow
             v-for="item in group.items"
             :key="item.id"
@@ -285,39 +285,38 @@ useAppHeader(() => ({
 </template>
 
 <style scoped>
+.setlists-group {
+  /* заголовок месяца липнет при snap — всегда видна дата-контекст */
+  --setlists-sticky-title: 1.85rem;
+}
+
 .setlists-group__title {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   margin: 0;
-  padding-inline: var(--app-space-1);
+  padding: 0.35rem var(--app-space-1);
+  min-height: var(--setlists-sticky-title);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
   font-size: var(--app-text-sm);
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.25;
   color: var(--app-section-header);
+  background: color-mix(in srgb, var(--app-bg) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Строка snap'ится под липкий месяц, а не под него */
+.setlists-month.app-list-cards > :deep(.swipe-delete) {
+  scroll-margin-top: var(--setlists-sticky-title);
 }
 
 .setlists-sk-label {
   margin-inline: var(--app-space-1);
-}
-
-.setlists-month {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.setlists-row-swipe {
-  border-radius: 0;
-}
-
-.setlists-row-swipe:not(:last-child) :deep(.swipe-delete__content)::after {
-  content: '';
-  position: absolute;
-  left: 3.05rem;
-  right: 0;
-  bottom: 0;
-  height: var(--app-hairline, 1px);
-  background: var(--app-border);
-  pointer-events: none;
 }
 
 .setlists-row {

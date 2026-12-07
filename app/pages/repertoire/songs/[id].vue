@@ -166,7 +166,7 @@ useAppHeader(() => ({
             class="song-pulse__history-group"
           >
             <h3 class="song-pulse__history-month">{{ group.label }}</h3>
-            <div class="song-pulse__history-list app-panel">
+            <div class="song-pulse__history-list app-list-cards">
               <NuxtLink
                 v-for="play in group.items"
                 :key="`${play.setlistId}-${play.serviceDate}`"
@@ -306,12 +306,6 @@ useAppHeader(() => ({
   color: var(--app-section-header);
 }
 
-.song-pulse__history-list {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 .song-pulse__play {
   display: grid;
   grid-template-columns: 2.15rem minmax(0, 1fr) auto;
@@ -321,11 +315,6 @@ useAppHeader(() => ({
   padding: 0.55rem var(--app-page-inline) 0.55rem 0.55rem;
   text-decoration: none;
   color: inherit;
-  box-shadow: inset 0 -1px 0 var(--app-border);
-}
-
-.song-pulse__play:last-child {
-  box-shadow: none;
 }
 
 .song-pulse__play-date {

@@ -180,7 +180,7 @@ useAppHeader(() => ({
     <AppEmptyState v-else-if="!members.length" :title="t('members.empty')" />
 
     <AppSection v-else :title="t('members.sectionList')">
-      <div class="members-list app-panel">
+      <div class="members-list app-list-cards">
         <div
           v-for="member in members"
           :key="member.id"
@@ -350,11 +350,6 @@ useAppHeader(() => ({
   color: var(--app-ink);
 }
 
-.members-list {
-  display: flex;
-  flex-direction: column;
-}
-
 .member-row {
   position: relative;
   display: flex;
@@ -363,10 +358,8 @@ useAppHeader(() => ({
   width: 100%;
   min-height: 3.75rem;
   padding: 0.85rem var(--app-page-inline);
-  border: 0 !important;
-  outline: none !important;
-  box-shadow: none !important;
-  background: transparent;
+  border: 0;
+  outline: none;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -382,30 +375,17 @@ useAppHeader(() => ({
 .member-row--action:focus,
 .member-row--action:focus-visible,
 .member-row--action:active {
-  border: 0 !important;
-  outline: none !important;
-  box-shadow: none !important;
+  outline: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .member-row--action:hover {
-    background: color-mix(in srgb, var(--app-ink) 3.5%, transparent);
+    background: color-mix(in srgb, var(--app-ink) 3.5%, var(--app-surface));
   }
 }
 
 .member-row--action:active {
-  background: color-mix(in srgb, var(--app-ink) 5%, transparent);
-}
-
-.member-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--app-space-4) + 2.5rem + var(--app-space-3));
-  right: 0;
-  bottom: 0;
-  height: var(--app-hairline);
-  background: var(--app-border);
-  pointer-events: none;
+  background: color-mix(in srgb, var(--app-ink) 5%, var(--app-surface));
 }
 
 .member-row__avatar {

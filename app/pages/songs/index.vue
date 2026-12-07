@@ -665,21 +665,4 @@ onMounted(() => {
   background: var(--app-surface) !important;
 }
 
-/* Сплошной список: оболочка без radius; у action — скругление из SwipeDeleteRow */
-.songs-swipe {
-  border-radius: 0;
-}
-
-/* AppListRow внутри свайпа всегда :last-child — делитель вешаем на обёртку */
-.songs-swipe:not(:last-child) :deep(.app-list-row)::after {
-  content: '';
-  position: absolute;
-  left: var(--app-page-inline);
-  right: 0;
-  bottom: 0;
-  height: var(--app-hairline);
-  background: var(--app-border);
-  pointer-events: none;
-}
-
 </style>

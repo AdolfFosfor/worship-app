@@ -83,7 +83,7 @@ const hideNav = computed(() => {
 
           <main
             ref="scrollRef"
-            class="app-shell__content min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-none"
+            class="app-shell__content min-h-0 flex-1 overflow-y-auto overscroll-y-none"
           >
             <slot />
           </main>
@@ -236,6 +236,8 @@ const hideNav = computed(() => {
 .app-shell__content {
   position: relative;
   z-index: 2;
+  /* clip, не hidden: иначе Chrome не делает scroll-snap по Y */
+  overflow-x: clip;
   background: var(--app-bg);
   backface-visibility: hidden;
 }

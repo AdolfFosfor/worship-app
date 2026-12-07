@@ -142,10 +142,6 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
 </template>
 
 <style scoped>
-.song-stat-swipe {
-  border-radius: 0;
-}
-
 .song-stat {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -476,9 +476,16 @@ body {
  * С with-nav итоговый padding задаёт layout (tabbar clearance + inset).
  */
 .app-shell__content {
-  display: flex;
-  flex-direction: column;
+  /* block, не flex: в Chrome flex-скроллер ломает scroll-snap */
+  display: block;
   transition: padding-bottom 180ms var(--app-ease, ease);
+  scroll-snap-type: y mandatory;
+}
+
+.app-shell__content--ptr,
+html.setlist-drag-freeze .app-shell__content,
+html.app-drag-active .app-shell__content {
+  scroll-snap-type: none;
 }
 
 .app-shell:not(.app-shell--with-nav) .app-shell__content {
@@ -486,8 +493,9 @@ body {
 }
 
 .app-shell__content > .app-page {
-  flex: 1 0 auto;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 100%;
 }
 
 .app-page {
@@ -499,7 +507,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  overflow-x: hidden;
+  /* clip не создаёт scrollport — иначе snap «съедает» вложенный overflow-x:hidden */
+  overflow-x: clip;
 }
 
 /* Sentinel для useShellRevealWindow — невидимая точка догрузки у низа списка */
@@ -555,6 +564,50 @@ body {
   border-radius: var(--app-radius-lg);
   background: var(--app-surface);
   overflow: hidden;
+}
+
+/*
+  Списки с зазором: отдельные карточки вместо сплошной подложки.
+  Прямые дети — строки / swipe / article; служебные кнопки (.pulse-list__more) — без рамки.
+*/
+.app-list-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+
+.app-list-cards > .swipe-delete,
+.app-list-cards > .app-list-row,
+.app-list-cards > .setlist-item,
+.app-list-cards > .member-row,
+.app-list-cards > .picker-row,
+.app-list-cards > .song-pulse__play,
+.app-list-cards > a.song-pulse__play {
+  overflow: hidden;
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  box-shadow: inset 0 0 0 1px var(--app-border);
+  scroll-snap-align: start;
+  scroll-snap-stop: normal;
+}
+
+.app-list-cards > .app-list-row::after,
+.app-list-cards > .member-row::after,
+.app-list-cards > .setlist-item::after,
+.app-list-cards > .song-pulse__play::after {
+  display: none !important;
+}
+
+.app-list-cards > .pulse-list__more {
+  margin-top: 0.1rem;
+  border-radius: var(--app-radius);
+  border: 0;
+  border-top: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* Оболочка с padding + radius: внутренние через --app-nest-inner (Daylo) */

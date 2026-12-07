@@ -378,13 +378,13 @@ useAppHeader(() => ({
         </div>
       </AppSection>
 
-      <AppSection :title="t('repertoire.sectionFrequent')">
+      <AppSection sticky :title="t('repertoire.sectionFrequent')">
         <AppEmptyState
           v-if="!frequentAll.length"
           :title="t('repertoire.emptyFrequentTitle')"
           :description="t('repertoire.emptyFrequentDesc')"
         />
-        <div v-else class="pulse-list app-panel">
+        <div v-else class="pulse-list app-list-cards">
           <SongStatRow
             v-for="song in frequent"
             :key="song.songId"
@@ -412,13 +412,13 @@ useAppHeader(() => ({
         </div>
       </AppSection>
 
-      <AppSection id="repertoire-stale" :title="t('repertoire.sectionStale')">
+      <AppSection id="repertoire-stale" sticky :title="t('repertoire.sectionStale')">
         <AppEmptyState
           v-if="!staleAll.length"
           :title="t('repertoire.emptyStaleTitle')"
           :description="t('repertoire.emptyStaleDesc')"
         />
-        <div v-else class="pulse-list app-panel">
+        <div v-else class="pulse-list app-list-cards">
           <SongStatRow
             v-for="song in stale"
             :key="song.songId"
@@ -446,13 +446,13 @@ useAppHeader(() => ({
         </div>
       </AppSection>
 
-      <AppSection v-if="showNewMetric" id="repertoire-new" :title="t('repertoire.sectionNew')">
+      <AppSection v-if="showNewMetric" id="repertoire-new" sticky :title="t('repertoire.sectionNew')">
         <AppEmptyState
           v-if="!newestAll.length"
           :title="t('repertoire.emptyNewTitle')"
           :description="t('repertoire.emptyNewDesc')"
         />
-        <div v-else class="pulse-list app-panel">
+        <div v-else class="pulse-list app-list-cards">
           <SongStatRow
             v-for="song in newest"
             :key="song.songId"
@@ -479,7 +479,7 @@ useAppHeader(() => ({
         </div>
       </AppSection>
 
-      <AppSection id="repertoire-all" :title="t('repertoire.sectionAll')">
+      <AppSection id="repertoire-all" sticky :title="t('repertoire.sectionAll')">
         <div class="pulse-all-tools">
           <div class="pulse-all-search">
             <AppIcon :name="icons.search" class="pulse-all-search__icon" />
@@ -503,7 +503,7 @@ useAppHeader(() => ({
           :title="t('repertoire.emptyAllTitle')"
           :description="t('repertoire.emptyAllDesc')"
         />
-        <div v-else class="pulse-list app-panel">
+        <div v-else class="pulse-list app-list-cards">
           <SongStatRow
             v-for="song in repertoireAll"
             :key="song.songId"
@@ -638,23 +638,9 @@ useAppHeader(() => ({
   }
 }
 
-.pulse-list {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* SongStatRow всегда :last-child внутри SwipeDeleteRow — делитель на обёртке */
-.pulse-list :deep(.song-stat-swipe:not(:last-child) .song-stat) {
-  box-shadow: inset 0 -1px 0 var(--app-border);
-}
-
 .pulse-list__more {
   width: 100%;
   min-height: 2.75rem;
-  border: 0;
-  border-top: var(--app-hairline) solid var(--app-border);
-  background: transparent;
   color: var(--app-accent-text);
   font: inherit;
   font-size: var(--app-text-sm);
