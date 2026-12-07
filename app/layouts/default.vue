@@ -451,25 +451,41 @@ const hideNav = computed(() => {
   line-height: 1.35 !important;
 }
 
-.p-toast .p-toast-message-error {
-  border-left: 3px solid var(--app-danger) !important;
-}
-
+/* Severity: один каркас, разные tint/бордер/иконка (как Daylo) */
 .p-toast .p-toast-message-success {
-  border-left: 3px solid var(--app-success) !important;
-}
-
-.p-toast .p-toast-message-info,
-.p-toast .p-toast-message-warn {
-  border-left: 3px solid var(--app-accent) !important;
-}
-
-.p-toast .p-toast-message-error .p-toast-message-icon {
-  color: var(--app-danger) !important;
+  border-color: color-mix(in srgb, var(--app-success) 28%, var(--app-border)) !important;
+  background: color-mix(in srgb, var(--app-success) 8%, var(--app-surface)) !important;
 }
 
 .p-toast .p-toast-message-success .p-toast-message-icon {
   color: var(--app-success) !important;
+}
+
+.p-toast .p-toast-message-info {
+  border-color: color-mix(in srgb, var(--app-accent) 28%, var(--app-border)) !important;
+  background: color-mix(in srgb, var(--app-accent) 8%, var(--app-surface)) !important;
+}
+
+.p-toast .p-toast-message-info .p-toast-message-icon {
+  color: var(--app-info) !important;
+}
+
+.p-toast .p-toast-message-warn {
+  border-color: color-mix(in srgb, var(--app-warn) 28%, var(--app-border)) !important;
+  background: color-mix(in srgb, var(--app-warn) 8%, var(--app-surface)) !important;
+}
+
+.p-toast .p-toast-message-warn .p-toast-message-icon {
+  color: var(--app-warn) !important;
+}
+
+.p-toast .p-toast-message-error {
+  border-color: color-mix(in srgb, var(--app-danger) 28%, var(--app-border)) !important;
+  background: color-mix(in srgb, var(--app-danger) 8%, var(--app-surface)) !important;
+}
+
+.p-toast .p-toast-message-error .p-toast-message-icon {
+  color: var(--app-danger) !important;
 }
 
 .p-toast .p-toast-close-button {
@@ -494,7 +510,11 @@ const hideNav = computed(() => {
 .p-toast .p-toast-close-button:active,
 .p-toast .p-toast-close-button:focus,
 .p-toast .p-toast-close-button:focus-visible,
-.p-toast .p-toast-close-button.p-focus {
+.p-toast .p-toast-close-button.p-focus,
+.p-toast .p-toast-message-success .p-toast-close-button:focus-visible,
+.p-toast .p-toast-message-info .p-toast-close-button:focus-visible,
+.p-toast .p-toast-message-warn .p-toast-close-button:focus-visible,
+.p-toast .p-toast-message-error .p-toast-close-button:focus-visible {
   border: 0 !important;
   background: var(--app-hover) !important;
   color: var(--app-ink) !important;
