@@ -22,6 +22,18 @@ const hideNav = computed(() => {
   const meta = route.meta as { hideNav?: boolean }
   return Boolean(meta.hideNav)
 })
+
+/** Scroll-snap только на экранах-списках — на деталях песни ломает PTR. */
+const contentSnap = computed(() => {
+  const path = route.path.replace(/\/$/, '') || '/'
+  return (
+    path === '/songs' ||
+    path === '/setlists' ||
+    path === '/repertoire' ||
+    path === '/members' ||
+    path === '/'
+  )
+})
 </script>
 
 <template>
@@ -84,6 +96,7 @@ const hideNav = computed(() => {
           <main
             ref="scrollRef"
             class="app-shell__content min-h-0 flex-1 overflow-y-auto overscroll-y-none"
+            :class="{ 'app-shell__content--snap': contentSnap }"
           >
             <slot />
           </main>

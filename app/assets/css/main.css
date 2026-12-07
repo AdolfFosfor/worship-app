@@ -479,12 +479,17 @@ body {
   /* block, не flex: в Chrome flex-скроллер ломает scroll-snap */
   display: block;
   transition: padding-bottom 180ms var(--app-ease, ease);
+  scroll-snap-type: none;
+}
+
+/* Только списки (песни / сеты / пульс / команда) — иначе мешает PTR и деталям */
+.app-shell__content--snap {
   scroll-snap-type: y mandatory;
 }
 
-.app-shell__content--ptr,
-html.setlist-drag-freeze .app-shell__content,
-html.app-drag-active .app-shell__content {
+.app-shell__content--ptr.app-shell__content--snap,
+html.setlist-drag-freeze .app-shell__content--snap,
+html.app-drag-active .app-shell__content--snap {
   scroll-snap-type: none;
 }
 

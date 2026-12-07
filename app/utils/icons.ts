@@ -43,6 +43,10 @@ export const icons = {
   grip: 'hamburger-menu-linear',
   minus: 'minus-circle-linear',
   plus: 'add-circle-linear',
+  /** Горизонтальный свайп каретки на chord-kb */
+  swipeCaret: 'move-horizontal-linear',
+  /** Сборка аккорда в chord-kb */
+  buildChord: 'widget-add-linear',
   capo: 'tuning-2-bold',
   /** Нет капо / отсутствие значения */
   none: 'forbidden-circle-linear',
