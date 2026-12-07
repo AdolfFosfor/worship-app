@@ -615,6 +615,7 @@ defineExpose({
         :lyrics-doc="form.lyricsDoc ?? null"
         :title="t('song.fieldChords')"
         :time-signature="form.timeSignature ?? null"
+        :song-key="form.key"
         @update:model-value="onChartUpdate"
       />
     </div>

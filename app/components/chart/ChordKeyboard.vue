@@ -7,6 +7,8 @@ import {
   readFavoriteChords,
   toggleFavoriteChord,
 } from '~/utils/music/chart'
+import { diatonicQuickChords } from '~/utils/music/diatonic'
+import { parseKeyParts } from '~/utils/music/keys'
 import { icons } from '~/utils/icons'
 import { useAuthStore } from '~/stores/auth'
 import { useKeyboardInset } from '~/composables/useKeyboardInset'
@@ -16,10 +18,12 @@ const { t } = useAppLocale()
 const props = withDefaults(
   defineProps<{
     open: boolean
+    /** Тональность песни (shape key) — быстрые аккорды по теории */
+    songKey?: string | null
     /** Есть элемент перед кареткой / выделенный чип — стереть */
     canBackspace?: boolean
   }>(),
-  { canBackspace: false },
+  { songKey: null, canBackspace: false },
 )
 
 const emit = defineEmits<{
@@ -77,9 +81,10 @@ let panelResizeObs: ResizeObserver | null = null
 
 const roots = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const
 const qualities = ['', 'm', '7', 'm7', 'maj7', 'sus4', 'add9', 'dim', 'aug', '6'] as const
-const quickAll = ['G', 'C', 'D', 'Em', 'Am', 'F', 'Bm', 'A', 'E', 'Dm', 'B', 'F#m', 'Bb', 'Cm', 'Gm', 'D7']
 
-const root = ref('G')
+const quickAll = computed(() => diatonicQuickChords(props.songKey || 'C'))
+
+const root = ref('C')
 const accidental = ref<'' | '#' | 'b'>('')
 const quality = ref<(typeof qualities)[number]>('')
 const bassRoot = ref('')
@@ -96,6 +101,24 @@ const {
   fadeEnd: notesFadeRight,
   updateEdges: updateNotesEdges,
 } = useScrollEdgeFade('x')
+
+const {
+  trackEl: quickTrackEl,
+  fadeStart: quickFadeTop,
+  fadeEnd: quickFadeBottom,
+  updateEdges: updateQuickEdges,
+} = useScrollEdgeFade('y')
+
+watch(
+  () => props.songKey,
+  (key) => {
+    const parts = parseKeyParts(key || 'C')
+    root.value = parts.letter
+    accidental.value = parts.accidental
+    void nextTick(() => updateQuickEdges())
+  },
+  { immediate: true },
+)
 
 function openBuild() {
   if (tab.value === 'build') return
@@ -271,6 +294,29 @@ function favActive(symbol: string) {
       class="chord-kb-dock"
       @pointerdown.stop
     >
+      <div
+        v-show="tab === 'build'"
+        class="chord-kb__preview app-nest"
+      >
+        <strong>{{ builtSymbol }}</strong>
+        <button
+          type="button"
+          class="chord-kb__star app-nest__inner"
+          :class="{ 'chord-kb__star--on': favActive(builtSymbol) }"
+          :aria-label="t('chartKb.ariaFavorite')"
+          @click="toggleFav(builtSymbol)"
+        >
+          ★
+        </button>
+        <button
+          type="button"
+          class="chord-kb__add app-nest__inner"
+          @click="emitChord(builtSymbol)"
+        >
+          {{ t('common.add') }}
+        </button>
+      </div>
+
       <aside
         ref="panelEl"
         class="chord-kb"
@@ -355,29 +401,29 @@ function favActive(symbol: string) {
               :class="{ 'is-on': tab === 'chords' }"
               :aria-hidden="tab !== 'chords'"
             >
-              <div class="chord-kb__actions">
-                <button
-                  type="button"
-                  class="chord-kb__build-cta"
-                  @click="openBuild"
-                >
-                  <AppIcon :name="icons.buildChord" size="1.05rem" />
-                  <span>{{ t('chartKb.buildChord') }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="chord-kb__backspace"
-                  :disabled="!canBackspace"
-                  :aria-label="t('chartKb.erase')"
-                  @click="emit('backspace')"
-                >
-                  <AppIcon :name="icons.backspace" size="1.05rem" />
-                  <span>{{ t('chartKb.erase') }}</span>
-                </button>
-              </div>
+              <div class="chord-kb__chords-top">
+                <div class="chord-kb__actions">
+                  <button
+                    type="button"
+                    class="chord-kb__build-cta"
+                    @click="openBuild"
+                  >
+                    <AppIcon :name="icons.buildChord" size="1.05rem" />
+                    <span>{{ t('chartKb.buildChord') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="chord-kb__backspace"
+                    :disabled="!canBackspace"
+                    :aria-label="t('chartKb.erase')"
+                    @click="emit('backspace')"
+                  >
+                    <AppIcon :name="icons.backspace" size="1.05rem" />
+                    <span>{{ t('chartKb.erase') }}</span>
+                  </button>
+                </div>
 
-              <div class="chord-kb__chords-foot">
-                <div v-if="favorites.length" class="chord-kb__block">
+                <div v-if="favorites.length" class="chord-kb__block chord-kb__block--favs">
                   <span class="chord-kb__label">{{ t('chartKb.favorites') }}</span>
                   <div class="chord-kb__rail">
                     <button
@@ -391,8 +437,20 @@ function favActive(symbol: string) {
                     </button>
                   </div>
                 </div>
+              </div>
 
-                <div class="chord-kb__grid chord-kb__grid--quick">
+              <div
+                class="app-v-scroll-fade chord-kb__quick-fade"
+                :class="{
+                  'app-v-scroll-fade--top': quickFadeTop,
+                  'app-v-scroll-fade--bottom': quickFadeBottom,
+                }"
+              >
+                <div
+                  ref="quickTrackEl"
+                  class="app-v-scroll-fade__track chord-kb__grid chord-kb__grid--quick"
+                  @scroll.passive="updateQuickEdges"
+                >
                   <button
                     v-for="c in quickAll"
                     :key="`q-${c}`"
@@ -403,19 +461,19 @@ function favActive(symbol: string) {
                     {{ c }}
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  class="chord-kb__space"
-                  :aria-label="t('chartKb.spaceNav')"
-                  @pointerdown.stop="onSpacePointerDown"
-                  @pointermove="onSpacePointerMove"
-                  @pointerup="onSpacePointerUp"
-                  @pointercancel="onSpacePointerUp"
-                >
-                  <AppIcon :name="icons.swipeCaret" size="1.25rem" />
-                </button>
               </div>
+
+              <button
+                type="button"
+                class="chord-kb__space"
+                :aria-label="t('chartKb.spaceNav')"
+                @pointerdown.stop="onSpacePointerDown"
+                @pointermove="onSpacePointerMove"
+                @pointerup="onSpacePointerUp"
+                @pointercancel="onSpacePointerUp"
+              >
+                <AppIcon :name="icons.swipeCaret" size="1.25rem" />
+              </button>
             </div>
 
             <div
@@ -423,68 +481,46 @@ function favActive(symbol: string) {
               :class="{ 'is-on': tab === 'build' }"
               :aria-hidden="tab !== 'build'"
             >
-              <div class="chord-kb__preview app-nest">
-                <strong>{{ builtSymbol }}</strong>
-                <button
-                  type="button"
-                  class="chord-kb__star app-nest__inner"
-                  :class="{ 'chord-kb__star--on': favActive(builtSymbol) }"
-                  :aria-label="t('chartKb.ariaFavorite')"
-                  @click="toggleFav(builtSymbol)"
-                >
-                  ★
-                </button>
-                <button
-                  type="button"
-                  class="chord-kb__add app-nest__inner"
-                  @click="emitChord(builtSymbol)"
-                >
-                  {{ t('common.add') }}
-                </button>
-              </div>
-
               <div class="chord-kb__block">
                 <span class="chord-kb__label">{{ t('chartKb.note') }}</span>
-                <div class="chord-kb__note-row">
-                  <div class="chord-kb__grid chord-kb__grid--roots">
-                    <button
-                      v-for="r in roots"
-                      :key="r"
-                      type="button"
-                      class="chord-kb__chip"
-                      :class="{ 'chord-kb__chip--on': root === r }"
-                      @click="root = r"
-                    >
-                      {{ r }}
-                    </button>
-                  </div>
-                  <div class="chord-kb__accidentals" role="group" :aria-label="t('chartKb.note')">
-                    <button
-                      type="button"
-                      class="chord-kb__chip chord-kb__chip--acc"
-                      :class="{ 'chord-kb__chip--on': accidental === '' }"
-                      :aria-label="t('chartKb.accidentalNatural')"
-                      @click="accidental = ''"
-                    >
-                      <AppIcon :name="icons.none" size="1rem" />
-                    </button>
-                    <button
-                      type="button"
-                      class="chord-kb__chip chord-kb__chip--acc"
-                      :class="{ 'chord-kb__chip--on': accidental === '#' }"
-                      @click="accidental = '#'"
-                    >
-                      ♯
-                    </button>
-                    <button
-                      type="button"
-                      class="chord-kb__chip chord-kb__chip--acc"
-                      :class="{ 'chord-kb__chip--on': accidental === 'b' }"
-                      @click="accidental = 'b'"
-                    >
-                      ♭
-                    </button>
-                  </div>
+                <div class="chord-kb__grid chord-kb__grid--roots">
+                  <button
+                    v-for="r in roots"
+                    :key="r"
+                    type="button"
+                    class="chord-kb__chip"
+                    :class="{ 'chord-kb__chip--on': root === r }"
+                    @click="root = r"
+                  >
+                    {{ r }}
+                  </button>
+                </div>
+                <div class="chord-kb__accidentals" role="group" :aria-label="t('chartKb.note')">
+                  <button
+                    type="button"
+                    class="chord-kb__chip chord-kb__chip--acc"
+                    :class="{ 'chord-kb__chip--on': accidental === '' }"
+                    :aria-label="t('chartKb.accidentalNatural')"
+                    @click="accidental = ''"
+                  >
+                    <AppIcon :name="icons.none" size="1.05rem" />
+                  </button>
+                  <button
+                    type="button"
+                    class="chord-kb__chip chord-kb__chip--acc"
+                    :class="{ 'chord-kb__chip--on': accidental === '#' }"
+                    @click="accidental = '#'"
+                  >
+                    ♯
+                  </button>
+                  <button
+                    type="button"
+                    class="chord-kb__chip chord-kb__chip--acc"
+                    :class="{ 'chord-kb__chip--on': accidental === 'b' }"
+                    @click="accidental = 'b'"
+                  >
+                    ♭
+                  </button>
                 </div>
               </div>
 
@@ -720,6 +756,7 @@ function favActive(symbol: string) {
 
 .chord-kb__actions {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem;
@@ -757,23 +794,29 @@ function favActive(symbol: string) {
   transform: none;
 }
 
-.chord-kb__chords-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  margin-top: auto;
+.chord-kb__quick-fade {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chord-kb__quick-fade .app-v-scroll-fade__track {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .chord-kb__space {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
   width: 100%;
-  min-height: 2.7rem;
-  margin-top: var(--app-space-2);
-  margin-bottom: var(--app-space-2);
-  padding: 0.45rem var(--app-space-3);
+  min-height: 2.35rem;
+  padding: 0 var(--app-space-3);
   border: 0;
   border-radius: var(--app-radius);
   background: var(--app-hover);
@@ -815,18 +858,6 @@ function favActive(symbol: string) {
     opacity 0.22s ease;
 }
 
-.chord-kb__panel--build {
-  position: relative;
-  z-index: 0;
-}
-
-.chord-kb__panel--chords {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  box-sizing: border-box;
-}
-
 .chord-kb__modes > .chord-kb__panel:not(.is-on) {
   opacity: 0;
   visibility: hidden;
@@ -855,6 +886,37 @@ function favActive(symbol: string) {
   gap: var(--app-space-3);
 }
 
+.chord-kb__panel--build {
+  position: relative;
+  z-index: 0;
+  padding-block: var(--app-space-2);
+}
+
+/*
+  Высоту стека даёт build (в потоке).
+  Chords — absolute на ту же площадь; mid-row 1fr = всё между top и space.
+  display:grid ПОСЛЕ .chord-kb__panel, иначе flex перебивает.
+*/
+.chord-kb__panel--chords {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  width: auto;
+  height: auto;
+  gap: var(--app-space-3);
+  overflow: hidden;
+}
+
+.chord-kb__chords-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
 .chord-kb__split {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -862,20 +924,10 @@ function favActive(symbol: string) {
   align-items: start;
 }
 
-.chord-kb__note-row {
-  display: flex;
-  align-items: stretch;
-  gap: 0.45rem;
-}
-
 .chord-kb__accidentals {
   display: grid;
-  flex-shrink: 0;
-  grid-template-columns: repeat(3, 2rem);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.35rem;
-  align-items: stretch;
-  padding-left: 0.45rem;
-  border-left: var(--app-hairline) solid var(--app-border);
 }
 
 .chord-kb__panel--build .chord-kb__grid--roots,
@@ -886,15 +938,17 @@ function favActive(symbol: string) {
 }
 
 .chord-kb__grid--roots {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
+/* 10 чипов → 5×2, сетка заполнена */
 .chord-kb__grid--quality {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+/* 8 чипов → 4×2, сетка заполнена */
 .chord-kb__grid--bass {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -905,13 +959,16 @@ function favActive(symbol: string) {
   justify-content: center;
   width: 100%;
   min-width: 0;
-  min-height: 2rem;
-  padding: 0 0.3rem;
-  font-size: var(--app-text-sm);
+  min-height: 2.15rem;
+  padding: 0 0.4rem;
+  font-size: 0.875rem;
+}
+
+.chord-kb__split .chord-kb__chip {
+  font-size: 0.75rem;
 }
 
 .chord-kb__panel--build .chord-kb__chip--acc {
-  width: 2rem;
   padding: 0;
 }
 
@@ -924,7 +981,9 @@ function favActive(symbol: string) {
 .chord-kb__grid--quick {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 0.45rem;
+  padding-block: 0.15rem;
 }
 
 .chord-kb__grid--quick .chord-kb__chip {
@@ -1135,12 +1194,18 @@ function favActive(symbol: string) {
 .chord-kb__preview {
   --app-nest-radius: var(--app-radius-lg);
   --app-nest-pad: 0.22rem;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--app-nest-pad);
-  width: 100%;
+  width: auto;
   min-height: 2.15rem;
-  background: var(--app-hover);
+  margin-inline: calc(var(--app-safe-left) + var(--app-space-3))
+    calc(var(--app-safe-right) + var(--app-space-3));
+  margin-bottom: var(--app-space-2);
+  background: var(--app-surface);
+  border: var(--app-hairline) solid var(--app-border);
+  box-shadow: 0 -6px 18px color-mix(in srgb, #000 8%, transparent);
 }
 
 .chord-kb__preview strong {

@@ -63,12 +63,15 @@ const props = withDefaults(
     title?: string | null
     /** Song meter. Known values update the chart; the editor has no own picker. */
     timeSignature?: string | null
+    /** Shape-key песни — diatonic quick chords в chord-kb */
+    songKey?: string | null
   }>(),
   {
     legacyChords: null,
     lyricsDoc: null,
     title: null,
     timeSignature: null,
+    songKey: null,
   },
 )
 
@@ -1597,6 +1600,7 @@ onBeforeUnmount(() => {
 
     <ChordKeyboard
       :open="keyboardOpen"
+      :song-key="songKey"
       :can-backspace="canKeyboardBackspace"
       @close="closeChrome"
       @chord="onChord"

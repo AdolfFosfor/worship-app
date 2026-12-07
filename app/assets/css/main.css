@@ -684,6 +684,65 @@ body {
   display: none;
 }
 
+/* Вертикальный фейд — тот же паттерн, ось Y */
+.app-v-scroll-fade {
+  --app-v-scroll-fade: 1.15rem;
+  --app-v-scroll-fade-solid: var(--app-bg);
+
+  position: relative;
+  overflow: hidden;
+}
+
+.app-top-sheet .app-v-scroll-fade,
+.app-panel .app-v-scroll-fade,
+.chord-kb .app-v-scroll-fade {
+  --app-v-scroll-fade-solid: var(--app-surface);
+}
+
+.app-v-scroll-fade::before,
+.app-v-scroll-fade::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: var(--app-v-scroll-fade);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--app-duration) var(--app-ease-out);
+}
+
+.app-v-scroll-fade::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--app-v-scroll-fade-solid), transparent);
+}
+
+.app-v-scroll-fade::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--app-v-scroll-fade-solid), transparent);
+}
+
+.app-v-scroll-fade--top::before {
+  opacity: 1;
+}
+
+.app-v-scroll-fade--bottom::after {
+  opacity: 1;
+}
+
+.app-v-scroll-fade__track {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.app-v-scroll-fade__track::-webkit-scrollbar {
+  display: none;
+}
+
 .app-panel--accent {
   box-shadow: inset 3px 0 0 var(--app-accent);
 }
