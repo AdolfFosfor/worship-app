@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { icons } from '~/utils/icons'
+
 /**
  * Лёгкая личная заметка: chip в духе app-fact, без пестроты.
  * Не путать с shared chart annotations.
@@ -8,6 +10,8 @@ defineProps<{
   emptyLabel: string
   /** false — скрыть пустой cue (например, нет членства) */
   interactive?: boolean
+  /** Пустое состояние — компактная иконка вместо подписи */
+  compact?: boolean
 }>()
 
 defineEmits<{
@@ -20,11 +24,20 @@ defineEmits<{
     v-if="interactive || text"
     type="button"
     class="personal-note-cue"
-    :class="{ 'personal-note-cue--empty': !text }"
+    :class="{
+      'personal-note-cue--empty': !text,
+      'personal-note-cue--compact': compact && !text,
+    }"
     :disabled="interactive === false"
+    :aria-label="!text ? emptyLabel : undefined"
     @click.stop="$emit('edit')"
   >
-    <span class="personal-note-cue__text">{{ text || emptyLabel }}</span>
+    <AppIcon
+      v-if="compact && !text"
+      :name="icons.noteAdd"
+      size="0.95rem"
+    />
+    <span v-else class="personal-note-cue__text">{{ text || emptyLabel }}</span>
   </button>
 </template>
 
@@ -72,6 +85,23 @@ defineEmits<{
   color: var(--app-faint);
   background: color-mix(in srgb, var(--app-ink) 4.5%, transparent);
   font-weight: 600;
+}
+
+.personal-note-cue--compact {
+  width: 1.7rem;
+  height: 1.7rem;
+  min-height: 1.7rem;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--app-radius-full);
+  color: var(--app-muted);
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent);
+}
+
+.personal-note-cue--compact::before {
+  content: '';
+  position: absolute;
+  inset: -0.4rem;
 }
 
 .personal-note-cue__text {

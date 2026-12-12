@@ -1189,6 +1189,7 @@ const { revealEditable } = useHeaderEditableTitle({
           :fullscreen="stageFullscreen"
           :section-notes="personalSectionNotes"
           :notes-editable="showPersonalNote"
+          :song-key="viewKey"
           @update:fullscreen="stageFullscreen = $event"
           @prev="goSetlistNeighbor('prev')"
           @next="goSetlistNeighbor('next')"

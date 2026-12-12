@@ -32,6 +32,8 @@ export const icons = {
   tag: 'tag-bold',
   tagHorizontal: 'tag-horizontal-bold',
   notes: 'music-notes-bold',
+  /** Пустая личная заметка к секции */
+  noteAdd: 'notes-linear',
   copy: 'copy-linear',
   share: 'share-bold',
   fullscreen: 'full-screen-bold',

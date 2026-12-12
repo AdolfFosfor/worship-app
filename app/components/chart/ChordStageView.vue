@@ -4,8 +4,11 @@ import {
   SECTION_ACCENT_VAR,
   SECTION_COLOR_VAR,
   collapseIdenticalSections,
+  readChordRomanView,
   sectionAutoTitle,
+  writeChordRomanView,
 } from '~/utils/music/chart'
+import { chordToRoman } from '~/utils/music/roman'
 import { icons } from '~/utils/icons'
 
 export type StagePlaylistInfo = {
@@ -33,6 +36,8 @@ const props = withDefaults(
     sectionNotes?: Record<string, string>
     /** Можно открывать редактирование личных заметок */
     notesEditable?: boolean
+    /** Текущая тональность отображаемых аккордов — для римских ступеней */
+    songKey?: string | null
   }>(),
   {
     title: undefined,
@@ -41,6 +46,7 @@ const props = withDefaults(
     playlist: undefined,
     sectionNotes: () => ({}),
     notesEditable: false,
+    songKey: null,
   },
 )
 
@@ -66,7 +72,24 @@ function onEditSectionNote(sectionId: string) {
 }
 
 const { styleVars: stageStyleVars, syncFromStorage: syncStageSize } = useStageChordSize()
+const haptics = useHaptics()
+const romanOn = ref(false)
 const fsRoot = ref<HTMLElement | null>(null)
+
+function syncRomanView() {
+  romanOn.value = readChordRomanView()
+}
+
+function toggleRomanView() {
+  romanOn.value = !romanOn.value
+  writeChordRomanView(romanOn.value)
+  haptics.selection()
+}
+
+function displayChord(symbol: string) {
+  if (!romanOn.value) return symbol
+  return chordToRoman(symbol, props.songKey || 'C')
+}
 /**
  * KeepAlive + Teleport: при уходе на другую песню оверлей остаётся в `.app-shell`
  * и перехватывает клики. Показываем FS только пока страница активна.
@@ -206,9 +229,14 @@ watch(showFullscreen, (open) => {
   })
 })
 
+onMounted(() => {
+  syncRomanView()
+})
+
 onActivated(() => {
   pageActive.value = true
   syncStageSize()
+  syncRomanView()
 })
 
 onDeactivated(() => {
@@ -233,14 +261,26 @@ onBeforeUnmount(() => {
           <span v-if="meter" class="app-fact app-fact--meter">{{ meter }}</span>
         </div>
       </div>
-      <button
-        type="button"
-        class="chord-stage__fs app-ring-hover"
-        :aria-label="t('stage.ariaFullscreen')"
-        @click="setFullscreen(true)"
-      >
-        <AppIcon :name="icons.fullscreen" size="1.15rem" />
-      </button>
+      <div class="chord-stage__tools">
+        <button
+          type="button"
+          class="chord-stage__fs chord-stage__roman app-ring-hover"
+          :class="{ 'chord-stage__roman--on': romanOn }"
+          :aria-pressed="romanOn"
+          :aria-label="romanOn ? t('stage.ariaChordLetters') : t('stage.ariaChordNumerals')"
+          @click="toggleRomanView"
+        >
+          <span class="chord-stage__roman-label" aria-hidden="true">{{ romanOn ? 'I' : 'C' }}</span>
+        </button>
+        <button
+          type="button"
+          class="chord-stage__fs app-ring-hover"
+          :aria-label="t('stage.ariaFullscreen')"
+          @click="setFullscreen(true)"
+        >
+          <AppIcon :name="icons.fullscreen" size="1.15rem" />
+        </button>
+      </div>
     </div>
 
     <div class="chord-stage__body">
@@ -248,6 +288,7 @@ onBeforeUnmount(() => {
         v-for="section in stageSections"
         :key="section.id"
         class="chord-stage__section"
+        :class="{ 'chord-stage__section--note-add': notesEditable && !sectionNoteText(section.id) }"
         :style="{
           '--section-wash': SECTION_COLOR_VAR[section.type] ?? SECTION_COLOR_VAR.custom,
           '--section-accent': SECTION_ACCENT_VAR[section.type] ?? SECTION_ACCENT_VAR.custom,
@@ -259,9 +300,11 @@ onBeforeUnmount(() => {
           <span class="chord-stage__section-label">{{ autoSectionTitle(section.id) }}</span>
           <PersonalNoteCue
             class="chord-stage__section-note"
+            :class="{ 'chord-stage__section-note--add': !sectionNoteText(section.id) }"
             :text="sectionNoteText(section.id)"
             :empty-label="t('song.personalNoteSectionEmpty')"
             :interactive="notesEditable"
+            compact
             @edit="onEditSectionNote(section.id)"
           />
         </header>
@@ -288,7 +331,7 @@ onBeforeUnmount(() => {
                     "
                   >
                     <template v-if="item.kind === 'chord'">
-                      {{ item.symbol }}
+                      {{ displayChord(item.symbol) }}
                       <small v-if="item.duration" class="chord-stage__beats">{{ item.duration.beats }}</small>
                     </template>
                     <template v-else>{{ item.text }}</template>
@@ -327,14 +370,26 @@ onBeforeUnmount(() => {
             <span v-if="meter" class="app-fact app-fact--meter">{{ meter }}</span>
           </div>
         </div>
-        <button
-          type="button"
-          class="chord-stage__fs app-ring-hover"
-          :aria-label="t('stage.ariaExitFullscreen')"
-          @click="setFullscreen(false)"
-        >
-          <AppIcon :name="icons.fullscreenExit" size="1.15rem" />
-        </button>
+        <div class="chord-stage__tools">
+          <button
+            type="button"
+            class="chord-stage__fs chord-stage__roman app-ring-hover"
+            :class="{ 'chord-stage__roman--on': romanOn }"
+            :aria-pressed="romanOn"
+            :aria-label="romanOn ? t('stage.ariaChordLetters') : t('stage.ariaChordNumerals')"
+            @click="toggleRomanView"
+          >
+            <span class="chord-stage__roman-label" aria-hidden="true">{{ romanOn ? 'I' : 'C' }}</span>
+          </button>
+          <button
+            type="button"
+            class="chord-stage__fs app-ring-hover"
+            :aria-label="t('stage.ariaExitFullscreen')"
+            @click="setFullscreen(false)"
+          >
+            <AppIcon :name="icons.fullscreenExit" size="1.15rem" />
+          </button>
+        </div>
       </div>
 
       <div
@@ -377,6 +432,7 @@ onBeforeUnmount(() => {
           v-for="section in stageSections"
           :key="`fs-${section.id}`"
           class="chord-stage__section"
+          :class="{ 'chord-stage__section--note-add': notesEditable && !sectionNoteText(section.id) }"
           :style="{
             '--section-wash': SECTION_COLOR_VAR[section.type] ?? SECTION_COLOR_VAR.custom,
             '--section-accent': SECTION_ACCENT_VAR[section.type] ?? SECTION_ACCENT_VAR.custom,
@@ -388,9 +444,11 @@ onBeforeUnmount(() => {
             <span class="chord-stage__section-label">{{ autoSectionTitle(section.id) }}</span>
             <PersonalNoteCue
               class="chord-stage__section-note"
+              :class="{ 'chord-stage__section-note--add': !sectionNoteText(section.id) }"
               :text="sectionNoteText(section.id)"
               :empty-label="t('song.personalNoteSectionEmpty')"
               :interactive="notesEditable"
+              compact
               @edit="onEditSectionNote(section.id)"
             />
           </header>
@@ -417,7 +475,7 @@ onBeforeUnmount(() => {
                       "
                     >
                       <template v-if="item.kind === 'chord'">
-                        {{ item.symbol }}
+                        {{ displayChord(item.symbol) }}
                         <small v-if="item.duration" class="chord-stage__beats">{{ item.duration.beats }}</small>
                       </template>
                       <template v-else>{{ item.text }}</template>
@@ -554,8 +612,16 @@ onBeforeUnmount(() => {
   gap: max(0.55rem, calc(var(--app-space-3) * var(--stage-chrome)));
 }
 
+.chord-stage__body:has(.chord-stage__section--note-add) {
+  padding-top: 0.32rem;
+}
+
 .chord-stage--fullscreen .chord-stage__body {
   padding: 0 var(--app-page-inline) var(--app-space-4);
+}
+
+.chord-stage--fullscreen .chord-stage__body:has(.chord-stage__section--note-add) {
+  padding-top: 0.32rem;
 }
 
 .chord-stage__sizes {
@@ -564,9 +630,27 @@ onBeforeUnmount(() => {
   max-width: 100%;
 }
 
-.chord-stage__fs {
+.chord-stage__tools {
   justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   flex-shrink: 0;
+}
+
+.chord-stage__fs {
+  flex-shrink: 0;
+}
+
+.chord-stage__roman-label {
+  font-size: 0.95rem;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.chord-stage__roman--on {
+  background: color-mix(in srgb, var(--app-accent) 16%, var(--app-hover));
 }
 
 .chord-stage__section {
@@ -574,6 +658,7 @@ onBeforeUnmount(() => {
   --app-nest-pad: max(0.4rem, calc(var(--app-space-2) * var(--stage-chrome)));
   --app-nest-inner: max(0px, calc(var(--app-nest-radius) - var(--app-nest-pad)));
 
+  position: relative;
   border-radius: var(--app-nest-radius);
   border-left: 3px solid var(--section-accent, var(--app-accent));
   padding: var(--app-nest-pad) max(0.55rem, calc(var(--app-space-3) * var(--stage-chrome)));
@@ -596,10 +681,30 @@ onBeforeUnmount(() => {
   color: var(--app-section-header);
 }
 
+.chord-stage__section--note-add {
+  overflow: visible;
+}
+
+.chord-stage__section--note-add .chord-stage__section-label {
+  padding-right: 1.15rem;
+}
+
 .chord-stage__section-note {
   max-width: 100%;
   text-transform: none;
   letter-spacing: -0.01em;
+}
+
+.chord-stage__section-note--add {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  translate: 16% -16%;
+  background: var(--app-surface);
+  box-shadow:
+    0 0 0 2px var(--app-bg),
+    0 0 0 3px color-mix(in srgb, var(--app-ink) 8%, transparent);
 }
 
 /* Блок аккордов — как в редакторе: полоски по краям, чипы со скруглением шкалы */
