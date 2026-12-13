@@ -55,7 +55,11 @@ watchEffect(() => {
             </span>
           </h1>
         </div>
-        <div data-app-header-subtitle class="app-header__subtitle-slot">
+        <div
+          data-app-header-subtitle
+          class="app-header__subtitle-slot"
+          :class="{ 'app-header__subtitle-slot--empty': !subtitle && !customSubtitle }"
+        >
           <!--
             Sizer всегда в потоке (nbsp без subtitle) — высота хедера
             стабильна между страницами; видимый текст absolute, Transition
@@ -109,6 +113,11 @@ watchEffect(() => {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+}
+
+/* Без описания строка не держит пустую высоту — title и кнопки по центру */
+.app-header__subtitle-slot--empty {
+  display: none;
 }
 
 /* Custom subtitle (Teleport) — sizer/view прячем, слот меряет портал */
