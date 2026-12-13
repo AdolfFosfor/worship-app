@@ -89,6 +89,23 @@ function clearToasts() {
   toast.removeAllGroups()
 }
 
+const editIconVariants = [
+  { name: icons.editPen, label: 'pen-linear' },
+  { name: icons.editPenNewSquare, label: 'pen-new-square-linear' },
+  { name: icons.editPen2, label: 'pen-2-linear' },
+  { name: icons.editFilePen, label: 'file-pen-linear' },
+]
+
+const noteIconVariants = [
+  { name: icons.notePage, label: 'notes-linear' },
+  { name: icons.noteMinimal, label: 'notes-minimalistic-linear' },
+  { name: icons.noteSticker, label: 'sticker-square-linear' },
+  { name: icons.noteNotebook, label: 'notebook-linear' },
+  { name: icons.noteNotebookBookmark, label: 'notebook-bookmark-linear' },
+  { name: icons.noteClipboard, label: 'clipboard-text-linear' },
+  { name: icons.noteDocument, label: 'document-text-linear' },
+]
+
 function showConfirm() {
   requireDanger({
     title: 'Удалить песню?',
@@ -229,6 +246,53 @@ useAppHeader({
         </div>
       </div>
     </section>
+
+    <section class="app-section">
+      <h2 class="app-section__title">Иконки редактирования</h2>
+      <div class="ui-lab__panel app-panel">
+        <div class="ui-lab__icons">
+          <div
+            v-for="variant in editIconVariants"
+            :key="variant.label"
+            class="ui-lab__icon-row"
+          >
+            <button
+              type="button"
+              class="app-header-action"
+              :aria-label="variant.label"
+            >
+              <AppIcon :name="icons.listPlus" />
+            </button>
+            <button
+              type="button"
+              class="app-header-action"
+              :aria-label="variant.label"
+            >
+              <AppIcon :name="variant.name" />
+            </button>
+            <span class="ui-lab__icon-name">{{ variant.label }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="app-section">
+      <h2 class="app-section__title">Иконки заметок</h2>
+      <div class="ui-lab__panel app-panel">
+        <div class="ui-lab__icons">
+          <div
+            v-for="variant in noteIconVariants"
+            :key="variant.label"
+            class="ui-lab__icon-row"
+          >
+            <span class="ui-lab__note-cue" aria-hidden="true">
+              <AppIcon :name="variant.name" size="0.95rem" />
+            </span>
+            <span class="ui-lab__icon-name">{{ variant.label }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -271,5 +335,36 @@ useAppHeader({
 
 .ui-lab__grid .app-cta {
   width: 100%;
+}
+
+.ui-lab__icons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+}
+
+.ui-lab__icon-row {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.ui-lab__icon-name {
+  font-size: var(--app-text-sm);
+  color: var(--app-muted);
+}
+
+.ui-lab__note-cue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: var(--app-radius-full);
+  color: var(--app-muted);
+  background: var(--app-surface);
+  box-shadow:
+    0 0 0 2px var(--app-bg),
+    0 0 0 3px color-mix(in srgb, var(--app-ink) 8%, transparent);
 }
 </style>

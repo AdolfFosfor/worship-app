@@ -1085,13 +1085,27 @@ const { revealEditable } = useHeaderEditableTitle({
           v-if="showAddToSetlist"
           key="add-to-setlist"
           type="button"
-          class="app-header-action app-header-action--chip"
+          class="app-header-action"
           :aria-label="t('songs.ariaAddToSetlist')"
           @click="openSetlistPicker"
         >
-          <AppIcon :name="icons.playlist" />
-          <span>{{ t('songs.addToSetShort') }}</span>
+          <AppIcon :name="icons.listPlus" />
         </button>
+        <NuxtLink
+          v-if="showSongManage && !placementEditing"
+          key="edit-song"
+          :to="{
+            path: `/songs/${song.id}/edit`,
+            query: {
+              ...(fromPath ? { from: fromPath } : {}),
+              ...(typeof route.query.key === 'string' ? { key: route.query.key } : {}),
+            },
+          }"
+          class="app-header-action"
+          :aria-label="t('common.edit')"
+        >
+          <AppIcon :name="icons.edit" />
+        </NuxtLink>
       </AppHeaderTrailing>
 
       <nav
@@ -1392,22 +1406,6 @@ const { revealEditable } = useHeaderEditableTitle({
         </span>
         <AppIcon :name="icons.chevronRight" class="song-view__yt-chevron" size="1.05rem" />
       </a>
-
-      <div v-if="showSongManage && !placementEditing" class="song-view__footer">
-        <NuxtLink
-          :to="{
-            path: `/songs/${song.id}/edit`,
-            query: {
-              ...(fromPath ? { from: fromPath } : {}),
-              ...(typeof route.query.key === 'string' ? { key: route.query.key } : {}),
-            },
-          }"
-          class="song-view__edit"
-        >
-          <AppIcon :name="icons.edit" size="1.05rem" />
-          {{ t('common.edit') }}
-        </NuxtLink>
-      </div>
 
       <Teleport v-if="placementEditing && viewMode === 'lyricsChords'" to=".app-shell">
         <div class="song-view__place-cta">
@@ -2156,31 +2154,6 @@ const { revealEditable } = useHeaderEditableTitle({
   flex-shrink: 0;
   color: var(--app-muted);
   opacity: 0.55;
-}
-
-.song-view__footer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-  margin-top: auto;
-  padding-top: var(--app-space-4);
-}
-
-.song-view__edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  width: 100%;
-  min-height: var(--app-touch-min);
-  border: 0;
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface);
-  color: var(--app-accent-text);
-  font: inherit;
-  font-weight: 650;
-  text-decoration: none;
-  cursor: pointer;
 }
 
 </style>

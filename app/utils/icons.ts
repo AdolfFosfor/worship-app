@@ -15,6 +15,8 @@ export const icons = {
   musicLinear: 'music-note-linear',
   playlist: 'playlist-bold',
   playlistLinear: 'playlist-linear',
+  /** Добавить песню в сет-лист */
+  listPlus: 'list-plus-linear',
   users: 'users-group-rounded-bold',
   usersLinear: 'users-group-rounded-linear',
   add: 'add-circle-bold',
@@ -23,7 +25,11 @@ export const icons = {
   /** Пульс репертуара */
   pulse: 'chart-2-bold',
   trash: 'trash-bin-trash-linear',
-  edit: 'pen-linear',
+  edit: 'pen-new-square-linear',
+  editPen: 'pen-linear',
+  editPenNewSquare: 'pen-new-square-linear',
+  editPen2: 'pen-2-linear',
+  editFilePen: 'file-pen-linear',
   save: 'diskette-bold',
   /** Текст песни (lyrics) */
   documentText: 'document-text-bold',
@@ -33,7 +39,14 @@ export const icons = {
   tagHorizontal: 'tag-horizontal-bold',
   notes: 'music-notes-bold',
   /** Пустая личная заметка к секции */
-  noteAdd: 'notes-linear',
+  noteAdd: 'document-text-linear',
+  notePage: 'notes-linear',
+  noteMinimal: 'notes-minimalistic-linear',
+  noteSticker: 'sticker-square-linear',
+  noteNotebook: 'notebook-linear',
+  noteNotebookBookmark: 'notebook-bookmark-linear',
+  noteClipboard: 'clipboard-text-linear',
+  noteDocument: 'document-text-linear',
   copy: 'copy-linear',
   share: 'share-bold',
   fullscreen: 'full-screen-bold',
