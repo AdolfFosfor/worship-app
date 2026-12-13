@@ -570,7 +570,13 @@ body {
   background: transparent;
 }
 
-.app-list-cards > .swipe-delete,
+.app-list-cards > .swipe-delete {
+  overflow: hidden;
+  border-radius: var(--app-radius);
+  background: color-mix(in srgb, var(--app-bg) 72%, var(--app-surface));
+  box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
 .app-list-cards > .app-list-row,
 .app-list-cards > .setlist-item,
 .app-list-cards > .member-row,

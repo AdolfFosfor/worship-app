@@ -16,6 +16,7 @@ const BLOCKING_SELECTOR = [
   /* Горизонтальный свайп уже захвачен / панель открыта */
   '.swipe-delete--dragging',
   '.swipe-delete--open',
+  '.swipe-delete--start-open',
   '.p-toast-message--swiping',
   '.app-shell--keyboard-open',
   '.app-shell--chord-kb-open',
