@@ -36,7 +36,7 @@ function isHorizontalGestureRegion(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
   return Boolean(
     target.closest(
-      '.swipe-delete, .month-bars--scroll, .app-chip-row, [data-h-scroll]',
+      '.swipe-delete, .month-bars--scroll, .app-chip-row, [data-h-scroll], [data-playlist-swipe-nav]',
     ),
   )
 }

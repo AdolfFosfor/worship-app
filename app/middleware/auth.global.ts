@@ -1,5 +1,6 @@
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { restoreTelegramSession } from '~/utils/auth/restoreTelegramSession'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   if (import.meta.server) return
@@ -19,14 +20,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // Сессия пропала в TMA — восстановить до редиректа на /login
   if (!auth.isAuthenticated && !isPublic && telegram.isTelegramEnvironment.value) {
-    const raw = telegram.getInitDataRaw()
-    if (raw) {
-      try {
-        await auth.signInWithTelegram(raw)
-      } catch {
-        // login page / Telegram retry hint
-      }
-    }
+    await restoreTelegramSession({ wait: true, remint: true })
   }
 
   if (!auth.isAuthenticated && !isPublic) {

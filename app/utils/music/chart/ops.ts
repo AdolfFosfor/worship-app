@@ -81,6 +81,24 @@ export function moveSection(
   })
 }
 
+/** Порядок секций по id (Sortable / DnD). */
+export function reorderSections(
+  chart: ChordChart,
+  orderedIds: string[],
+): ChordChart {
+  return withChart(chart, (d) => {
+    if (orderedIds.length !== d.sections.length) return
+    const byId = new Map(d.sections.map((s) => [s.id, s]))
+    const next: ChartSection[] = []
+    for (const id of orderedIds) {
+      const sec = byId.get(id)
+      if (!sec) return
+      next.push(sec)
+    }
+    d.sections = next
+  })
+}
+
 export function updateSection(
   chart: ChordChart,
   sectionId: string,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sortable from 'sortablejs'
 import type {
   AnnotationPreset,
   ChordChart,
@@ -26,13 +27,13 @@ import {
   addBar,
   addSection,
   moveItem,
-  moveSection,
   duplicateItem,
   duplicateSection,
   swapItems,
   removeItem,
   replaceItem,
   removeSection,
+  reorderSections,
   pruneEmptyBars,
   updateSection,
   withChart,
@@ -152,12 +153,9 @@ const dropHint = ref<{
   mode?: 'insert' | 'swap'
 } | null>(null)
 const longPressTimer = ref<ReturnType<typeof setTimeout> | null>(null)
-const sectionDragArmed = ref<{
-  sectionId: string
-  x: number
-  y: number
-} | null>(null)
-const sectionDragSuppressClick = ref(false)
+const scoreEl = ref<HTMLElement | null>(null)
+const sortingSections = ref(false)
+let sectionSortable: Sortable | null = null
 const itemChipSuppressClick = ref(false)
 /** Чип: ждать сдвиг / long-press, иначе клик → выбор аккорда */
 const itemDragArmed = ref<{
@@ -476,12 +474,6 @@ function toggleTypeMenu(event: MouseEvent, sectionId: string) {
 }
 
 function onSectionBadgeClick(event: MouseEvent, sectionId: string) {
-  if (sectionDragSuppressClick.value) {
-    sectionDragSuppressClick.value = false
-    event.preventDefault()
-    event.stopPropagation()
-    return
-  }
   toggleTypeMenu(event, sectionId)
 }
 
@@ -494,7 +486,13 @@ function pickSectionType(type: SectionType) {
 function onTypeMenuPointerDown(event: PointerEvent) {
   const target = event.target as Node | null
   if (!target) return
-  if ((target as Element).closest?.('.chart-type-menu, .chart-section__badge')) return
+  if (
+    (target as Element).closest?.(
+      '.chart-type-menu, .chart-section__badge, .chart-section__handle',
+    )
+  ) {
+    return
+  }
   closeTypeMenu()
 }
 
@@ -756,68 +754,75 @@ function finishArmedItemTap() {
   itemChipSuppressClick.value = true
 }
 
-function beginSectionDrag(sectionId: string) {
-  if (drag.value) return
-  clearLongPress()
-  closeTypeMenu()
-  sectionDragSuppressClick.value = true
-  barMenuId.value = null
-  drag.value = { kind: 'section', sectionId }
-  haptics.grab()
+function destroySectionSortable() {
+  sectionSortable?.destroy()
+  sectionSortable = null
 }
 
-function clearSectionDragArm() {
-  clearLongPress()
-  sectionDragArmed.value = null
-}
+function setupSectionSortable() {
+  if (sortingSections.value) return
+  destroySectionSortable()
+  if (!import.meta.client || !scoreEl.value) return
+  if (chart.value.sections.length < 2) return
 
-function startSectionDrag(sectionId: string, e: PointerEvent) {
-  if (e.button != null && e.button !== 0) return
-  const el = e.currentTarget as HTMLElement
-  el.setPointerCapture?.(e.pointerId)
-  clearSectionDragArm()
-  sectionDragSuppressClick.value = false
-  sectionDragArmed.value = { sectionId, x: e.clientX, y: e.clientY }
-  // Только long-press: сдвиг пальца при тапе не должен стартовать drag
-  longPressTimer.value = setTimeout(() => {
-    if (!sectionDragArmed.value || sectionDragArmed.value.sectionId !== sectionId) return
-    beginSectionDrag(sectionId)
-  }, 420)
-}
+  sectionSortable = Sortable.create(scoreEl.value, {
+    animation: 200,
+    direction: 'vertical',
+    handle: '.chart-section__handle',
+    draggable: '.chart-section-swipe',
+    ghostClass: 'chart-section-swipe--ghost',
+    chosenClass: 'chart-section-swipe--chosen',
+    dragClass: 'chart-section-swipe--drag',
+    forceFallback: true,
+    fallbackOnBody: true,
+    fallbackClass: 'chart-section-swipe--fallback',
+    fallbackTolerance: 4,
+    delay: 0,
+    touchStartThreshold: 4,
+    scroll: true,
+    bubbleScroll: true,
+    scrollSensitivity: 48,
+    scrollSpeed: 14,
+    forceAutoScrollFallback: true,
+    onStart: (evt) => {
+      const sectionId =
+        evt.item.querySelector<HTMLElement>('[data-section-id]')?.dataset.sectionId ??
+        evt.item.dataset.sectionId
+      if (!sectionId) return
+      sortingSections.value = true
+      closeTypeMenu()
+      barMenuId.value = null
+      drag.value = { kind: 'section', sectionId }
+      dropHint.value = null
+      document.documentElement.classList.add('app-drag-active')
+      haptics.grab()
+    },
+    onChange: () => {
+      haptics.tick()
+    },
+    onEnd: (evt) => {
+      sortingSections.value = false
+      document.documentElement.classList.remove('app-drag-active')
+      drag.value = null
+      dropHint.value = null
 
-/** Индекс вставки секции по Y: верх первой → 0, низ последней → length. */
-function sectionDropHintFromY(clientY: number): {
-  sectionId: string
-  index: number
-  edge: 'before' | 'after'
-  mode: 'insert'
-} | null {
-  const blocks = [
-    ...document.querySelectorAll<HTMLElement>('[data-drop-section-block]'),
-  ]
-  if (!blocks.length) return null
+      const orderedIds = Array.from(
+        scoreEl.value?.querySelectorAll<HTMLElement>('.chart-section-swipe [data-section-id]') ??
+          [],
+      )
+        .map((el) => el.dataset.sectionId)
+        .filter((id): id is string => Boolean(id))
 
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i]!
-    const rect = block.getBoundingClientRect()
-    const mid = rect.top + rect.height / 2
-    if (clientY < mid) {
-      return {
-        sectionId: block.dataset.sectionId!,
-        index: i,
-        edge: 'before',
-        mode: 'insert',
-      }
-    }
-  }
+      const prev = currentChart().sections.map((s) => s.id)
+      const unchanged =
+        orderedIds.length === prev.length && orderedIds.every((id, i) => id === prev[i])
+      if (unchanged || evt.oldIndex == null || evt.newIndex == null) return
+      if (evt.oldIndex === evt.newIndex) return
 
-  const last = blocks[blocks.length - 1]!
-  return {
-    sectionId: last.dataset.sectionId!,
-    index: blocks.length,
-    edge: 'after',
-    mode: 'insert',
-  }
+      commit(reorderSections(currentChart(), orderedIds))
+      haptics.drop()
+    },
+  })
 }
 
 watch(
@@ -961,24 +966,13 @@ function itemDropHintFromBar(
 }
 
 function onPointerMove(e: PointerEvent) {
-  if (sectionDragArmed.value && !drag.value) {
-    const armed = sectionDragArmed.value
-    // Срыв long-press при сдвиге — иначе тап «плавает» в drag
-    if (Math.hypot(e.clientX - armed.x, e.clientY - armed.y) >= 12) {
-      clearSectionDragArm()
-    }
-  }
+  if (sortingSections.value) return
   if (itemDragArmed.value && !drag.value) {
     armDragCopyFromPointer(e)
     maybeStartArmedItemDrag(e.clientX, e.clientY)
   }
   if (!drag.value) return
-
-  if (drag.value.kind === 'section') {
-    const hint = sectionDropHintFromY(e.clientY)
-    if (hint) dropHint.value = hint
-    return
-  }
+  if (drag.value.kind === 'section') return
 
   if (drag.value.kind === 'item') {
     armDragCopyFromPointer(e)
@@ -990,9 +984,7 @@ function onPointerMove(e: PointerEvent) {
 let dragFinishLock = false
 
 function onPointerCancel(e: Event) {
-  if (sectionDragArmed.value && !drag.value) {
-    clearSectionDragArm()
-  }
+  if (sortingSections.value) return
   if (itemDragArmed.value && !drag.value) {
     clearLongPress()
     itemDragArmed.value = null
@@ -1040,10 +1032,7 @@ function onMouseDragUp(e: MouseEvent) {
 }
 
 function onPointerUp(e?: Event) {
-  // Тап по бейджу: снять arm/таймер, иначе через ~420ms стартует drag
-  if (sectionDragArmed.value && !drag.value) {
-    clearSectionDragArm()
-  }
+  if (sortingSections.value) return
   if (itemDragArmed.value && !drag.value) {
     // Мышь: selection через mouseup/click; touch — здесь
     if (e instanceof PointerEvent && e.pointerType === 'mouse') return
@@ -1055,10 +1044,11 @@ function onPointerUp(e?: Event) {
 
 function finishDrag(e?: Event) {
   if (!drag.value || dragFinishLock) return
+  // Секции — Sortable (onEnd)
+  if (drag.value.kind === 'section') return
   dragFinishLock = true
 
   clearLongPress()
-  sectionDragArmed.value = null
   itemDragArmed.value = null
 
   // Финальная точка + модификаторы с события отпускания
@@ -1174,17 +1164,6 @@ function finishDrag(e?: Event) {
           }
         }
       }
-    } else if (drag.value.kind === 'section') {
-      const fromIdx = currentChart().sections.findIndex(
-        (s) => s.id === drag.value!.sectionId,
-      )
-      const unchanged =
-        fromIdx >= 0 &&
-        (fromIdx === dropHint.value.index || fromIdx + 1 === dropHint.value.index)
-      if (!unchanged && fromIdx >= 0) {
-        commit(moveSection(currentChart(), drag.value.sectionId, dropHint.value.index))
-        moved = true
-      }
     }
   }
   const wasItemDrag = drag.value?.kind === 'item'
@@ -1278,15 +1257,6 @@ function isItemSectionDrop(sectionId: string) {
   )
 }
 
-function isSectionBlockDrop(sectionId: string, edge: 'before' | 'after') {
-  return (
-    drag.value?.kind === 'section' &&
-    dropHint.value?.mode === 'insert' &&
-    dropHint.value.sectionId === sectionId &&
-    dropHint.value.edge === edge
-  )
-}
-
 watch(keyboardOpen, (open) => {
   if (!open) return
   void nextTick(() => {
@@ -1320,6 +1290,23 @@ onMounted(() => {
   if (needsCollapse) emit('update:modelValue', collapsed)
 })
 
+watch(
+  [
+    scoreEl,
+    // Membership only — порядок меняет Sortable mid-drag
+    () =>
+      chart.value.sections
+        .map((s) => s.id)
+        .slice()
+        .sort()
+        .join(',') ?? '',
+  ],
+  async () => {
+    await nextTick()
+    setupSectionSortable()
+  },
+)
+
 useEventListener(window, 'pointermove', onPointerMove, { passive: true })
 useEventListener(window, 'pointerup', onPointerUp)
 useEventListener(window, 'pointercancel', onPointerCancel)
@@ -1332,6 +1319,8 @@ useEventListener(document, 'pointerdown', onKeyboardOutsidePointerDown, true)
 
 onBeforeUnmount(() => {
   clearLongPress()
+  destroySectionSortable()
+  document.documentElement.classList.remove('app-drag-active')
   document.documentElement.style.setProperty('--chart-kb-inset', '0px')
 })
 </script>
@@ -1341,8 +1330,8 @@ onBeforeUnmount(() => {
     class="chart-editor"
     :class="{
       'chart-editor--kb-open': keyboardOpen,
-      'chart-editor--dragging': Boolean(drag),
-      'chart-editor--dragging-section': drag?.kind === 'section',
+      'chart-editor--dragging': Boolean(drag) || sortingSections,
+      'chart-editor--dragging-section': sortingSections,
       'chart-editor--duplicating': isDragDuplicating,
     }"
   >
@@ -1382,7 +1371,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="chart-editor__score">
+    <div ref="scoreEl" class="chart-editor__score">
       <div v-if="!chart.sections.length" class="chart-editor__empty">
         <p class="chart-editor__empty-text">{{ t('chart.emptySections') }}</p>
         <button
@@ -1397,17 +1386,13 @@ onBeforeUnmount(() => {
         v-for="(section, sectionIndex) in chart.sections"
         :key="section.id"
         class="chart-section-swipe"
-        :disabled="Boolean(drag)"
+        :data-section-id="section.id"
+        :disabled="Boolean(drag) || sortingSections"
         :end-actions="sectionSwipeActions"
         @action="onSectionSwipeAction(section.id, $event)"
       >
         <section
           class="chart-section"
-          :class="{
-            'chart-section--dragging': drag?.kind === 'section' && drag.sectionId === section.id,
-            'chart-section--drop-before': isSectionBlockDrop(section.id, 'before'),
-            'chart-section--drop-after': isSectionBlockDrop(section.id, 'after'),
-          }"
           data-drop-section-block
           :data-section-id="section.id"
           :data-section-index="sectionIndex"
@@ -1420,13 +1405,19 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="chart-section__badge"
-            :aria-label="t('chart.moveSection')"
+            :aria-label="t('chart.sectionTypeAria', { title: autoSectionTitle(section.id) })"
             aria-haspopup="menu"
-            @pointerdown.stop="startSectionDrag(section.id, $event)"
             @click="onSectionBadgeClick($event, section.id)"
           >
             <span class="chart-section__dot" aria-hidden="true" />
             <span>{{ autoSectionTitle(section.id) }}</span>
+          </button>
+          <button
+            type="button"
+            class="chart-section__handle"
+            :aria-label="t('chart.moveSection')"
+          >
+            <AppIcon :name="icons.grip" size="1rem" />
           </button>
         </header>
 
@@ -1736,12 +1727,84 @@ onBeforeUnmount(() => {
 }
 
 .chart-section-swipe {
+  position: relative;
   border-radius: var(--app-radius-lg);
   background: transparent;
 }
 
 .chart-section-swipe :deep(.swipe-delete__content) {
   background: transparent;
+}
+
+.chart-section-swipe--ghost {
+  opacity: 1;
+  pointer-events: none;
+}
+
+.chart-section-swipe--ghost :deep(.chart-section) {
+  border-left-color: color-mix(in srgb, var(--section-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--app-hover) 65%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-ink) 8%, transparent);
+}
+
+.chart-section-swipe--ghost :deep(.chart-section__head),
+.chart-section-swipe--ghost :deep(.chart-section__flow),
+.chart-section-swipe--ghost :deep(.chart-section__empty) {
+  visibility: hidden;
+}
+
+.chart-section-swipe--chosen {
+  z-index: 5;
+}
+
+.chart-section-swipe--drag,
+.chart-section-swipe--fallback {
+  cursor: grabbing;
+}
+
+/*
+ * Клон под курсором: overflow visible — иначе scale/тень обрезаются.
+ * Transform только на .chart-section: Sortable двигает fallback через translate.
+ */
+.chart-section-swipe--fallback,
+.chart-section-swipe.sortable-fallback {
+  z-index: 40;
+  overflow: visible;
+  border-radius: var(--app-radius-lg);
+  background: transparent;
+  box-shadow: none;
+  list-style: none;
+  pointer-events: none;
+  opacity: 1;
+}
+
+.chart-section-swipe--fallback :deep(.swipe-delete),
+.chart-section-swipe--fallback :deep(.swipe-delete__content),
+.chart-section-swipe.sortable-fallback :deep(.swipe-delete),
+.chart-section-swipe.sortable-fallback :deep(.swipe-delete__content) {
+  overflow: visible;
+  border-radius: var(--app-radius-lg);
+  background: transparent;
+}
+
+.chart-section-swipe--fallback :deep(.chart-section),
+.chart-section-swipe.sortable-fallback :deep(.chart-section) {
+  background: color-mix(in srgb, var(--section-wash) 55%, var(--app-surface));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--app-ink) 7%, transparent),
+    0 2px 6px color-mix(in srgb, #000 8%, transparent),
+    0 12px 28px color-mix(in srgb, #000 16%, transparent),
+    0 28px 56px color-mix(in srgb, #000 14%, transparent);
+  transform: scale(1.045);
+  transform-origin: center center;
+  will-change: transform, box-shadow;
+}
+
+.chart-section-swipe--fallback :deep(.swipe-delete__action),
+.chart-section-swipe--fallback :deep(.swipe-delete__panel),
+.chart-section-swipe.sortable-fallback :deep(.swipe-delete__action),
+.chart-section-swipe.sortable-fallback :deep(.swipe-delete__panel) {
+  display: none;
 }
 
 .chart-editor__empty {
@@ -1793,42 +1856,15 @@ onBeforeUnmount(() => {
   border-left: 3px solid var(--section-accent);
   background: var(--section-wash);
   overflow: visible;
-  transition: opacity var(--app-duration) var(--app-ease);
-}
-
-.chart-section--dragging {
-  opacity: 0.45;
-}
-
-.chart-section--drop-before,
-.chart-section--drop-after {
-  z-index: 1;
-}
-
-.chart-section--drop-before::before,
-.chart-section--drop-after::after {
-  content: '';
-  position: absolute;
-  left: 0.35rem;
-  right: 0.35rem;
-  height: 3px;
-  border-radius: var(--app-radius-full);
-  background: var(--app-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 28%, transparent);
-  pointer-events: none;
-}
-
-.chart-section--drop-before::before {
-  top: -0.2rem;
-}
-
-.chart-section--drop-after::after {
-  bottom: -0.2rem;
+  transition:
+    opacity var(--app-duration) var(--app-ease),
+    box-shadow var(--app-duration) var(--app-ease);
 }
 
 .chart-section__head {
   display: flex;
   align-items: center;
+  gap: 0.25rem;
   min-height: 1.4rem;
 }
 
@@ -1836,7 +1872,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  max-width: 100%;
+  max-width: calc(100% - 2rem);
   min-height: 1.4rem;
   padding: 0.18rem 0.7rem;
   border: 0;
@@ -1849,7 +1885,6 @@ onBeforeUnmount(() => {
   letter-spacing: -0.01em;
   line-height: 1.2;
   cursor: pointer;
-  touch-action: none;
   user-select: none;
 }
 
@@ -1857,7 +1892,32 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--section-accent) 24%, transparent);
 }
 
-.chart-editor--dragging-section .chart-section__badge {
+.chart-section__handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-control-radius);
+  background: transparent;
+  color: var(--app-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  flex-shrink: 0;
+}
+
+.chart-section__handle:hover {
+  color: var(--app-ink);
+  background: var(--app-hover);
+}
+
+.chart-section__handle:active,
+.chart-editor--dragging-section .chart-section__handle {
   cursor: grabbing;
 }
 

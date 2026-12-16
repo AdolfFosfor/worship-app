@@ -1,18 +1,21 @@
-import { isStaleAuthSessionMessage } from '~~/shared/auth/sessionErrors'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 import { useTelegramApp } from '~/composables/useTelegramApp'
 import { useInviteShare } from '~/composables/useInviteShare'
-import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSessionEmail'
-import { DEV_MOCK_USER } from '~/utils/telegram/devMock'
+import {
+  isBrowserMockUser,
+  restoreTelegramSession,
+  trySavedDevSession,
+} from '~/utils/auth/restoreTelegramSession'
+import { persistLaunchParamsInUrl, prepareTelegramLaunchParams } from '~/utils/telegram/launchParamsCache'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 
-export default defineNuxtPlugin(async () => {
+export default defineNuxtPlugin(async (nuxtApp) => {
   const auth = useAuthStore()
   const workspace = useWorkspaceStore()
   const telegram = useTelegramApp()
   const inviteShare = useInviteShare()
-  const config = useRuntimeConfig()
+  const router = useRouter()
 
   inviteShare.capturePendingInviteFromStartParam()
 
@@ -20,73 +23,17 @@ export default defineNuxtPlugin(async () => {
 
   const { syncLocaleFromTelegram } = useAppLocale()
 
-  async function tryTelegramSignIn(): Promise<boolean> {
-    if (!telegram.isTelegramEnvironment.value) return false
-    const initDataRaw = telegram.getInitDataRaw()
-    if (!initDataRaw) return false
-    try {
-      await auth.signInWithTelegram(initDataRaw)
-      syncLocaleFromTelegram()
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  async function trySavedDevSession(): Promise<boolean> {
-    if (!config.public.allowTelegramDevMock) return false
-    if (telegram.isTelegramEnvironment.value) return false
-    if (import.meta.dev === false && process.env.NODE_ENV === 'production') return false
-    const email = readDevSessionEmail()
-    if (!email) return false
-    try {
-      await auth.signInWithDevSession(email)
-      rememberDevSessionEmail(email)
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  function isBrowserMockUser(): boolean {
-    return (
-      !telegram.isTelegramEnvironment.value
-      && auth.user?.telegramId === DEV_MOCK_USER.id
-    )
-  }
-
-  /** Local JWT can outlive deleted Auth session_id — remint or drop. */
-  async function recoverStaleLocalSession(): Promise<void> {
-    if (!auth.isAuthenticated || !auth.session?.access_token) return
-    const supabase = getSupabaseBrowserClient()
-    const { error } = await supabase.auth.getUser()
-    if (!error) return
-    if (!isStaleAuthSessionMessage(error.message)) return
-
-    if (telegram.isTelegramEnvironment.value) {
-      const ok = await tryTelegramSignIn()
-      if (ok) return
-    } else {
-      const ok = await trySavedDevSession()
-      if (ok) return
-    }
-
-    try {
-      await auth.signOut()
-    } catch {
-      // ignore
-    }
-  }
+  prepareTelegramLaunchParams()
 
   // Real TMA: always refresh from initData.
   // Browser: never auto-login as mock TG user (id 10001 → empty onboarding).
   // Prefer saved Dev Login email instead.
-  if (telegram.isTelegramEnvironment.value && telegram.getInitDataRaw()) {
-    await tryTelegramSignIn()
+  if (telegram.isTelegramEnvironment.value) {
+    await restoreTelegramSession({ wait: true, remint: true })
+    syncLocaleFromTelegram()
   } else if (!auth.isAuthenticated || isBrowserMockUser()) {
     const restored = await trySavedDevSession()
     if (!restored && isBrowserMockUser()) {
-      // Drop useless mock session so /login (Dev Login) is reachable
       try {
         await auth.signOut()
       } catch {
@@ -94,7 +41,7 @@ export default defineNuxtPlugin(async () => {
       }
     }
   } else {
-    await recoverStaleLocalSession()
+    await restoreTelegramSession({ wait: false, remint: false })
   }
 
   syncLocaleFromTelegram()
@@ -112,7 +59,7 @@ export default defineNuxtPlugin(async () => {
     const code = inviteShare.takePendingInvite()
     if (!code) return
     const path = `/invite/${encodeURIComponent(code)}`
-    const current = useRouter().currentRoute.value.path
+    const current = router.currentRoute.value.path
     if (current === path || current === `/invite/${code}`) return
     await navigateTo(path)
   }
@@ -120,12 +67,67 @@ export default defineNuxtPlugin(async () => {
   await openPendingInvite()
 
   let recovering = false
+  let resumeTimer: ReturnType<typeof setTimeout> | null = null
+
+  async function leaveLoginIfRestored() {
+    if (!auth.isAuthenticated) return
+    if (router.currentRoute.value.path !== '/login') return
+    const redirect = router.currentRoute.value.query.redirect
+    await navigateTo(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/')
+  }
+
+  async function recoverAfterResume() {
+    if (!import.meta.client) return
+    if (document.visibilityState === 'hidden') return
+    prepareTelegramLaunchParams()
+    persistLaunchParamsInUrl()
+
+    try {
+      const supabase = getSupabaseBrowserClient()
+      await supabase.auth.getSession()
+    } catch {
+      // refresh мог не успеть — ниже remint
+    }
+
+    const restored = telegram.isTelegramEnvironment.value
+      ? await restoreTelegramSession({ wait: true, remint: false })
+      : auth.isAuthenticated || await trySavedDevSession()
+
+    if (restored || auth.isAuthenticated) {
+      try {
+        await workspace.loadCurrent()
+      } catch {
+        // ignore
+      }
+      await openPendingInvite()
+      await leaveLoginIfRestored()
+    }
+  }
+
+  function scheduleResumeRecovery() {
+    if (resumeTimer) clearTimeout(resumeTimer)
+    resumeTimer = setTimeout(() => {
+      resumeTimer = null
+      void nuxtApp.runWithContext(() => recoverAfterResume())
+    }, 40)
+  }
+
+  if (import.meta.client) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') scheduleResumeRecovery()
+    })
+    window.addEventListener('pageshow', scheduleResumeRecovery)
+    window.addEventListener('focus', scheduleResumeRecovery)
+    window.addEventListener('online', scheduleResumeRecovery)
+  }
+
   watch(
     () => auth.isAuthenticated,
     async (ok, wasOk) => {
       if (ok) {
         await workspace.loadCurrent()
         await openPendingInvite()
+        await leaveLoginIfRestored()
         return
       }
 
@@ -136,11 +138,12 @@ export default defineNuxtPlugin(async () => {
         recovering = true
         try {
           const restored = telegram.isTelegramEnvironment.value
-            ? await tryTelegramSignIn()
+            ? await restoreTelegramSession({ wait: true, remint: true })
             : await trySavedDevSession()
           if (restored) {
             await workspace.loadCurrent()
             await openPendingInvite()
+            await leaveLoginIfRestored()
             return
           }
         } finally {

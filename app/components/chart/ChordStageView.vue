@@ -127,102 +127,21 @@ function goNext() {
   emit('next')
 }
 
-/* —— только горизонтальное листание сет-листа в фуллскрине —— */
-const SWIPE_MIN = 48
-const WHEEL_STEP = 80
-
-let touchX = 0
-let touchY = 0
-let touchActive = false
-/** Захватили горизонтальный жест — не отдаём скроллу */
-let touchLockedH = false
-let wheelAcc = 0
-let wheelResetTimer = 0
-
-function isUiControlTarget(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest('button, a, input, textarea, select'))
-}
-
-function onTouchStart(event: TouchEvent) {
-  if (!showPlaylistNav.value || !showFullscreen.value) return
-  // Тап по ←/→ и тулбару — не начинаем свайп (иначе preventDefault съедает click)
-  if (isUiControlTarget(event.target)) {
-    touchActive = false
-    touchLockedH = false
-    return
-  }
-  const t0 = event.touches[0]
-  if (!t0) return
-  touchActive = true
-  touchLockedH = false
-  touchX = t0.clientX
-  touchY = t0.clientY
-}
-
-function onTouchMove(event: TouchEvent) {
-  if (!touchActive || !showPlaylistNav.value) return
-  const t0 = event.touches[0]
-  if (!t0) return
-  const dx = t0.clientX - touchX
-  const dy = t0.clientY - touchY
-  if (!touchLockedH) {
-    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return
-    // Горизонталь доминирует → листание песен
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      touchLockedH = true
-    } else {
-      // Вертикаль — обычный скролл аккордов
-      touchActive = false
-      return
-    }
-  }
-  event.preventDefault()
-}
-
-function onTouchEnd(event: TouchEvent) {
-  if (!touchActive || !showPlaylistNav.value) return
-  touchActive = false
-  const wasLocked = touchLockedH
-  touchLockedH = false
-  const t0 = event.changedTouches[0]
-  if (!t0) return
-  const dx = t0.clientX - touchX
-  const dy = t0.clientY - touchY
-  if (Math.abs(dx) < SWIPE_MIN) return
-  if (!wasLocked && Math.abs(dx) < Math.abs(dy)) return
-  // ← следующий, → предыдущий
-  if (dx < 0) goNext()
-  else goPrev()
-}
-
-function onWheel(event: WheelEvent) {
-  if (!showPlaylistNav.value || !showFullscreen.value) return
-
-  // Только горизонталь / Shift+колёсико — без вертикальной перемотки песен
-  const horizontal =
-    Math.abs(event.deltaX) > Math.abs(event.deltaY) * 0.85 ||
-    (event.shiftKey && Math.abs(event.deltaY) > 0)
-  if (!horizontal) return
-
-  const delta =
-    event.shiftKey && Math.abs(event.deltaX) < 1 ? event.deltaY : event.deltaX
-  wheelAcc += delta
-  window.clearTimeout(wheelResetTimer)
-  wheelResetTimer = window.setTimeout(() => {
-    wheelAcc = 0
-  }, 120)
-  if (Math.abs(wheelAcc) < WHEEL_STEP) return
-  event.preventDefault()
-  // natural scroll: палец влево → deltaX > 0 → next
-  if (wheelAcc > 0) goNext()
-  else goPrev()
-  wheelAcc = 0
-}
+const {
+  onTouchStart,
+  onTouchMove,
+  onTouchEnd,
+  onWheel,
+  resetGesture: resetPlaylistSwipe,
+} = usePlaylistSwipeNav({
+  enabled: () => showPlaylistNav.value && showFullscreen.value,
+  onPrev: goPrev,
+  onNext: goNext,
+  ignoreEdgeReserve: true,
+})
 
 watch(showFullscreen, (open) => {
-  wheelAcc = 0
-  touchActive = false
-  touchLockedH = false
+  resetPlaylistSwipe()
   if (!open || !import.meta.client) return
   nextTick(() => {
     fsRoot.value?.scrollTo({ top: 0 })
@@ -241,13 +160,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   pageActive.value = false
-  touchActive = false
-  touchLockedH = false
-  wheelAcc = 0
-})
-
-onBeforeUnmount(() => {
-  window.clearTimeout(wheelResetTimer)
+  resetPlaylistSwipe()
 })
 </script>
 

@@ -676,6 +676,49 @@ function goSetlistNeighbor(dir: 'prev' | 'next') {
   })
 }
 
+/** Листание сет-листа свайпом — как в fullscreen stage */
+const playlistSwipeEnabled = computed(
+  () => Boolean(setlistNav.value) && !stageFullscreen.value,
+)
+
+const {
+  onTouchStart: onPlaylistTouchStart,
+  onTouchMove: onPlaylistTouchMove,
+  onTouchEnd: onPlaylistTouchEnd,
+  onWheel: onPlaylistWheel,
+  resetGesture: resetPlaylistSwipe,
+} = usePlaylistSwipeNav({
+  enabled: playlistSwipeEnabled,
+  onPrev: () => goSetlistNeighbor('prev'),
+  onNext: () => goSetlistNeighbor('next'),
+  // edge-back гасится через [data-playlist-swipe-nav]
+  ignoreEdgeReserve: true,
+})
+
+const lyricsFsSwipeEnabled = computed(
+  () =>
+    Boolean(showLyricsFullscreen.value) &&
+    Boolean(stagePlaylist.value && stagePlaylist.value.total > 1),
+)
+
+const {
+  onTouchStart: onLyricsFsTouchStart,
+  onTouchMove: onLyricsFsTouchMove,
+  onTouchEnd: onLyricsFsTouchEnd,
+  onWheel: onLyricsFsWheel,
+  resetGesture: resetLyricsFsSwipe,
+} = usePlaylistSwipeNav({
+  enabled: lyricsFsSwipeEnabled,
+  onPrev: () => goSetlistNeighbor('prev'),
+  onNext: () => goSetlistNeighbor('next'),
+  ignoreEdgeReserve: true,
+})
+
+watch(stageFullscreen, () => {
+  resetPlaylistSwipe()
+  resetLyricsFsSwipe()
+})
+
 function persistKeyView() {
   if (!song.value) return
   writeKeyViewPrefs(song.value.id, { key: viewKey.value })
@@ -1055,7 +1098,16 @@ const { revealEditable } = useHeaderEditableTitle({
 <template>
   <div
     class="app-page"
-    :class="{ 'song-view--placing': placementEditing && viewMode === 'lyricsChords' }"
+    :class="{
+      'song-view--placing': placementEditing && viewMode === 'lyricsChords',
+      'song-view--playlist-swipe': Boolean(setlistNav),
+    }"
+    :data-playlist-swipe-nav="setlistNav ? '' : undefined"
+    @touchstart.passive="onPlaylistTouchStart"
+    @touchmove="onPlaylistTouchMove"
+    @touchend="onPlaylistTouchEnd"
+    @touchcancel="onPlaylistTouchEnd"
+    @wheel="onPlaylistWheel"
   >
     <AppLoading v-if="loading" />
     <AppError v-else-if="error" :message="error" @retry="load" />
@@ -1316,6 +1368,11 @@ const { revealEditable } = useHeaderEditableTitle({
           role="dialog"
           data-no-edge-swipe
           :aria-label="t('stage.ariaFullscreenDialog')"
+          @touchstart.passive="onLyricsFsTouchStart"
+          @touchmove="onLyricsFsTouchMove"
+          @touchend="onLyricsFsTouchEnd"
+          @touchcancel="onLyricsFsTouchEnd"
+          @wheel="onLyricsFsWheel"
         >
           <div class="song-lyrics-stage__toolbar">
             <StageSizeControls class="song-lyrics-stage__sizes" />
@@ -1687,6 +1744,11 @@ const { revealEditable } = useHeaderEditableTitle({
 .song-view--placing {
   /* Место под sticky CTA: auto + cancel/save */
   padding-bottom: calc(7.25rem + var(--app-space-5));
+}
+
+/* pan-y: вертикальный скролл страницы; горизонталь — листание сет-листа */
+.song-view--playlist-swipe {
+  touch-action: pan-y;
 }
 
 .song-view__edit-chords {

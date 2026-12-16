@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { authErrorMessage } from '~/utils/authError'
+import { restoreTelegramSession } from '~/utils/auth/restoreTelegramSession'
 import {
   DEV_SESSION_EMAIL,
   readDevSessionEmail,
@@ -17,6 +18,7 @@ const auth = useAuthStore()
 const telegram = useTelegramApp()
 const toast = useToast()
 const config = useRuntimeConfig()
+const route = useRoute()
 const { t } = useAppLocale()
 
 const email = ref(DEV_SESSION_EMAIL)
@@ -33,16 +35,26 @@ const allowDevSession = computed(
 /** В настоящем TMA — только Telegram, без email/dev. */
 const showEmailForm = computed(() => !showTelegram.value)
 
+function loginRedirectTarget() {
+  const redirect = route.query.redirect
+  return typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/'
+}
+
 async function loginTelegram() {
   busy.value = true
   telegramFailed.value = false
   try {
-    const raw = telegram.getInitDataRaw()
+    const restored = await restoreTelegramSession({ wait: true, remint: true })
+    if (restored || auth.isAuthenticated) {
+      await navigateTo(loginRedirectTarget())
+      return
+    }
+    const raw = (await telegram.waitForInitDataRaw()) || telegram.getInitDataRaw()
     if (!raw) {
-      throw new Error(t('auth.noTelegramData'))
+      throw new Error(t('auth.telegramRetryHint'))
     }
     await auth.signInWithTelegram(raw)
-    await navigateTo('/')
+    await navigateTo(loginRedirectTarget())
   } catch (e) {
     telegramFailed.value = true
     toast.add({
@@ -111,17 +123,32 @@ async function loginDev() {
   }
 }
 
+async function resumeTelegramLogin() {
+  if (auth.isAuthenticated) {
+    await navigateTo(loginRedirectTarget())
+    return true
+  }
+  if (!telegram.isTelegramEnvironment.value) return false
+  const restored = await restoreTelegramSession({ wait: true, remint: true })
+  if (restored || auth.isAuthenticated) {
+    await navigateTo(loginRedirectTarget())
+    return true
+  }
+  return false
+}
+
 onMounted(async () => {
   if (import.meta.client && allowDevSession.value) {
     email.value = readDevSessionEmail()
   }
   if (auth.isAuthenticated) {
-    await navigateTo('/')
+    await navigateTo(loginRedirectTarget())
     return
   }
   // Silent Telegram login only inside real Mini App
-  if (telegram.isTelegramEnvironment.value && telegram.getInitDataRaw()) {
-    await loginTelegram()
+  if (telegram.isTelegramEnvironment.value) {
+    const entered = await resumeTelegramLogin()
+    if (!entered) await loginTelegram()
     return
   }
   // Browser + dev mock: сразу войти основным аккаунтом, без клика
@@ -129,6 +156,31 @@ onMounted(async () => {
     await loginDev()
   }
 })
+
+function onLoginVisible() {
+  if (document.visibilityState !== 'visible') return
+  if (!telegram.isTelegramEnvironment.value) return
+  void resumeTelegramLogin()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onLoginVisible)
+  window.addEventListener('pageshow', onLoginVisible)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onLoginVisible)
+  window.removeEventListener('pageshow', onLoginVisible)
+})
+
+watch(
+  () => auth.isAuthenticated,
+  (ok) => {
+    if (ok && route.path === '/login') {
+      void navigateTo(loginRedirectTarget())
+    }
+  },
+)
 </script>
 
 <template>

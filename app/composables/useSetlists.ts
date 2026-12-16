@@ -233,7 +233,7 @@ export function useSetlists() {
     const auth = useAuthStore()
     const telegram = useTelegramApp()
     if (telegram.isTelegramEnvironment.value) {
-      const initDataRaw = telegram.getInitDataRaw()
+      const initDataRaw = (await telegram.waitForInitDataRaw()) || telegram.getInitDataRaw()
       if (!initDataRaw) return ''
       await auth.signInWithTelegram(initDataRaw)
       return auth.session?.access_token || ''

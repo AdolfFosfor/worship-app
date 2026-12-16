@@ -116,7 +116,7 @@ async function submitEmail() {
 }
 
 async function submitTelegram() {
-  const raw = telegram.getInitDataRaw()
+  const raw = (await telegram.waitForInitDataRaw(1200)) || telegram.getInitDataRaw()
   if (!raw) {
     toast.add({
       severity: 'warn',

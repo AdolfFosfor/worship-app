@@ -3,28 +3,18 @@ import { applyTelegramDevMock } from '~/utils/telegram/devMock'
 import { applyTelegramTheme } from '~/utils/telegram/applyTheme'
 import { lockPortraitOrientation } from '~/utils/telegram/lockPortraitOrientation'
 import { hasUrlLaunchParams } from '~/utils/telegram/readLaunchTheme'
-
-/**
- * Real Telegram clients expose a webview proxy (native), iframe (Web),
- * or classic `Telegram.WebApp` injected by telegram-web-app.js / client.
- * `isTMA()` alone is not enough: leftover `tapps/launchParams` in sessionStorage makes it
- * return true in a regular browser, then `init()` throws UnknownEnvError (no postEvent transport).
- */
-function hasTelegramTransport(): boolean {
-  const win = window as Window & {
-    TelegramWebviewProxy?: { postEvent?: unknown }
-    Telegram?: { WebApp?: { initData?: string; postEvent?: unknown } }
-  }
-  if (typeof win.TelegramWebviewProxy?.postEvent === 'function') return true
-  if (window.parent !== window) return true
-  const webApp = win.Telegram?.WebApp
-  if (webApp && (webApp.initData || typeof webApp.postEvent === 'function')) return true
-  return false
-}
+import {
+  hasTelegramTransport,
+  persistLaunchParamsInUrl,
+  prepareTelegramLaunchParams,
+} from '~/utils/telegram/launchParamsCache'
 
 export default defineNuxtPlugin(() => {
   const isMocked = useState('telegram-mocked', () => false)
   let disposeMock: (() => void) | undefined
+
+  // WebView после сворачивания часто открывается без hash — вернуть launch params до init.
+  prepareTelegramLaunchParams()
 
   const urlLaunch = hasUrlLaunchParams()
 
@@ -35,12 +25,13 @@ export default defineNuxtPlugin(() => {
     } catch {
       // ignore
     }
+    prepareTelegramLaunchParams()
   }
 
   if (!hasTelegramTransport()) {
-    disposeMock = applyTelegramDevMock({ transportOnly: urlLaunch })
+    disposeMock = applyTelegramDevMock({ transportOnly: urlLaunch || hasUrlLaunchParams() })
     // Real launch params from Telegram → not a dev stub session.
-    isMocked.value = !urlLaunch
+    isMocked.value = !(urlLaunch || hasUrlLaunchParams())
   }
 
   try {
@@ -50,6 +41,14 @@ export default defineNuxtPlugin(() => {
     // Не валим boot: UnknownEnvError / битый launchParams оставляли вечный splash в TMA.
     console.warn('[telegram] init failed', e)
   }
+
+  prepareTelegramLaunchParams()
+  persistLaunchParamsInUrl()
+
+  const router = useRouter()
+  router.afterEach(() => {
+    persistLaunchParamsInUrl()
+  })
 
   const disposeTheme = applyTelegramTheme()
   const unlockOrientation = lockPortraitOrientation()
