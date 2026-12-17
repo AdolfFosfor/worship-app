@@ -545,6 +545,7 @@ function favActive(symbol: string) {
 
                 <div class="chord-kb__block chord-kb__block--bass">
                   <span class="chord-kb__label">{{ t('chartKb.bass') }}</span>
+                  <!-- 10 чипов → 5×2, высота как у quality -->
                   <div class="chord-kb__grid chord-kb__grid--bass">
                     <button
                       type="button"
@@ -564,6 +565,24 @@ function favActive(symbol: string) {
                       @click="bassRoot = r"
                     >
                       /{{ r }}
+                    </button>
+                    <button
+                      type="button"
+                      class="chord-kb__chip chord-kb__chip--acc"
+                      :class="{ 'chord-kb__chip--on': bassRoot && bassAccidental === '#' }"
+                      :disabled="!bassRoot"
+                      @click="bassAccidental = bassAccidental === '#' ? '' : '#'"
+                    >
+                      ♯
+                    </button>
+                    <button
+                      type="button"
+                      class="chord-kb__chip chord-kb__chip--acc"
+                      :class="{ 'chord-kb__chip--on': bassRoot && bassAccidental === 'b' }"
+                      :disabled="!bassRoot"
+                      @click="bassAccidental = bassAccidental === 'b' ? '' : 'b'"
+                    >
+                      ♭
                     </button>
                   </div>
                 </div>
@@ -948,9 +967,9 @@ function favActive(symbol: string) {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
-/* 8 чипов → 4×2, сетка заполнена */
+/* 10 чипов (нет + 7 нот + ♯♭) → 5×2, как quality */
 .chord-kb__grid--bass {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .chord-kb__panel--build .chord-kb__chip {
@@ -970,6 +989,11 @@ function favActive(symbol: string) {
 
 .chord-kb__panel--build .chord-kb__chip--acc {
   padding: 0;
+}
+
+.chord-kb__panel--build .chord-kb__chip--acc:disabled {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 .chord-kb__block {
