@@ -639,10 +639,15 @@ onDeactivated(() => {
 .chord-stage__bar {
   --stage-chip-min-h: calc(1.85rem * var(--stage-content));
 
+  /*
+    body + display:contents у items: крайние | и чипы в одном wrap-потоке —
+    высота | = одна строка, закрывающая уходит за последний чип.
+  */
   display: flex;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  gap: max(0.22rem, calc(0.3rem * var(--stage-chrome)));
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: max(0.22rem, calc(0.3rem * var(--stage-chrome)));
+  row-gap: max(0.18rem, calc(0.25rem * var(--stage-chrome)));
   width: fit-content;
   max-width: 100%;
   min-height: calc(var(--stage-chip-min-h) + max(0.22rem, calc(0.3rem * var(--stage-chrome))));
@@ -653,29 +658,24 @@ onDeactivated(() => {
 }
 
 .chord-stage__bar-items {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: stretch;
-  column-gap: max(0.22rem, calc(0.3rem * var(--stage-chrome)));
-  row-gap: max(0.18rem, calc(0.25rem * var(--stage-chrome)));
-  min-width: 0;
+  display: contents;
 }
 
-/* Крайние | такта — как chip--pipe */
+/* Крайние | такта — нейтральный pipe, высота одной строки */
 .chord-stage__pipe {
   position: relative;
   flex-shrink: 0;
-  align-self: stretch;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: max(0.85rem, calc(1rem * var(--stage-chrome)));
   min-width: max(0.85rem, calc(1rem * var(--stage-chrome)));
+  height: var(--stage-chip-min-h);
   min-height: var(--stage-chip-min-h);
   margin: 0;
   border-radius: var(--app-radius-sm);
-  background: var(--chart-annotation-bg);
+  background: var(--chart-pipe-bg);
 }
 
 .chord-stage__chip {
@@ -705,7 +705,7 @@ onDeactivated(() => {
   line-height: 1;
 }
 
-/* Внутренний | — жёлтая подложка + тонкая линия с отступами */
+/* Внутренний | — нейтральная подложка, не как ×4 */
 .chord-stage__chip--pipe {
   position: relative;
   width: max(0.85rem, calc(1rem * var(--stage-chrome)));
@@ -714,6 +714,8 @@ onDeactivated(() => {
   box-shadow: none;
   font-size: 0;
   line-height: 0;
+  color: transparent;
+  background: var(--chart-pipe-bg);
 }
 
 .chord-stage__chip-rule {
@@ -724,7 +726,7 @@ onDeactivated(() => {
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
-  background: var(--chart-annotation-ink);
+  background: var(--chart-pipe-ink);
 }
 
 .chord-stage__empty {

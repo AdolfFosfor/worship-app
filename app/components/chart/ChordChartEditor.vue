@@ -1971,7 +1971,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--app-accent) 10%, transparent);
 }
 
-/* Крайние | такта — как chart-chip--pipe (жёлтая подложка + rule) */
+/* Крайние | такта — нейтральный pipe, не annotation */
 .chart-bar__pipe {
   position: relative;
   flex-shrink: 0;
@@ -1984,7 +1984,7 @@ onBeforeUnmount(() => {
   min-height: 2.35rem;
   height: 2.35rem;
   border-radius: var(--app-radius);
-  background: var(--chart-annotation-bg);
+  background: var(--chart-pipe-bg);
   user-select: none;
 }
 
@@ -2123,6 +2123,7 @@ onBeforeUnmount(() => {
   font-size: 0;
   line-height: 0;
   color: transparent;
+  background: var(--chart-pipe-bg);
 }
 
 .chart-chip__rule {
@@ -2133,7 +2134,7 @@ onBeforeUnmount(() => {
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
-  background: var(--chart-annotation-ink);
+  background: var(--chart-pipe-ink);
 }
 
 .chart-chip--selected {

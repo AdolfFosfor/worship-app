@@ -739,6 +739,7 @@ function favActive(symbol: string) {
   font-size: 0;
   line-height: 0;
   color: transparent;
+  background: var(--chart-pipe-bg);
 }
 
 .chord-kb__chip-rule {
@@ -749,7 +750,7 @@ function favActive(symbol: string) {
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
-  background: var(--chart-annotation-ink);
+  background: var(--chart-pipe-ink);
 }
 
 .chord-kb__close {

@@ -164,6 +164,9 @@
   --chart-accent-custom: #ec4899;
   --chart-annotation-bg: color-mix(in srgb, var(--app-warn) 14%, transparent);
   --chart-annotation-ink: var(--app-warn);
+  /* Разделители такта | — не путать с пометками (×4 и т.п.) */
+  --chart-pipe-bg: color-mix(in srgb, var(--app-ink) 8%, transparent);
+  --chart-pipe-ink: color-mix(in srgb, var(--app-ink) 48%, transparent);
   --chart-kb-inset: 0px;
   --app-keyboard-inset: 0px;
   --app-composer-inset: 0px;
@@ -225,6 +228,8 @@
   --chart-accent-custom: #f472b6;
   --chart-annotation-bg: color-mix(in srgb, var(--app-warn) 18%, transparent);
   --chart-annotation-ink: var(--app-warn);
+  --chart-pipe-bg: color-mix(in srgb, var(--app-ink) 10%, transparent);
+  --chart-pipe-ink: color-mix(in srgb, var(--app-ink) 52%, transparent);
 }
 
 /* Outline-hover для pill/икон-кнопок — класс .app-ring-hover */
