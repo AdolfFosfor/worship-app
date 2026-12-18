@@ -1465,7 +1465,9 @@ onBeforeUnmount(() => {
               закрывающая | не наезжает, а уходит за последний чип / на следующую строку.
             -->
             <div class="chart-bar__body">
-              <span class="chart-bar__pipe chart-bar__pipe--start" aria-hidden="true" />
+              <span class="chart-bar__pipe chart-bar__pipe--start" aria-hidden="true">
+                <span class="chart-chip__rule" />
+              </span>
 
               <div
                 class="chart-bar__items"
@@ -1574,7 +1576,9 @@ onBeforeUnmount(() => {
                 </template>
               </div>
 
-              <span class="chart-bar__pipe chart-bar__pipe--end" aria-hidden="true" />
+              <span class="chart-bar__pipe chart-bar__pipe--end" aria-hidden="true">
+                <span class="chart-chip__rule" />
+              </span>
             </div>
           </div>
         </div>
@@ -1967,18 +1971,21 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--app-accent) 10%, transparent);
 }
 
+/* Крайние | такта — как chart-chip--pipe (жёлтая подложка + rule) */
 .chart-bar__pipe {
+  position: relative;
   flex-shrink: 0;
   align-self: center;
-  width: 2px;
-  height: 1.65rem;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--app-ink) 55%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  min-width: 1.15rem;
+  min-height: 2.35rem;
+  height: 2.35rem;
+  border-radius: var(--app-radius);
+  background: var(--chart-annotation-bg);
   user-select: none;
-}
-
-.chart-bar--selected .chart-bar__pipe {
-  background: color-mix(in srgb, var(--app-accent) 75%, var(--app-ink));
 }
 
 .chart-bar__items {

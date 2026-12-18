@@ -223,7 +223,9 @@ onDeactivated(() => {
         </header>
         <div class="chord-stage__bars">
           <div v-for="bar in section.bars" :key="bar.id" class="chord-stage__bar">
-            <span class="chord-stage__pipe" aria-hidden="true" />
+            <span class="chord-stage__pipe" aria-hidden="true">
+              <span class="chord-stage__chip-rule" />
+            </span>
             <div class="chord-stage__bar-items">
               <template v-if="bar.items.length">
                 <template v-for="item in bar.items" :key="item.id">
@@ -253,7 +255,9 @@ onDeactivated(() => {
               </template>
               <span v-else class="chord-stage__empty">·</span>
             </div>
-            <span class="chord-stage__pipe" aria-hidden="true" />
+            <span class="chord-stage__pipe" aria-hidden="true">
+              <span class="chord-stage__chip-rule" />
+            </span>
           </div>
         </div>
       </section>
@@ -367,7 +371,9 @@ onDeactivated(() => {
           </header>
           <div class="chord-stage__bars">
             <div v-for="bar in section.bars" :key="`fs-${bar.id}`" class="chord-stage__bar">
-              <span class="chord-stage__pipe" aria-hidden="true" />
+              <span class="chord-stage__pipe" aria-hidden="true">
+                <span class="chord-stage__chip-rule" />
+              </span>
               <div class="chord-stage__bar-items">
                 <template v-if="bar.items.length">
                   <template v-for="item in bar.items" :key="`fs-${item.id}`">
@@ -397,7 +403,9 @@ onDeactivated(() => {
                 </template>
                 <span v-else class="chord-stage__empty">·</span>
               </div>
-              <span class="chord-stage__pipe" aria-hidden="true" />
+              <span class="chord-stage__pipe" aria-hidden="true">
+                <span class="chord-stage__chip-rule" />
+              </span>
             </div>
           </div>
         </section>
@@ -654,14 +662,20 @@ onDeactivated(() => {
   min-width: 0;
 }
 
+/* Крайние | такта — как chip--pipe */
 .chord-stage__pipe {
+  position: relative;
   flex-shrink: 0;
   align-self: stretch;
-  width: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: max(0.85rem, calc(1rem * var(--stage-chrome)));
+  min-width: max(0.85rem, calc(1rem * var(--stage-chrome)));
   min-height: var(--stage-chip-min-h);
   margin: 0;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--section-accent, var(--app-ink)) 55%, transparent);
+  border-radius: var(--app-radius-sm);
+  background: var(--chart-annotation-bg);
 }
 
 .chord-stage__chip {
