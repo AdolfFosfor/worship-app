@@ -66,6 +66,7 @@ const ru: MessageDict = {
   'account.signOutAccept': 'Выйти',
   'account.leftTeam': 'Вы вышли из команды',
   'account.switchedTeam': 'Переключено на другую команду',
+  'account.actionsMenuAria': 'Действия аккаунта',
 
   'settings.title': 'Настройки',
   'settings.lead':
@@ -578,6 +579,7 @@ const ro: MessageDict = {
   'account.signOutAccept': 'Deconectare',
   'account.leftTeam': 'Ați părăsit echipa',
   'account.switchedTeam': 'Comutat pe altă echipă',
+  'account.actionsMenuAria': 'Acțiuni cont',
 
   'settings.title': 'Setări',
   'settings.lead':
@@ -1089,6 +1091,7 @@ const en: MessageDict = {
   'account.signOutAccept': 'Sign out',
   'account.leftTeam': 'You left the team',
   'account.switchedTeam': 'Switched to another team',
+  'account.actionsMenuAria': 'Account actions',
 
   'settings.title': 'Settings',
   'settings.lead':

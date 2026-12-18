@@ -56,6 +56,8 @@ export const icons = {
   up: 'alt-arrow-up-linear',
   down: 'alt-arrow-down-linear',
   grip: 'hamburger-menu-linear',
+  /** Выйти / меню аккаунта */
+  logout: 'logout-2-linear',
   minus: 'minus-circle-linear',
   plus: 'add-circle-linear',
   /** Горизонтальный свайп каретки на chord-kb */

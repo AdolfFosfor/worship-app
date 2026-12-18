@@ -9,6 +9,8 @@ const toast = useToast()
 const { requireDanger } = useAppConfirm()
 const { t } = useAppLocale()
 
+const actionsMenuOpen = ref(false)
+
 const unlinkedLabel = computed(() => t('account.unlinked'))
 
 const emailLabel = computed(() => {
@@ -59,6 +61,7 @@ const rolePill = computed(() => {
 })
 
 function confirmLeaveTeam() {
+  actionsMenuOpen.value = false
   const name = workspace.workspace?.name ?? t('account.team')
   requireDanger({
     title: t('account.leaveTeamConfirmTitle', { name }),
@@ -87,6 +90,7 @@ function confirmLeaveTeam() {
 }
 
 function confirmSignOut() {
+  actionsMenuOpen.value = false
   requireDanger({
     title: t('account.signOutConfirmTitle'),
     message: t('account.signOutConfirmMessage'),
@@ -106,6 +110,7 @@ function confirmSignOut() {
     },
   })
 }
+
 useAppHeader(() => ({
   title: t('account.title'),
 }))
@@ -113,6 +118,54 @@ useAppHeader(() => ({
 
 <template>
   <div class="app-page">
+    <AppHeaderTrailing>
+      <button
+        type="button"
+        class="app-header-action"
+        :aria-label="t('account.actionsMenuAria')"
+        aria-haspopup="menu"
+        :aria-expanded="actionsMenuOpen"
+        @click="actionsMenuOpen = !actionsMenuOpen"
+      >
+        <AppIcon :name="icons.logout" />
+      </button>
+    </AppHeaderTrailing>
+
+    <AppMenuSheet
+      v-model:open="actionsMenuOpen"
+      :label="t('account.actionsMenuAria')"
+    >
+      <div
+        class="app-create-menu"
+        role="menu"
+        :aria-label="t('account.actionsMenuAria')"
+      >
+        <button
+          v-if="workspace.hasWorkspace"
+          type="button"
+          class="app-create-menu__item account-menu__item--leave"
+          role="menuitem"
+          @click="confirmLeaveTeam"
+        >
+          <span class="app-create-menu__icon" aria-hidden="true">
+            <AppIcon :name="icons.users" :size="16" />
+          </span>
+          <span class="app-create-menu__label">{{ t('account.leaveTeam') }}</span>
+        </button>
+        <button
+          type="button"
+          class="app-create-menu__item account-menu__item--signout"
+          role="menuitem"
+          @click="confirmSignOut"
+        >
+          <span class="app-create-menu__icon" aria-hidden="true">
+            <AppIcon :name="icons.logout" :size="16" />
+          </span>
+          <span class="app-create-menu__label">{{ t('account.signOut') }}</span>
+        </button>
+      </div>
+    </AppMenuSheet>
+
     <section class="account-hero app-panel app-panel--accent">
       <div class="account-hero__avatar" aria-hidden="true">
         <img
@@ -147,27 +200,6 @@ useAppHeader(() => ({
         chevron
       />
     </AppSurfaceList>
-
-    <div class="account-actions">
-      <button
-        v-if="workspace.hasWorkspace"
-        type="button"
-        class="account-action account-action--leave"
-        @click="confirmLeaveTeam"
-      >
-        <AppIcon :name="icons.users" class="account-action__icon" />
-        {{ t('account.leaveTeam') }}
-      </button>
-
-      <button
-        type="button"
-        class="account-action account-action--signout"
-        @click="confirmSignOut"
-      >
-        <AppIcon :name="icons.close" class="account-action__icon" />
-        {{ t('account.signOut') }}
-      </button>
-    </div>
   </div>
 </template>
 
@@ -234,42 +266,15 @@ useAppHeader(() => ({
   margin-top: var(--app-space-1);
 }
 
-.account-actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-  margin-top: auto;
-  padding-top: var(--app-space-4);
+.account-menu__item--leave {
+  --create-tone: var(--app-ink);
 }
 
-.account-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  min-height: var(--app-touch-min);
-  width: 100%;
-  border: 0;
-  border-radius: var(--app-radius-lg);
-  font: inherit;
-  font-weight: 650;
-  font-size: var(--app-text-md);
-  letter-spacing: -0.01em;
-  cursor: pointer;
+.account-menu__item--signout {
+  --create-tone: var(--app-destructive);
 }
 
-.account-action__icon {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-
-.account-action--leave {
-  background: var(--app-surface);
-  color: var(--app-ink);
-}
-
-.account-action--signout {
-  background: color-mix(in srgb, var(--app-destructive) 12%, var(--app-surface));
+.account-menu__item--signout .app-create-menu__label {
   color: var(--app-destructive);
 }
 </style>
