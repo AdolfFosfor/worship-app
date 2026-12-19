@@ -13,7 +13,7 @@ export type ParsedChordSheet = {
   lyricsPlain: string
 }
 
-const HEADER_RE = new RegExp(`^${SECTION_NAME_PATTERN}(?:\\s*\\d+)?\\s*[:.\\-–—]?\\s*$`, 'i')
+const HEADER_RE = new RegExp(`^${SECTION_NAME_PATTERN}(?:\\s*\\d+|\\d+)?\\s*[:.\\-–—]?\\s*$`, 'i')
 const NUMBERED_HEADER_RE = new RegExp(
   `^(\\d+)\\s*(${SECTION_NAME_PATTERN})\\s*[:.\\-–—]?\\s*$`,
   'i',
@@ -23,7 +23,7 @@ const CHORUS_RANGE_RE = new RegExp(
   'i',
 )
 const HEADER_INLINE_RE = new RegExp(
-  `^(${SECTION_NAME_PATTERN}(?:\\s*\\d+)?)\\s*[-–—:]\\s*(.+)$`,
+  `^(${SECTION_NAME_PATTERN}(?:\\s*\\d+|\\d+)?)\\s*[-–—:]\\s*(.+)$`,
   'i',
 )
 

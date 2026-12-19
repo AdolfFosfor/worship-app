@@ -36,7 +36,7 @@ function splitHeaderAndBody(line: string): { header: string | null; body: string
   // Only the section keyword (+ optional number) is the header.
   // Do NOT swallow the rest of the line — em-dashes in "Em G — A" must stay in the body.
   const m = line.match(
-    new RegExp(`^(${SECTION_NAME_PATTERN}(?:\\s*\\d+)?)\\s*[-–—:]\\s*(.+)$`, 'i'),
+    new RegExp(`^(${SECTION_NAME_PATTERN}(?:\\s*\\d+|\\d+)?)\\s*[-–—:]\\s*(.+)$`, 'i'),
   )
   if (m) return { header: m[1]!.trim(), body: m[2]!.trim() }
   return { header: null, body: line }

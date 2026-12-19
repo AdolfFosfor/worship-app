@@ -2,24 +2,28 @@ import type { SectionType } from '~~/shared/types'
 
 /**
  * Shared EN / RO / RU section-header vocabulary for lyrics + chord parsers.
- * Longer aliases first so «prerefren» wins over «refren».
+ * Longer aliases first so «prerefren» wins over «refren», «verse» over «v».
+ * Bare «C» / «B» are omitted — they are chords, not Chorus / Bridge.
  */
 export const SECTION_NAME_PATTERN =
-  '(?:prerefren|pre[-\\s]?refren|pre[-\\s]?chorus|pre[-\\s]?ch\\.?|предприпев|пред[-\\s]?припев|intro|outro|ending|coda|кода|chorus|refrain|ref\\.?|припев|refren|bridge|бридж|verse|куплет|vers\\.?|strofa|strofă|tag|тэг|тег|solo|instrumental|inst\\.?|проигрыш|вступление|интро|аутро|конец|section|секция)'
+  '(?:prerefren|pre[-\\s]?refren|pre[-\\s]?chorus|pre[-\\s]?ch\\.?|предприпев|пред[-\\s]?припев|introducere|intro|outro|ending|coda|кода|chorus|refrain|ref\\.?|припев|refren|bridge|бридж|punte|verse|куплет|vers\\.?|strofa|strofă|tag|тэг|тег|hook|interlude|solo|instrumental|inst\\.?|проигрыш|вступление|интро|аутро|конец|section|секция|vs\\.?|pc\\.?|ch\\.?|cho|br\\.?|v|куп\\.?)'
 
 export type MatchedSectionHeader = {
   type: SectionType
-  /** Optional ordinal from «Strofa 1» / «1 Verse» */
+  /** Optional ordinal from «Strofa 1» / «1 Verse» / «V2» */
   number: string | null
 }
 
-/** Strip wrapping quotes and trailing `: . —` so `"Strofa 1:"` matches. */
+const SHORT_HEADER_RE = /^(?:v|vs\.?|ch\.?|cho|br\.?|pc\.?|ref\.?|vers\.?|куп\.?)$/i
+
+/** Strip wrapping quotes/brackets and trailing `: . —` so `"Strofa 1:"` / `[V1]` match. */
 export function normalizeHeaderCandidate(line: string): string {
   return line
     .replace(/\u00a0/g, ' ')
     .trim()
-    .replace(/^["'«»„“]+/, '')
-    .replace(/["'«»„“]+$/, '')
+    .replace(/^#+\s*/, '')
+    .replace(/^["'«»„“[({=*_\-–—]+/, '')
+    .replace(/["'«»„“\])}=*_\-–—]+$/, '')
     .trim()
     .replace(/[:.\-–—]+\s*$/, '')
     .trim()
@@ -28,63 +32,111 @@ export function normalizeHeaderCandidate(line: string): string {
 const ALIASES: { type: SectionType; re: RegExp }[] = [
   {
     type: 'prechorus',
-    re: /^(?:prerefren|pre[-\s]?refren|pre[-\s]?chorus|pre[-\s]?ch\.?|предприпев|пред[-\s]?припев)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:prerefren|pre[-\s]?refren|pre[-\s]?chorus|pre[-\s]?ch\.?|предприпев|пред[-\s]?припев|pc\.?)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'verse',
-    re: /^(?:strofa|strofă|verse|куплет|vers\.?)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:strofa|strofă|verse|куплет|куп\.?|vers\.?|vs\.?|v)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'chorus',
-    re: /^(?:chorus|refrain|ref\.?|припев|refren)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:chorus|refrain|ref\.?|припев|refren|hook|cho|ch\.?)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'bridge',
-    re: /^(?:bridge|бридж)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:bridge|бридж|punte|br\.?)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'intro',
-    re: /^(?:intro|вступление|интро)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:introducere|intro|вступление|интро)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'outro',
-    re: /^(?:outro|ending|coda|кода|конец|аутро)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:outro|ending|coda|кода|конец|аутро)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'instrumental',
-    re: /^(?:instrumental|inst\.?|solo|проигрыш)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:interlude|instrumental|inst\.?|solo|проигрыш)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     type: 'tag',
-    re: /^(?:tag|тэг|тег)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:tag|тэг|тег)(?=$|[\s.:\-–—#\d])/i,
   },
   {
     // Canonical English label from serialize — must not become a lyric line
     type: 'custom',
-    re: /^(?:section|секция)(?=$|[\s.:\-–—\d])/i,
+    re: /^(?:section|секция)(?=$|[\s.:\-–—#\d])/i,
   },
 ]
 
+const HEADER_TAIL_RE =
+  /^(?:[:.\-–—#]*)?(?:\s*(?:(?:no|nr|n[ºo°])\.?\s*)?#?\s*(\d+)(?:\s*[&и,/]\s*\d+)?)?(?:\s*[([]?\s*[x×]\s*\d+\s*[)\]]?)?\s*[:.\-–—]*$/i
+
+function aliasHit(raw: string): MatchedSectionHeader | null {
+  for (const { type, re } of ALIASES) {
+    const m = raw.match(re)
+    if (!m) continue
+    const rest = raw.slice(m[0].length)
+    const tail = rest.match(HEADER_TAIL_RE)
+    if (!tail) return null
+    const glued = m[0].match(/(\d+)$/)?.[1] ?? null
+    return { type, number: tail[1] ?? glued }
+  }
+  return null
+}
+
 /**
  * Whole-line section header → type + optional number.
- * Accepts: Strofa 1 / "Prerefren:" / 2 Verse / Chorus 1 & 2 (takes first number).
+ * Accepts: Strofa 1 / "Prerefren:" / 2 Verse / V1 / Chorus 1 & 2 / [Bridge] / Verse #2
  */
 export function matchSectionHeader(line: string): MatchedSectionHeader | null {
-  let raw = normalizeHeaderCandidate(line)
+  const raw = normalizeHeaderCandidate(line)
   if (!raw) return null
 
-  // «1 Strofa» / «2 Verse»
-  const leadingNum = raw.match(/^(\d+)\s+(.+)$/)
+  // «1 Strofa» / «2 Verse» / «1. V»
+  const leadingNum = raw.match(/^(\d+)[.)]?\s+(.+)$/)
   if (leadingNum) {
-    raw = leadingNum[2]!.trim()
-    const inner = matchSectionHeader(raw)
-    if (inner) return { type: inner.type, number: leadingNum[1]! }
+    const inner = matchSectionHeader(leadingNum[2]!)
+    if (inner) return { type: inner.type, number: inner.number ?? leadingNum[1]! }
   }
 
-  for (const { type, re } of ALIASES) {
-    if (!re.test(raw)) continue
-    const num = raw.match(/(\d+)(?:\s*[&и,/]\s*\d+)?\s*$/)?.[1] ?? null
-    return { type, number: num }
+  return aliasHit(raw)
+}
+
+function allowInlineRemainder(prefix: string, header: MatchedSectionHeader, shouted: boolean): boolean {
+  if (header.number) return true
+  if (SHORT_HEADER_RE.test(normalizeHeaderCandidate(prefix))) return true
+  return shouted
+}
+
+/** Header at the start of a line, with optional lyric/chord remainder. */
+export function splitSectionHeaderPrefix(line: string): {
+  header: MatchedSectionHeader
+  rest: string
+} | null {
+  const trimmed = line.replace(/\u00a0/g, ' ').trim()
+  if (!trimmed) return null
+
+  const whole = matchSectionHeader(trimmed)
+  if (whole) return { header: whole, rest: '' }
+
+  const punctuated = trimmed.match(/^(.+?)(?:\s*[:–—]\s+|\s+-\s+)(.+)$/)
+  if (punctuated) {
+    const header = matchSectionHeader(punctuated[1]!)
+    if (header) return { header, rest: punctuated[2]!.trim() }
   }
+
+  const tokens = trimmed.split(/\s+/)
+  const maxPrefix = Math.min(4, tokens.length - 1)
+  for (let n = maxPrefix; n >= 1; n--) {
+    const prefix = tokens.slice(0, n).join(' ')
+    const header = matchSectionHeader(prefix)
+    if (!header) continue
+    const rest = tokens.slice(n).join(' ').trim()
+    if (!rest) return { header, rest: '' }
+    const shouted = prefix === prefix.toUpperCase() && /[A-ZА-ЯĂÂÎȘȚ]/i.test(prefix)
+    if (allowInlineRemainder(prefix, header, shouted)) return { header, rest }
+  }
+
   return null
 }

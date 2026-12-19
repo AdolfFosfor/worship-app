@@ -338,7 +338,8 @@ const sheetOpen = computed(() => sheetKind.value != null)
 /** expanded — высокий sheet; key — компактная сетка без chrome */
 const sheetExpanded = computed(
   () =>
-    sheetKind.value === 'types'
+    sheetKind.value === 'lyrics'
+    || sheetKind.value === 'types'
     || sheetKind.value === 'themes'
     || sheetKind.value === 'meter',
 )
@@ -358,6 +359,7 @@ const sheetAriaLabel = computed(() => {
 const sheetConfirmLabel = computed(() => {
   if (!sheetKind.value) return null
   if (sheetKind.value === 'key') return t('common.save')
+  if (sheetKind.value === 'lyrics') return t('song.lyricsApply')
   if (
     sheetKind.value === 'types'
     || sheetKind.value === 'themes'
@@ -692,6 +694,13 @@ defineExpose({
       @after-enter="onSheetAfterEnter"
     >
       <!-- v-show: оба смонтированы — handoff фокуса после after-enter надёжнее -->
+      <p
+        v-show="sheetKind === 'lyrics'"
+        id="song-form-lyrics-hint"
+        class="song-form__lyrics-hint"
+      >
+        {{ t('song.lyricsHint') }}
+      </p>
       <textarea
         v-show="sheetKind === 'lyrics'"
         ref="lyricsInput"
@@ -699,6 +708,7 @@ defineExpose({
         class="app-top-sheet__field app-top-sheet__field--area"
         rows="8"
         :placeholder="t('song.lyricsPlaceholder')"
+        aria-describedby="song-form-lyrics-hint"
         enterkeyhint="enter"
         @keydown.meta.enter.prevent="confirmSheet"
         @keydown.ctrl.enter.prevent="confirmSheet"
@@ -832,6 +842,14 @@ defineExpose({
   padding: 0;
   margin: 0;
   pointer-events: none;
+}
+
+.song-form__lyrics-hint {
+  margin: 0;
+  font-size: var(--app-text-xs);
+  font-weight: 550;
+  color: var(--app-muted);
+  line-height: 1.35;
 }
 
 .song-form {
