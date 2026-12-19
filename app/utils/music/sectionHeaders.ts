@@ -69,8 +69,33 @@ const ALIASES: { type: SectionType; re: RegExp }[] = [
   },
 ]
 
-const HEADER_TAIL_RE =
-  /^(?:[:.\-–—#]*)?(?:\s*(?:(?:no|nr|n[ºo°])\.?\s*)?#?\s*(\d+)(?:\s*[&и,/]\s*\d+)?)?(?:\s*[([]?\s*[x×]\s*\d+\s*[)\]]?)?\s*[:.\-–—]*$/i
+/** Roman I–XII for «vers I» / «Verse II» — not a lyric line on its own. */
+const ROMAN_ORDINAL = '(?:XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)'
+const ROMAN_VALUE: Record<string, string> = {
+  I: '1',
+  II: '2',
+  III: '3',
+  IV: '4',
+  V: '5',
+  VI: '6',
+  VII: '7',
+  VIII: '8',
+  IX: '9',
+  X: '10',
+  XI: '11',
+  XII: '12',
+}
+
+const HEADER_TAIL_RE = new RegExp(
+  `^(?:[:.\\-–—#]*)?(?:\\s*(?:(?:no|nr|n[ºo°])\\.?\\s*)?#?\\s*(?:(\\d+)|(${ROMAN_ORDINAL}))(?:\\s*[&и,/]\\s*(?:\\d+|${ROMAN_ORDINAL}))?)?(?:\\s*[([]?\\s*[x×]\\s*\\d+\\s*[)\\]]?)?\\s*[:.\\-–—]*$`,
+  'i',
+)
+
+function ordinalFromTail(arabic: string | undefined, roman: string | undefined): string | null {
+  if (arabic) return arabic
+  if (!roman) return null
+  return ROMAN_VALUE[roman.toUpperCase()] ?? null
+}
 
 function aliasHit(raw: string): MatchedSectionHeader | null {
   for (const { type, re } of ALIASES) {
@@ -80,24 +105,29 @@ function aliasHit(raw: string): MatchedSectionHeader | null {
     const tail = rest.match(HEADER_TAIL_RE)
     if (!tail) return null
     const glued = m[0].match(/(\d+)$/)?.[1] ?? null
-    return { type, number: tail[1] ?? glued }
+    return { type, number: ordinalFromTail(tail[1], tail[2]) ?? glued }
   }
   return null
 }
 
 /**
  * Whole-line section header → type + optional number.
- * Accepts: Strofa 1 / "Prerefren:" / 2 Verse / V1 / Chorus 1 & 2 / [Bridge] / Verse #2
+ * Accepts: Strofa 1 / "Prerefren:" / 2 Verse / V1 / Chorus 1 & 2 / [Bridge] / Verse #2 / vers II
  */
 export function matchSectionHeader(line: string): MatchedSectionHeader | null {
   const raw = normalizeHeaderCandidate(line)
   if (!raw) return null
 
-  // «1 Strofa» / «2 Verse» / «1. V»
-  const leadingNum = raw.match(/^(\d+)[.)]?\s+(.+)$/)
+  // «1 Strofa» / «2 Verse» / «1. V» / «II Vers»
+  const leadingNum = raw.match(new RegExp(`^(\\d+|${ROMAN_ORDINAL})[.)]?\\s+(.+)$`, 'i'))
   if (leadingNum) {
     const inner = matchSectionHeader(leadingNum[2]!)
-    if (inner) return { type: inner.type, number: inner.number ?? leadingNum[1]! }
+    if (inner) {
+      const n = /^\d+$/.test(leadingNum[1]!)
+        ? leadingNum[1]!
+        : ROMAN_VALUE[leadingNum[1]!.toUpperCase()] ?? null
+      return { type: inner.type, number: inner.number ?? n }
+    }
   }
 
   return aliasHit(raw)
