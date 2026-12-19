@@ -23,6 +23,8 @@ export type AnnotationPreset =
   | 'drums'
   | 'cresc'
   | 'dim'
+  | 'left'
+  | 'right'
 
 /** Optional rhythmic placement inside a bar (hybrid mode — often omitted). */
 export interface ChordDuration {
@@ -101,4 +103,6 @@ export const ANNOTATION_PRESETS: { preset: AnnotationPreset; text: string }[] = 
   { preset: 'drums', text: 'Drums' },
   { preset: 'cresc', text: '↗' },
   { preset: 'dim', text: '↘' },
+  { preset: 'left', text: '←' },
+  { preset: 'right', text: '→' },
 ]

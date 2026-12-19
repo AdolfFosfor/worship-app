@@ -29,7 +29,12 @@ export function useEditorReveal() {
 
       const chartKb = readCssPx('--chart-kb-inset')
       const kb = readCssPx('--app-keyboard-inset')
-      const bottomChrome = chartKb + kb + (opts.extraBottom ?? 0) + 12
+      const ctaEl =
+        chartKb > 0
+          ? document.querySelector<HTMLElement>('.song-form-cta')
+          : null
+      const ctaH = ctaEl ? Math.round(ctaEl.getBoundingClientRect().height) : 0
+      const bottomChrome = Math.max(chartKb, kb) + ctaH + (opts.extraBottom ?? 0) + 12
       const bandTop = 12
       const bandBottom = window.innerHeight - bottomChrome
       if (bandBottom - bandTop < 80) return

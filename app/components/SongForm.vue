@@ -1033,15 +1033,16 @@ defineExpose({
   background: var(--app-accent);
 }
 
-/* Всегда над таббаром */
+/* Над таббаром; при chord-kb — сразу над клавиатурой */
 .song-form-cta {
   position: absolute;
   left: 0;
   right: 0;
   bottom: calc(
-    var(--app-tabbar-clearance, 3.75rem) + var(--app-keyboard-inset, 0px)
+    var(--app-tabbar-clearance, 3.75rem) +
+      max(var(--app-keyboard-inset, 0px), var(--chart-kb-inset, 0px))
   );
-  z-index: 6;
+  z-index: 41;
   padding: var(--app-space-2)
     calc(var(--app-safe-right) + var(--app-page-inline))
     var(--app-space-3)

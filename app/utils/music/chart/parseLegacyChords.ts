@@ -22,6 +22,8 @@ const ANNOTATION_MAP: { pattern: RegExp; preset: AnnotationPreset; text: string 
   { pattern: /^\(?inst(?:rumental)?\.?\)?$/i, preset: 'inst', text: 'Inst' },
   { pattern: /^\(?(?:vox|vocal|только\s*вокал)\)?$/i, preset: 'vox', text: 'Vocal' },
   { pattern: /^\(?(?:drums?|ударные)\)?$/i, preset: 'drums', text: 'Drums' },
+  { pattern: /^(?:←|<-)$/, preset: 'left', text: '←' },
+  { pattern: /^(?:→|->)$/, preset: 'right', text: '→' },
 ]
 
 const SKIP_TOKENS = new Set(['|', '/', '—', '–', '-', '·', '•', ''])

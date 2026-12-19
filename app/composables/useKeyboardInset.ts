@@ -47,11 +47,29 @@ export function useKeyboardInset() {
       ?.classList.toggle('app-shell--keyboard-open', hideNav)
   }
 
+  function noteSheetLocksLayout() {
+    return (
+      document.documentElement.classList.contains('app-chart-note-sheet') ||
+      Boolean(document.querySelector('.chart-note-sheet'))
+    )
+  }
+
   function measure() {
     if (!import.meta.client) return
 
     const vv = window.visualViewport
     const focused = isEditable(document.activeElement)
+
+    // Своя заметка: поле сверху, OS KB не должна двигать CTA / padding / кадр.
+    if (noteSheetLocksLayout()) {
+      inset.value = 0
+      open.value = false
+      applyCss(focused)
+      if (window.scrollY || document.documentElement.scrollTop) {
+        window.scrollTo(0, 0)
+      }
+      return
+    }
 
     if (!vv || !focused) {
       inset.value = 0
@@ -78,6 +96,8 @@ export function useKeyboardInset() {
     const scroller = document.querySelector<HTMLElement>('.app-shell__content')
     const vv = window.visualViewport
     if (!scroller || !vv) return
+    // Оверлеи (sheet / proxy) не внутри scroller — не крутим схему.
+    if (!scroller.contains(el)) return
 
     const pad = 20
     const composer =
@@ -145,7 +165,7 @@ export function useKeyboardInset() {
       measure()
       if (
         el.closest(
-          '.chart-note-sheet, .chord-kb, .member-sheet, .song-top-sheet, .create-setlist-sheet',
+          '.chart-note-sheet, .chord-kb, .chord-kb__focus-proxy, .member-sheet, .song-top-sheet, .create-setlist-sheet',
         )
       ) {
         requestAnimationFrame(() => measure())

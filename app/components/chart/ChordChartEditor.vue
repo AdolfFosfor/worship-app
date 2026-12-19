@@ -251,6 +251,7 @@ function onKeyboardOutsidePointerDown(event: PointerEvent) {
         '.chart-editor__score',
         '.chart-editor__add-sections',
         '.chart-type-menu',
+        '.song-form-cta',
       ].join(','),
     )
   ) {
@@ -807,8 +808,7 @@ function setupSectionSortable() {
       dropHint.value = null
 
       const orderedIds = Array.from(
-        scoreEl.value?.querySelectorAll<HTMLElement>('.chart-section-swipe [data-section-id]') ??
-          [],
+        scoreEl.value?.querySelectorAll<HTMLElement>(':scope > .chart-section-swipe') ?? [],
       )
         .map((el) => el.dataset.sectionId)
         .filter((id): id is string => Boolean(id))

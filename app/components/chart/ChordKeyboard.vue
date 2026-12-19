@@ -145,14 +145,76 @@ function publishHeight() {
   if (!import.meta.client) return
   const insetEl = dockEl.value ?? panelEl.value
   const sheetH =
-    props.open && !noteSheetOpen.value && insetEl
+    props.open && insetEl
       ? Math.round(insetEl.getBoundingClientRect().height)
       : 0
   document.documentElement.style.setProperty('--chart-kb-inset', `${sheetH}px`)
   document.documentElement.style.setProperty('--app-composer-inset', '0px')
 }
 
+let pinnedContentScroll: number | null = null
+let noteSheetUnfreezeTimer: number | null = null
+
+function contentScroller() {
+  return document.querySelector<HTMLElement>('.app-shell__content')
+}
+
+function pinContentScroll() {
+  const scroller = contentScroller()
+  if (!scroller || pinnedContentScroll == null) return
+  if (Math.abs(scroller.scrollTop - pinnedContentScroll) > 0.5) {
+    scroller.scrollTop = pinnedContentScroll
+  }
+}
+
+function pinWindowScroll() {
+  if (!import.meta.client) return
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
+  if (document.documentElement.scrollTop) document.documentElement.scrollTop = 0
+  if (document.body.scrollTop) document.body.scrollTop = 0
+}
+
+function onNoteSheetViewportPin() {
+  pinWindowScroll()
+  pinContentScroll()
+}
+
+function startPinContentScroll() {
+  if (!import.meta.client) return
+  if (noteSheetUnfreezeTimer != null) {
+    window.clearTimeout(noteSheetUnfreezeTimer)
+    noteSheetUnfreezeTimer = null
+  }
+  document.documentElement.classList.add('app-chart-note-sheet')
+  pinnedContentScroll = contentScroller()?.scrollTop ?? 0
+  pinContentScroll()
+  pinWindowScroll()
+  window.visualViewport?.removeEventListener('resize', onNoteSheetViewportPin)
+  window.visualViewport?.removeEventListener('scroll', onNoteSheetViewportPin)
+  window.visualViewport?.addEventListener('resize', onNoteSheetViewportPin)
+  window.visualViewport?.addEventListener('scroll', onNoteSheetViewportPin)
+  requestAnimationFrame(() => {
+    pinContentScroll()
+    pinWindowScroll()
+    requestAnimationFrame(() => {
+      pinContentScroll()
+      pinWindowScroll()
+    })
+  })
+  window.setTimeout(onNoteSheetViewportPin, 50)
+  window.setTimeout(onNoteSheetViewportPin, 200)
+}
+
+function stopPinContentScroll() {
+  pinContentScroll()
+  pinWindowScroll()
+  pinnedContentScroll = null
+  window.visualViewport?.removeEventListener('resize', onNoteSheetViewportPin)
+  window.visualViewport?.removeEventListener('scroll', onNoteSheetViewportPin)
+}
+
 function openNoteSheet() {
+  startPinContentScroll()
   focusProxy.value?.focus({ preventScroll: true })
   pendingNoteFocus.value = true
   noteSheetOpen.value = true
@@ -160,6 +222,8 @@ function openNoteSheet() {
   void nextTick(() => {
     publishHeight()
     kb.measure()
+    pinContentScroll()
+    pinWindowScroll()
   })
 }
 
@@ -168,22 +232,37 @@ function onNoteSheetAfterEnter() {
   pendingNoteFocus.value = false
   void nextTick(() => {
     noteInput.value?.focus({ preventScroll: true })
+    pinContentScroll()
     window.setTimeout(() => {
       noteInput.value?.focus({ preventScroll: true })
       kb.measure()
+      pinContentScroll()
     }, 40)
   })
 }
 
 function closeNoteSheet() {
+  const shouldUnfreeze =
+    noteSheetOpen.value ||
+    pinnedContentScroll != null ||
+    document.documentElement.classList.contains('app-chart-note-sheet')
   pendingNoteFocus.value = false
   noteSheetOpen.value = false
   customNote.value = ''
   noteInput.value?.blur()
   focusProxy.value?.blur()
+  if (!shouldUnfreeze) return
   void nextTick(() => {
     publishHeight()
-    kb.measure()
+    pinContentScroll()
+    pinWindowScroll()
+    if (noteSheetUnfreezeTimer != null) window.clearTimeout(noteSheetUnfreezeTimer)
+    noteSheetUnfreezeTimer = window.setTimeout(() => {
+      noteSheetUnfreezeTimer = null
+      document.documentElement.classList.remove('app-chart-note-sheet')
+      kb.measure()
+      stopPinContentScroll()
+    }, 280)
   })
 }
 
@@ -212,12 +291,19 @@ watch(
 watch([tab, noteSheetOpen, kbOpen], async () => {
   await nextTick()
   publishHeight()
+  if (noteSheetOpen.value) pinContentScroll()
 })
 
 const shellUiActive = ref(true)
 
 function clearShellChrome() {
   syncShellNav(false)
+  if (noteSheetUnfreezeTimer != null) {
+    window.clearTimeout(noteSheetUnfreezeTimer)
+    noteSheetUnfreezeTimer = null
+  }
+  document.documentElement.classList.remove('app-chart-note-sheet')
+  stopPinContentScroll()
   document.documentElement.style.setProperty('--chart-kb-inset', '0px')
   document.documentElement.style.setProperty('--app-composer-inset', '0px')
 }
@@ -289,7 +375,7 @@ function favActive(symbol: string) {
     >
 
     <div
-      v-show="shellUiActive && open && !noteSheetOpen"
+      v-show="shellUiActive && open"
       ref="dockEl"
       class="chord-kb-dock"
       @pointerdown.stop

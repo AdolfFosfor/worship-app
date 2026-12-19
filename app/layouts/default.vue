@@ -270,6 +270,14 @@ const hideNav = computed(() => {
   );
 }
 
+/* Chord-kb уже держит низ; OS KB только если выше dock (свой текст) */
+.app-shell--chord-kb-open.app-shell--with-nav .app-shell__content {
+  padding-bottom: max(
+    0px,
+    calc(var(--app-keyboard-inset, 0px) - var(--chart-kb-inset, 0px))
+  );
+}
+
 /* KB / chord-dock: таббар не должен всплывать над клавиатурой */
 .app-shell--keyboard-open.app-shell--with-nav,
 .app-shell--chord-kb-open.app-shell--with-nav {

@@ -599,7 +599,7 @@ onDeactivated(() => {
   font-weight: 750;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--app-section-header);
+  color: var(--section-accent, var(--app-section-header));
 }
 
 .chord-stage__section--note-add {
