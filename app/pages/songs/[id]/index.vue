@@ -3,7 +3,11 @@ import type { Setlist, SetlistWithItems, Song, SongLyricsDoc } from '~~/shared/t
 import type { StagePlaylistInfo } from '~/components/chart/ChordStageView.vue'
 import { icons } from '~/utils/icons'
 import { capoToMatchSounding, soundingKey } from '~/utils/music/capo'
-import { readKeyViewPrefs, writeKeyViewPrefs } from '~/utils/music/keyViewPrefs'
+import {
+  readKeyViewPrefs,
+  resolveSongViewKey,
+  writeKeyViewPrefs,
+} from '~/utils/music/keyViewPrefs'
 import {
   chartFromProgressionAndLyrics,
   isPlainProgression,
@@ -31,6 +35,7 @@ import { songToInput } from '~/utils/mappers'
 import { safeInternalPath } from '~/utils/safeInternalPath'
 
 const route = useRoute()
+const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const { t, sessionTitle, locale } = useAppLocale()
 const { getSong, peekSong, updateSong } = useSongs()
@@ -719,21 +724,27 @@ watch(stageFullscreen, () => {
   resetLyricsFsSwipe()
 })
 
+function keyViewUserId() {
+  return auth.user?.id ?? null
+}
+
 function persistKeyView() {
   if (!song.value) return
-  writeKeyViewPrefs(song.value.id, { key: viewKey.value })
+  writeKeyViewPrefs(song.value.id, { key: viewKey.value }, keyViewUserId())
+}
+
+function onViewKeyChange(next: string) {
+  viewKey.value = next
+  persistKeyView()
 }
 
 function syncViewFromSong(next: Song) {
   const keyFromQuery = typeof route.query.key === 'string' ? route.query.key : null
-  const saved = readKeyViewPrefs(next.id)
-  if (keyFromQuery) {
-    viewKey.value = keyFromQuery
-  } else if (saved) {
-    viewKey.value = saved.key
-  } else {
-    viewKey.value = next.key
-  }
+  viewKey.value = resolveSongViewKey({
+    songKey: next.key,
+    queryKey: keyFromQuery,
+    saved: readKeyViewPrefs(next.id, keyViewUserId()),
+  })
 }
 
 if (song.value) syncViewFromSong(song.value)
@@ -897,11 +908,6 @@ async function commitTitle() {
     titleBusy.value = false
   }
 }
-
-watch(viewKey, () => {
-  if (!song.value) return
-  persistKeyView()
-})
 
 function openTrackNote() {
   personalNoteTarget.value = { kind: 'track' }
@@ -1220,9 +1226,10 @@ const { revealEditable } = useHeaderEditableTitle({
             </div>
           </div>
           <KeyStepper
-            v-model="viewKey"
+            :model-value="viewKey"
             :original="song.key"
             class="song-view__key-stepper"
+            @update:model-value="onViewKeyChange"
           />
         </div>
 

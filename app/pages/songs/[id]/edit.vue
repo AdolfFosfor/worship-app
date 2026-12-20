@@ -8,6 +8,7 @@ import { icons } from '~/utils/icons'
 import { safeInternalPath } from '~/utils/safeInternalPath'
 
 const route = useRoute()
+const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const { t } = useAppLocale()
 const { getSong, updateSong } = useSongs()
@@ -125,7 +126,7 @@ async function save() {
     const saved = await updateSong(id.value, form.value)
     applySongInput(songToInput(saved))
     markSongsSynced()
-    if (keyOrCapoChanged) clearKeyViewPrefs(id.value)
+    if (keyOrCapoChanged) clearKeyViewPrefs(id.value, auth.user?.id)
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2000 })
     // replace: иначе view→edit→view и Back в TMA зацикливается
     await navigateTo(songViewTarget({ dropKey: keyOrCapoChanged }), { replace: true })

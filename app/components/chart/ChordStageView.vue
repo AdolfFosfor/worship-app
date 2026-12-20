@@ -8,7 +8,6 @@ import {
   sectionAutoTitle,
   writeChordRomanView,
 } from '~/utils/music/chart'
-import { chordToRoman } from '~/utils/music/roman'
 import { icons } from '~/utils/icons'
 
 export type StagePlaylistInfo = {
@@ -86,10 +85,6 @@ function toggleRomanView() {
   haptics.selection()
 }
 
-function displayChord(symbol: string) {
-  if (!romanOn.value) return symbol
-  return chordToRoman(symbol, props.songKey || 'C')
-}
 /**
  * KeepAlive + Teleport: при уходе на другую песню оверлей остаётся в `.app-shell`
  * и перехватывает клики. Показываем FS только пока страница активна.
@@ -222,43 +217,13 @@ onDeactivated(() => {
           />
         </header>
         <div class="chord-stage__bars">
-          <div v-for="bar in section.bars" :key="bar.id" class="chord-stage__bar">
-            <span class="chord-stage__pipe" aria-hidden="true">
-              <span class="chord-stage__chip-rule" />
-            </span>
-            <div class="chord-stage__bar-items">
-              <template v-if="bar.items.length">
-                <template v-for="item in bar.items" :key="item.id">
-                  <span
-                    v-if="item.kind === 'annotation' && item.text === '|'"
-                    class="chord-stage__chip chord-stage__chip--annotation chord-stage__chip--pipe"
-                    aria-hidden="true"
-                  >
-                    <span class="chord-stage__chip-rule" />
-                  </span>
-                  <span
-                    v-else
-                    class="chord-stage__chip"
-                    :class="
-                      item.kind === 'annotation'
-                        ? 'chord-stage__chip--annotation'
-                        : 'chord-stage__chip--chord'
-                    "
-                  >
-                    <template v-if="item.kind === 'chord'">
-                      {{ displayChord(item.symbol) }}
-                      <small v-if="item.duration" class="chord-stage__beats">{{ item.duration.beats }}</small>
-                    </template>
-                    <template v-else>{{ item.text }}</template>
-                  </span>
-                </template>
-              </template>
-              <span v-else class="chord-stage__empty">·</span>
-            </div>
-            <span class="chord-stage__pipe" aria-hidden="true">
-              <span class="chord-stage__chip-rule" />
-            </span>
-          </div>
+          <ChordStageBar
+            v-for="bar in section.bars"
+            :key="bar.id"
+            :bar="bar"
+            :roman-on="romanOn"
+            :song-key="songKey"
+          />
         </div>
       </section>
     </div>
@@ -370,43 +335,14 @@ onDeactivated(() => {
             />
           </header>
           <div class="chord-stage__bars">
-            <div v-for="bar in section.bars" :key="`fs-${bar.id}`" class="chord-stage__bar">
-              <span class="chord-stage__pipe" aria-hidden="true">
-                <span class="chord-stage__chip-rule" />
-              </span>
-              <div class="chord-stage__bar-items">
-                <template v-if="bar.items.length">
-                  <template v-for="item in bar.items" :key="`fs-${item.id}`">
-                    <span
-                      v-if="item.kind === 'annotation' && item.text === '|'"
-                      class="chord-stage__chip chord-stage__chip--annotation chord-stage__chip--pipe"
-                      aria-hidden="true"
-                    >
-                      <span class="chord-stage__chip-rule" />
-                    </span>
-                    <span
-                      v-else
-                      class="chord-stage__chip"
-                      :class="
-                        item.kind === 'annotation'
-                          ? 'chord-stage__chip--annotation'
-                          : 'chord-stage__chip--chord'
-                      "
-                    >
-                      <template v-if="item.kind === 'chord'">
-                        {{ displayChord(item.symbol) }}
-                        <small v-if="item.duration" class="chord-stage__beats">{{ item.duration.beats }}</small>
-                      </template>
-                      <template v-else>{{ item.text }}</template>
-                    </span>
-                  </template>
-                </template>
-                <span v-else class="chord-stage__empty">·</span>
-              </div>
-              <span class="chord-stage__pipe" aria-hidden="true">
-                <span class="chord-stage__chip-rule" />
-              </span>
-            </div>
+            <ChordStageBar
+              v-for="bar in section.bars"
+              :key="`fs-${bar.id}`"
+              :bar="bar"
+              :roman-on="romanOn"
+              :song-key="songKey"
+              key-prefix="fs-"
+            />
           </div>
         </section>
       </div>
@@ -634,112 +570,5 @@ onDeactivated(() => {
   flex-direction: column;
   align-items: flex-start;
   gap: max(0.3rem, calc(0.4rem * var(--stage-chrome)));
-}
-
-.chord-stage__bar {
-  --stage-chip-min-h: calc(1.85rem * var(--stage-content));
-
-  /*
-    body + display:contents у items: крайние | и чипы в одном wrap-потоке —
-    высота | = одна строка, закрывающая уходит за последний чип.
-  */
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: max(0.22rem, calc(0.3rem * var(--stage-chrome)));
-  row-gap: max(0.18rem, calc(0.25rem * var(--stage-chrome)));
-  width: fit-content;
-  max-width: 100%;
-  min-height: calc(var(--stage-chip-min-h) + max(0.22rem, calc(0.3rem * var(--stage-chrome))));
-  padding: max(0.1rem, calc(0.15rem * var(--stage-chrome))) max(0.14rem, calc(0.2rem * var(--stage-chrome)));
-  border-radius: var(--app-radius);
-  background: color-mix(in srgb, var(--app-surface) 45%, transparent);
-  box-sizing: border-box;
-}
-
-.chord-stage__bar-items {
-  display: contents;
-}
-
-/* Крайние | такта — нейтральный pipe, высота одной строки */
-.chord-stage__pipe {
-  position: relative;
-  flex-shrink: 0;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: max(0.85rem, calc(1rem * var(--stage-chrome)));
-  min-width: max(0.85rem, calc(1rem * var(--stage-chrome)));
-  height: var(--stage-chip-min-h);
-  min-height: var(--stage-chip-min-h);
-  margin: 0;
-  border-radius: var(--app-radius-sm);
-  background: var(--chart-pipe-bg);
-}
-
-.chord-stage__chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--stage-chip-min-h);
-  padding: max(0.12rem, calc(0.2rem * var(--stage-chrome))) max(0.35rem, calc(0.5rem * var(--stage-chrome)));
-  border-radius: var(--app-radius-sm);
-  font-size: calc(var(--app-text-lg) * var(--stage-content));
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-}
-
-.chord-stage__chip--chord {
-  color: var(--app-ink);
-  background: var(--app-surface);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--app-ink) 8%, transparent);
-}
-
-.chord-stage__chip--annotation {
-  color: var(--chart-annotation-ink);
-  background: var(--chart-annotation-bg);
-  font-size: 0.85em;
-  font-weight: 700;
-  line-height: 1;
-}
-
-/* Внутренний | — нейтральная подложка, не как ×4 */
-.chord-stage__chip--pipe {
-  position: relative;
-  width: max(0.85rem, calc(1rem * var(--stage-chrome)));
-  min-width: max(0.85rem, calc(1rem * var(--stage-chrome)));
-  padding: 0;
-  box-shadow: none;
-  font-size: 0;
-  line-height: 0;
-  color: transparent;
-  background: var(--chart-pipe-bg);
-}
-
-.chord-stage__chip-rule {
-  position: absolute;
-  top: 0.3rem;
-  bottom: 0.3rem;
-  left: 50%;
-  width: 2px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--chart-pipe-ink);
-}
-
-.chord-stage__empty {
-  color: var(--app-faint);
-  font-weight: 600;
-  padding-inline: 0.35rem;
-}
-
-.chord-stage__beats {
-  margin-left: 0.15em;
-  font-size: 0.65em;
-  font-weight: 700;
-  opacity: 0.6;
-  vertical-align: super;
 }
 </style>
