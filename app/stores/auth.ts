@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import type { Session, User } from '@supabase/supabase-js'
 import type { AuthUser as AppAuthUser } from '~~/shared/types'
-import { getSupabaseBrowserClient } from '~/utils/supabase/client'
+import { getSupabaseBrowserClient, readPersistedAuthSession } from '~/utils/supabase/client'
+import { isBrowserOffline } from '~/utils/offline/network'
+import { clearOfflineLibrary } from '~/composables/useOfflineMode'
 
 const TELEGRAM_EMAIL_SUFFIX = '@telegram.local'
 
@@ -70,11 +72,17 @@ export const useAuthStore = defineStore('auth', () => {
         }
         const supabase = getSupabaseBrowserClient()
         const { data } = await supabase.auth.getSession()
-        session.value = data.session
-        user.value = mapUser(data.session?.user ?? null)
+        let nextSession = data.session
+        if (!nextSession && isBrowserOffline()) {
+          nextSession = readPersistedAuthSession() as typeof data.session
+        }
+        session.value = nextSession
+        user.value = mapUser(nextSession?.user ?? null)
 
         if (unsubscribe) unsubscribe()
         const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+          // Офлайн refresh может снять сессию, хотя локальный просмотр ещё нужен.
+          if (!next && isBrowserOffline() && session.value) return
           session.value = next
           user.value = mapUser(next?.user ?? null)
         })
@@ -255,10 +263,14 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function signOut() {
+    const userId = user.value?.id
     const supabase = getSupabaseBrowserClient()
     await supabase.auth.signOut()
     session.value = null
     user.value = null
+    useSongCache().clearSongs()
+    useSetlistCache().clearSetlists()
+    await clearOfflineLibrary(userId)
   }
 
   async function updateDisplayName(name: string) {

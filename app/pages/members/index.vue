@@ -44,6 +44,8 @@ onMounted(() => {
   void fetchMembers()
 })
 
+useAppPullRefresh(() => fetchMembers({ quiet: true }))
+
 async function copyInviteCode() {
   if (!workspace.workspace) return
   await copy(workspace.workspace.inviteCode)

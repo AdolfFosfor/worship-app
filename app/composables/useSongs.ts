@@ -17,6 +17,12 @@ import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 import { useSetlistsRevision } from '~/composables/useSetlists'
+import { isNetworkFailure } from '~/utils/offline/network'
+import {
+  hydrateOfflineSnapshot,
+  scheduleOfflinePersist,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
 
 export interface SongFetchOptions {
   search?: string
@@ -119,6 +125,55 @@ function stringList(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.length > 0)
 }
 
+function songMatchesLocal(
+  song: Song,
+  search: string,
+  filters: SongLibraryFilters,
+): boolean {
+  if (search) {
+    const needle = search.toLowerCase()
+    const hay = `${song.title} ${song.artist ?? ''}`.toLowerCase()
+    if (!hay.includes(needle)) return false
+  }
+  if (filters.types.length && !filters.types.some((type) => song.types.includes(type))) {
+    return false
+  }
+  if (filters.themes.length && !filters.themes.some((theme) => song.themes.includes(theme))) {
+    return false
+  }
+  if (
+    filters.timeSignatures.length &&
+    (!song.timeSignature || !filters.timeSignatures.includes(song.timeSignature))
+  ) {
+    return false
+  }
+  if (filters.keys.length) {
+    const sounding = soundingKey(song.key, song.capo)
+    const wanted = new Set(filters.keys.map((key) => soundingKey(key, 0)))
+    if (!wanted.has(sounding)) return false
+  }
+  if (filters.tempos.length) {
+    if (song.bpm == null) return false
+    const tempoOk = filters.tempos.some((tempo) => {
+      const range = TEMPO_BPM[tempo]
+      return song.bpm! >= range.min && song.bpm! <= range.max
+    })
+    if (!tempoOk) return false
+  }
+  return true
+}
+
+async function localSongs(workspaceId: string): Promise<Song[]> {
+  const { songById } = useSongCache()
+  let songs = Object.values(songById.value).filter((song) => song.workspaceId === workspaceId)
+  if (songs.length) return songs
+  const auth = useAuthStore()
+  if (!auth.user) return []
+  const snapshot = await hydrateOfflineSnapshot(auth.user.id)
+  songs = (snapshot?.songs ?? []).filter((song) => song.workspaceId === workspaceId)
+  return songs
+}
+
 function queryErrorMessage(error: { message?: string; code?: string } | null | undefined): string {
   if (!error) return 'Неизвестная ошибка'
   if (error.code === 'PGRST116') {
@@ -143,6 +198,13 @@ export function useSongs() {
   const { bumpSetlistsRevision } = useSetlistsRevision()
   const { peekSong, rememberSong, rememberSongs, forgetSong } = useSongCache()
   const songs = ref<Song[]>([])
+  const workspaceForSeed = useWorkspaceStore()
+  if (workspaceForSeed.workspace) {
+    const seeded = Object.values(useSongCache().songById.value)
+      .filter((song) => song.workspaceId === workspaceForSeed.workspace?.id)
+      .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
+    if (seeded.length) songs.value = seeded
+  }
   const facets = ref<SongLibraryFacets>({ themes: [], timeSignatures: [] })
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -221,9 +283,24 @@ export function useSongs() {
       if (gen !== fetchSeq) return songs.value
       songs.value = ((data ?? []) as DbSong[]).map(mapSong)
       rememberSongs(songs.value)
+      useOfflineMode().markNetworkOk()
+      scheduleOfflinePersist()
       return songs.value
     } catch (e) {
       if (gen !== fetchSeq) return songs.value
+      if (isNetworkFailure(e) && workspace.workspace) {
+        const library = await localSongs(workspace.workspace.id)
+        if (library.length) {
+          const cached = library
+            .filter((song) => songMatchesLocal(song, search, filters))
+            .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
+          songs.value = cached
+          rememberSongs(library)
+          useOfflineMode().markServingLocal()
+          error.value = null
+          return songs.value
+        }
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить песни'
       throw e
     } finally {
@@ -250,6 +327,16 @@ export function useSongs() {
       }
       return facets.value
     } catch {
+      const cached = await localSongs(workspace.workspace.id)
+      if (cached.length) {
+        facets.value = {
+          themes: [...new Set(cached.flatMap((song) => song.themes))].sort(),
+          timeSignatures: [
+            ...new Set(cached.map((song) => song.timeSignature).filter((value): value is string => Boolean(value))),
+          ].sort(),
+        }
+        useOfflineMode().markServingLocal()
+      }
       return facets.value
     }
   }
@@ -259,12 +346,32 @@ export function useSongs() {
       const cached = peekSong(id)
       if (cached) return cached
     }
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase.from('songs').select('*').eq('id', id).single()
-    if (qError) throw qError
-    const song = mapSong(data as DbSong)
-    rememberSong(song)
-    return song
+    try {
+      const supabase = getSupabaseBrowserClient()
+      const { data, error: qError } = await supabase.from('songs').select('*').eq('id', id).single()
+      if (qError) throw qError
+      const song = mapSong(data as DbSong)
+      rememberSong(song)
+      scheduleOfflinePersist()
+      return song
+    } catch (e) {
+      const cached = peekSong(id)
+      if (cached && isNetworkFailure(e)) {
+        useOfflineMode().markServingLocal()
+        return cached
+      }
+      const workspace = useWorkspaceStore()
+      if (workspace.workspace && isNetworkFailure(e)) {
+        const songs = await localSongs(workspace.workspace.id)
+        const found = songs.find((song) => song.id === id)
+        if (found) {
+          rememberSong(found)
+          useOfflineMode().markServingLocal()
+          return found
+        }
+      }
+      throw e
+    }
   }
 
   async function createSong(input: SongInput) {
@@ -288,6 +395,7 @@ export function useSongs() {
     songs.value = [...songs.value, song].sort((a, b) => a.title.localeCompare(b.title, 'ru'))
     rememberSong(song)
     bumpSongDependents()
+    scheduleOfflinePersist()
     return song
   }
 
@@ -306,6 +414,7 @@ export function useSongs() {
     rememberSong(song)
     useSetlistCache().patchSongInSetlists(song)
     bumpSongDependents()
+    scheduleOfflinePersist()
     return song
   }
 
@@ -316,6 +425,7 @@ export function useSongs() {
     songs.value = songs.value.filter((s) => s.id !== id)
     forgetSong(id)
     bumpSongDependents()
+    scheduleOfflinePersist()
   }
 
   return {

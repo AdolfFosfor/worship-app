@@ -2,6 +2,7 @@
 import type { AppLocale } from '~~/shared/i18n/locales'
 import { authErrorMessage } from '~/utils/authError'
 import { resolveAuthDisplayName } from '~/stores/auth'
+import { resolveDevAccount, switchDevMockAccount } from '~/utils/devAccount'
 
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
@@ -9,6 +10,7 @@ const telegram = useTelegramApp()
 const toast = useToast()
 const { locale, localeOptions, setLocale, t } = useAppLocale()
 const isDev = import.meta.dev
+const devMockAccount = computed(() => resolveDevAccount())
 
 const displayNameInput = ref(resolveAuthDisplayName(auth.user))
 const emailInput = ref('')
@@ -275,6 +277,26 @@ useAppHeader(() => ({
       <NuxtLink to="/dev/ui" class="app-cta app-cta--ghost settings-debug-link">
         UI Lab — тосты и оверлеи
       </NuxtLink>
+      <template v-if="telegram.isMocked.value">
+        <button
+          type="button"
+          class="app-cta app-cta--ghost settings-debug-link"
+          @click="switchDevMockAccount('owner')"
+        >
+          {{ t('settings.devOwner') }}
+          <span v-if="devMockAccount === 'owner'"> · {{ t('settings.devNow') }}</span>
+        </button>
+        <p class="settings-block__hint">{{ t('settings.devOwnerHint') }}</p>
+        <button
+          type="button"
+          class="app-cta app-cta--ghost settings-debug-link"
+          @click="switchDevMockAccount('fkidway')"
+        >
+          {{ t('settings.devPartner') }}
+          <span v-if="devMockAccount === 'fkidway'"> · {{ t('settings.devNow') }}</span>
+        </button>
+        <p class="settings-block__hint">{{ t('settings.devPartnerHint') }}</p>
+      </template>
     </section>
   </div>
 </template>

@@ -13,20 +13,20 @@ export default defineNuxtPlugin(() => {
   const isMocked = useState('telegram-mocked', () => false)
   let disposeMock: (() => void) | undefined
 
-  // WebView после сворачивания часто открывается без hash — вернуть launch params до init.
-  prepareTelegramLaunchParams()
-
   const urlLaunch = hasUrlLaunchParams()
 
-  // Stale browser mock in sessionStorage must not beat real Telegram params from the URL.
-  if (urlLaunch) {
+  // Stale launchParams must not beat URL Telegram params
+  // or a fresh browser mock (owner vs fkidway vs sandbox).
+  if (urlLaunch || !hasTelegramTransport()) {
     try {
       sessionStorage.removeItem('tapps/launchParams')
     } catch {
       // ignore
     }
-    prepareTelegramLaunchParams()
   }
+
+  // WebView после сворачивания часто открывается без hash — вернуть launch params до init.
+  prepareTelegramLaunchParams()
 
   if (!hasTelegramTransport()) {
     disposeMock = applyTelegramDevMock({ transportOnly: urlLaunch || hasUrlLaunchParams() })

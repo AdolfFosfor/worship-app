@@ -15,6 +15,12 @@ import { mapMember, mapWorkspace } from '~/utils/mappers'
 import { readActiveWorkspaceId, writeActiveWorkspaceId } from '~/utils/activeWorkspace'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { resolveAuthDisplayName, useAuthStore } from '~/stores/auth'
+import { isNetworkFailure } from '~/utils/offline/network'
+import {
+  hydrateOfflineSnapshot,
+  scheduleOfflinePersist,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const workspace = ref<Workspace | null>(null)
@@ -100,8 +106,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
       workspace.value = mapWorkspace(ws as DbWorkspace)
       writeActiveWorkspaceId(workspace.value.id)
+      useOfflineMode().markNetworkOk()
+      scheduleOfflinePersist()
       return { workspace: workspace.value, membership: membership.value }
     } catch (e) {
+      if (isNetworkFailure(e) && auth.user) {
+        const snapshot = await hydrateOfflineSnapshot(auth.user.id)
+        if (snapshot) {
+          useOfflineMode().markServingLocal()
+          error.value = null
+          return { workspace: workspace.value, membership: membership.value }
+        }
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить команду'
       throw e
     } finally {

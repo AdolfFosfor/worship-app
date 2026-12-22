@@ -13,6 +13,13 @@ import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSession
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { isNetworkFailure } from '~/utils/offline/network'
+import {
+  hydrateOfflineSnapshot,
+  scheduleOfflinePersist,
+  useOfflineLibraryState,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
 
 type SetlistItemJoinRow = DbSetlistItem & { songs: DbSong | null }
 type SetlistJoinRow = DbSetlist & { setlist_items?: SetlistItemJoinRow[] | null }
@@ -61,7 +68,7 @@ export function useSetlistsRevision() {
 export function useSetlists() {
   const { bumpSetlistsRevision } = useSetlistsRevision()
   const { peekSetlist, forgetSetlist } = useSetlistCache()
-  const setlists = ref<Setlist[]>([])
+  const setlists = ref<Setlist[]>([...useOfflineLibraryState().setlists.value])
   const loading = ref(false)
   const error = ref<string | null>(null)
   /** Общий кэш ближайшего сета с песнями — без второй «вспышки» пиллов на главной/списке. */
@@ -86,8 +93,28 @@ export function useSetlists() {
         .order('service_date', { ascending: false })
       if (qError) throw qError
       setlists.value = ((data ?? []) as DbSetlist[]).map(mapSetlist)
+      useOfflineLibraryState().setlists.value = setlists.value
+      useOfflineMode().markNetworkOk()
+      scheduleOfflinePersist()
       return setlists.value
     } catch (e) {
+      const cached = useOfflineLibraryState().setlists.value
+      if (isNetworkFailure(e) && cached.length) {
+        setlists.value = cached
+        useOfflineMode().markServingLocal()
+        error.value = null
+        return setlists.value
+      }
+      if (isNetworkFailure(e)) {
+        const auth = useAuthStore()
+        const snapshot = auth.user ? await hydrateOfflineSnapshot(auth.user.id) : null
+        if (snapshot?.setlists.length) {
+          setlists.value = snapshot.setlists
+          useOfflineMode().markServingLocal()
+          error.value = null
+          return setlists.value
+        }
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить сет-листы'
       throw e
     } finally {
@@ -106,31 +133,55 @@ export function useSetlists() {
     if (upcoming.value && upcoming.value.serviceDate < today) {
       upcoming.value = null
     }
-    const supabase = getSupabaseBrowserClient()
-    // Один запрос: сет + песни — UI не мигает пустым hero.
-    const { data, error: qError } = await supabase
-      .from('setlists')
-      .select('*, setlist_items(*, songs(*))')
-      .eq('workspace_id', workspace.workspace.id)
-      .eq('status', 'published')
-      .gte('service_date', today)
-      .order('service_date', { ascending: true })
-      .limit(1)
-      .maybeSingle()
-    if (qError) throw qError
-    if (!data) {
-      upcoming.value = null
-      return null
-    }
+    try {
+      const supabase = getSupabaseBrowserClient()
+      // Один запрос: сет + песни — UI не мигает пустым hero.
+      const { data, error: qError } = await supabase
+        .from('setlists')
+        .select('*, setlist_items(*, songs(*))')
+        .eq('workspace_id', workspace.workspace.id)
+        .eq('status', 'published')
+        .gte('service_date', today)
+        .order('service_date', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+      if (qError) throw qError
+      if (!data) {
+        upcoming.value = null
+        scheduleOfflinePersist()
+        return null
+      }
 
-    const row = data as SetlistJoinRow
-    const result: SetlistWithItems = {
-      ...mapSetlist(row),
-      items: mapJoinedItems(row.setlist_items),
+      const row = data as SetlistJoinRow
+      const result: SetlistWithItems = {
+        ...mapSetlist(row),
+        items: mapJoinedItems(row.setlist_items),
+      }
+      upcoming.value = result
+      warmSetlistSession(result)
+      scheduleOfflinePersist()
+      return result
+    } catch (e) {
+      if (!isNetworkFailure(e)) throw e
+      const auth = useAuthStore()
+      if (auth.user) await hydrateOfflineSnapshot(auth.user.id)
+      if (upcoming.value && upcoming.value.serviceDate >= today) {
+        useOfflineMode().markServingLocal()
+        warmSetlistSession(upcoming.value)
+        return upcoming.value
+      }
+      const cached = useOfflineLibraryState().setlists.value
+        .filter((item) => item.status === 'published' && item.serviceDate >= today)
+        .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))[0]
+      const detail = cached ? peekSetlist(cached.id) : null
+      if (detail) {
+        upcoming.value = detail
+        useOfflineMode().markServingLocal()
+        warmSetlistSession(detail)
+        return detail
+      }
+      throw e
     }
-    upcoming.value = result
-    warmSetlistSession(result)
-    return result
   }
 
   async function getSetlist(
@@ -146,24 +197,46 @@ export function useSetlists() {
       if (cached) return cached
     }
 
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: setlistError } = await supabase
-      .from('setlists')
-      .select('*, setlist_items(*, songs(*))')
-      .eq('id', id)
-      .single()
-    if (setlistError) throw setlistError
+    try {
+      const supabase = getSupabaseBrowserClient()
+      const { data, error: setlistError } = await supabase
+        .from('setlists')
+        .select('*, setlist_items(*, songs(*))')
+        .eq('id', id)
+        .single()
+      if (setlistError) throw setlistError
 
-    const row = data as SetlistJoinRow
-    const result: SetlistWithItems = {
-      ...mapSetlist(row),
-      items: mapJoinedItems(row.setlist_items),
+      const row = data as SetlistJoinRow
+      const result: SetlistWithItems = {
+        ...mapSetlist(row),
+        items: mapJoinedItems(row.setlist_items),
+      }
+      if (upcoming.value?.id === result.id) {
+        upcoming.value = result
+      }
+      warmSetlistSession(result)
+      scheduleOfflinePersist()
+      return result
+    } catch (e) {
+      if (!isNetworkFailure(e)) throw e
+      const cached = peekSetlist(id) ?? (upcoming.value?.id === id ? upcoming.value : null)
+      if (cached) {
+        useOfflineMode().markServingLocal()
+        warmSetlistSession(cached)
+        return cached
+      }
+      const auth = useAuthStore()
+      if (auth.user) {
+        await hydrateOfflineSnapshot(auth.user.id)
+        const hydrated = peekSetlist(id)
+        if (hydrated) {
+          useOfflineMode().markServingLocal()
+          warmSetlistSession(hydrated)
+          return hydrated
+        }
+      }
+      throw e
     }
-    if (upcoming.value?.id === result.id) {
-      upcoming.value = result
-    }
-    warmSetlistSession(result)
-    return result
   }
 
   async function createSetlist(input: SetlistInput) {
@@ -366,16 +439,24 @@ export function useSetlists() {
   }
 
   async function songInSetlist(setlistId: string, songId: string) {
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase
-      .from('setlist_items')
-      .select('id')
-      .eq('setlist_id', setlistId)
-      .eq('song_id', songId)
-      .limit(1)
-      .maybeSingle()
-    if (qError) throw qError
-    return Boolean(data)
+    try {
+      const supabase = getSupabaseBrowserClient()
+      const { data, error: qError } = await supabase
+        .from('setlist_items')
+        .select('id')
+        .eq('setlist_id', setlistId)
+        .eq('song_id', songId)
+        .limit(1)
+        .maybeSingle()
+      if (qError) throw qError
+      return Boolean(data)
+    } catch (e) {
+      if (!isNetworkFailure(e)) throw e
+      const cached = peekSetlist(setlistId)
+      if (!cached) return false
+      useOfflineMode().markServingLocal()
+      return cached.items.some((item) => item.songId === songId || item.song.id === songId)
+    }
   }
 
   /**

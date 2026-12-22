@@ -2,20 +2,32 @@ import type { DbWorkspaceMember, MemberRole, WorkspaceMember } from '~~/shared/t
 import { mapMember } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { isNetworkFailure } from '~/utils/offline/network'
+import {
+  hydrateOfflineSnapshot,
+  scheduleOfflinePersist,
+  useOfflineLibraryState,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
+import { useAuthStore } from '~/stores/auth'
 
 export function useMembers() {
-  const members = ref<WorkspaceMember[]>([])
+  const cachedMembers = useOfflineLibraryState().members
+  const members = ref<WorkspaceMember[]>([...cachedMembers.value])
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  async function fetchMembers() {
+  async function fetchMembers(opts?: { quiet?: boolean }) {
     const workspace = useWorkspaceStore()
     if (!workspace.workspace) {
       members.value = []
       return []
     }
+    if (!members.value.length && cachedMembers.value.length) {
+      members.value = [...cachedMembers.value]
+    }
 
-    loading.value = true
+    if (!opts?.quiet) loading.value = true
     error.value = null
     try {
       const supabase = getSupabaseBrowserClient()
@@ -26,12 +38,26 @@ export function useMembers() {
         .order('created_at', { ascending: true })
       if (qError) throw qError
       members.value = ((data ?? []) as DbWorkspaceMember[]).map(mapMember)
+      useOfflineLibraryState().members.value = members.value
+      scheduleOfflinePersist()
       return members.value
     } catch (e) {
+      let cached = useOfflineLibraryState().members.value
+      if (!cached.length && isNetworkFailure(e)) {
+        const auth = useAuthStore()
+        const snapshot = auth.user ? await hydrateOfflineSnapshot(auth.user.id) : null
+        cached = snapshot?.members ?? []
+      }
+      if (isNetworkFailure(e) && cached.length) {
+        members.value = cached
+        useOfflineMode().markServingLocal()
+        error.value = null
+        return members.value
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить участников'
       throw e
     } finally {
-      loading.value = false
+      if (!opts?.quiet) loading.value = false
     }
   }
 

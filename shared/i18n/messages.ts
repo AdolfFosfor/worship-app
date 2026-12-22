@@ -37,6 +37,7 @@ const ru: MessageDict = {
   'common.today': 'Сегодня',
 
   'layout.landscapeBlock': 'Поверните устройство вертикально',
+  'offline.localVersion': 'Локальная версия · показаны сохранённые данные',
   'ptr.pull': 'Потяните для обновления',
   'ptr.release': 'Отпустите для обновления',
   'ptr.refreshing': 'Обновление…',
@@ -73,6 +74,11 @@ const ru: MessageDict = {
     'Привяжите email и Telegram к одному аккаунту — тогда браузер (Magic Link) и Mini App открывают одни и те же песни и сет-листы.',
   'settings.language': 'Язык',
   'settings.languageHint': 'Интерфейс приложения на выбранном языке',
+  'settings.devOwner': 'Основной · rksanchez',
+  'settings.devOwnerHint': 'Браузерный аккаунт по умолчанию',
+  'settings.devPartner': 'Второй · fkidway',
+  'settings.devPartnerHint': 'Дев-аккаунт для проверки совместной работы',
+  'settings.devNow': 'сейчас',
   'settings.languageHintTelegram':
     'Можно выбрать здесь. Если смените язык в Telegram — приложение подхватит его при следующем открытии',
   'settings.displayName': 'Отображаемое имя',
@@ -514,6 +520,21 @@ const ru: MessageDict = {
   'stage.setlistPos': '{index} / {total}',
   'stage.prevSong': 'Предыдущая песня',
   'stage.nextSong': 'Следующая песня',
+
+  'live.teamFallback': 'команда',
+  'live.untitled': 'без названия',
+  'live.members': 'Участники',
+  'live.memberJoined': '{name} теперь в {team}',
+  'live.memberAdded': '{actor} добавил {name} в {team}',
+  'live.songCreated': 'Новая песня',
+  'live.songCreatedDetail': '{actor} добавил «{title}» в {team}',
+  'live.setlistCreated': 'Новый сет',
+  'live.setlistCreatedDetail': '{actor} добавил «{title}» в {team}',
+  'live.setlistFallback': 'сет',
+  'live.songAddedToSetlist': 'Песня в сете',
+  'live.songAddedToSetlistDetail': '{actor} добавил «{title}» в {setlist}',
+  'live.setlistReordered': 'Порядок в сете',
+  'live.setlistReorderedDetail': '{actor} изменил порядок в {setlist}',
 }
 
 const ro: MessageDict = {
@@ -551,6 +572,7 @@ const ro: MessageDict = {
   'common.today': 'Azi',
 
   'layout.landscapeBlock': 'Rotiți dispozitivul vertical',
+  'offline.localVersion': 'Versiune locală · sunt afișate datele salvate',
   'ptr.pull': 'Trageți pentru actualizare',
   'ptr.release': 'Eliberați pentru actualizare',
   'ptr.refreshing': 'Se actualizează…',
@@ -588,6 +610,11 @@ const ro: MessageDict = {
     'Conectați emailul și Telegram la același cont — astfel browserul (Magic Link) și Mini App deschid aceleași cântece și setlist-uri.',
   'settings.language': 'Limbă',
   'settings.languageHint': 'Interfața aplicației în limba aleasă',
+  'settings.devOwner': 'Principal · rksanchez',
+  'settings.devOwnerHint': 'Contul implicit din browser',
+  'settings.devPartner': 'Al doilea · fkidway',
+  'settings.devPartnerHint': 'Cont de test pentru lucru în comun',
+  'settings.devNow': 'acum',
   'settings.languageHintTelegram':
     'Puteți alege aici. Dacă schimbați limba în Telegram, aplicația o preia la următoarea deschidere',
   'settings.displayName': 'Nume afișat',
@@ -1028,6 +1055,21 @@ const ro: MessageDict = {
   'stage.setlistPos': '{index} / {total}',
   'stage.prevSong': 'Cântecul anterior',
   'stage.nextSong': 'Cântecul următor',
+
+  'live.teamFallback': 'echipă',
+  'live.untitled': 'fără titlu',
+  'live.members': 'Membri',
+  'live.memberJoined': '{name} este acum în {team}',
+  'live.memberAdded': '{actor} l-a adăugat pe {name} în {team}',
+  'live.songCreated': 'Cântec nou',
+  'live.songCreatedDetail': '{actor} a adăugat „{title}” în {team}',
+  'live.setlistCreated': 'Set nou',
+  'live.setlistCreatedDetail': '{actor} a adăugat „{title}” în {team}',
+  'live.setlistFallback': 'set',
+  'live.songAddedToSetlist': 'Cântec în set',
+  'live.songAddedToSetlistDetail': '{actor} a adăugat „{title}” în {setlist}',
+  'live.setlistReordered': 'Ordinea în set',
+  'live.setlistReorderedDetail': '{actor} a schimbat ordinea în {setlist}',
 }
 
 const en: MessageDict = {
@@ -1065,6 +1107,7 @@ const en: MessageDict = {
   'common.today': 'Today',
 
   'layout.landscapeBlock': 'Rotate your device to portrait',
+  'offline.localVersion': 'Local version · showing saved data',
   'ptr.pull': 'Pull to refresh',
   'ptr.release': 'Release to refresh',
   'ptr.refreshing': 'Refreshing…',
@@ -1102,6 +1145,11 @@ const en: MessageDict = {
     'Link email and Telegram to one account — then the browser (Magic Link) and Mini App open the same songs and setlists.',
   'settings.language': 'Language',
   'settings.languageHint': 'App interface in the selected language',
+  'settings.devOwner': 'Primary · rksanchez',
+  'settings.devOwnerHint': 'Default browser account',
+  'settings.devPartner': 'Second · fkidway',
+  'settings.devPartnerHint': 'Dev account for collaboration checks',
+  'settings.devNow': 'current',
   'settings.languageHintTelegram':
     'You can choose here. If you change Telegram language, the app picks it up on next open',
   'settings.displayName': 'Display name',
@@ -1542,6 +1590,21 @@ const en: MessageDict = {
   'stage.setlistPos': '{index} / {total}',
   'stage.prevSong': 'Previous song',
   'stage.nextSong': 'Next song',
+
+  'live.teamFallback': 'team',
+  'live.untitled': 'untitled',
+  'live.members': 'Members',
+  'live.memberJoined': '{name} is now in {team}',
+  'live.memberAdded': '{actor} added {name} to {team}',
+  'live.songCreated': 'New song',
+  'live.songCreatedDetail': '{actor} added “{title}” to {team}',
+  'live.setlistCreated': 'New set',
+  'live.setlistCreatedDetail': '{actor} added “{title}” to {team}',
+  'live.setlistFallback': 'set',
+  'live.songAddedToSetlist': 'Song in set',
+  'live.songAddedToSetlistDetail': '{actor} added “{title}” to {setlist}',
+  'live.setlistReordered': 'Set order',
+  'live.setlistReorderedDetail': '{actor} changed the order in {setlist}',
 }
 
 export const messages: Record<AppLocale, MessageDict> = { ru, ro, en }

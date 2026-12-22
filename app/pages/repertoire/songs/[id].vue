@@ -32,8 +32,8 @@ function onPeriod(next: RepertoirePeriodKey) {
   period.value = next
 }
 
-async function load() {
-  ready.value = false
+async function load(opts?: { quiet?: boolean }) {
+  if (!opts?.quiet) ready.value = false
   error.value = null
   try {
     detail.value = await fetchSongDetail(id.value)
@@ -44,6 +44,8 @@ async function load() {
     ready.value = true
   }
 }
+
+useAppPullRefresh(() => load({ quiet: true }))
 
 onMounted(() => {
   void load()

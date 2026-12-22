@@ -15,6 +15,13 @@ import { mapPulseSummary, mapSongDetail, mapSongStat } from '~/utils/repertoire/
 import { localTodayKey } from '~/utils/dates'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { isNetworkFailure } from '~/utils/offline/network'
+import {
+  hydrateOfflineSnapshot,
+  scheduleOfflinePersist,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
+import { useAuthStore } from '~/stores/auth'
 
 /** KeepAlive / мутации сетов — перезагрузка pulse. */
 export function useRepertoirePulseRevision() {
@@ -110,8 +117,18 @@ export function useRepertoirePulse() {
       summary.value = mapPulseSummary(data as DbRepertoirePulseSummary)
       period.value = nextPeriod
       cachedPeriod.value = nextPeriod
+      scheduleOfflinePersist()
       return summary.value
     } catch (e) {
+      if (isNetworkFailure(e)) {
+        const auth = useAuthStore()
+        if (!summary.value && auth.user) await hydrateOfflineSnapshot(auth.user.id)
+        if (summary.value) {
+          useOfflineMode().markServingLocal()
+          error.value = null
+          return summary.value
+        }
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить пульс репертуара'
       throw e
     } finally {
@@ -144,8 +161,18 @@ export function useRepertoirePulse() {
       songs.value = rows.map(mapSongStat)
       period.value = nextPeriod
       cachedPeriod.value = nextPeriod
+      scheduleOfflinePersist()
       return songs.value
     } catch (e) {
+      if (isNetworkFailure(e)) {
+        const auth = useAuthStore()
+        if (!songs.value && auth.user) await hydrateOfflineSnapshot(auth.user.id)
+        if (songs.value) {
+          useOfflineMode().markServingLocal()
+          error.value = null
+          return songs.value
+        }
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить статистику песен'
       throw e
     } finally {

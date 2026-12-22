@@ -2,6 +2,8 @@ import type { DbSetlistRsvp, SetlistRsvp, SetlistRsvpStatus } from '~~/shared/ty
 import { mapSetlistRsvp } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { isNetworkFailure } from '~/utils/offline/network'
+import { useOfflineMode } from '~/composables/useOfflineMode'
 
 export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
   const rsvps = ref<SetlistRsvp[]>([])
@@ -28,6 +30,11 @@ export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
       rsvps.value = ((data ?? []) as DbSetlistRsvp[]).map(mapSetlistRsvp)
       return rsvps.value
     } catch (e) {
+      if (isNetworkFailure(e)) {
+        useOfflineMode().markServingLocal()
+        error.value = null
+        return rsvps.value
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить ответы'
       throw e
     } finally {

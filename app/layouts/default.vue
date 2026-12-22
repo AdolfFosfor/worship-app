@@ -11,6 +11,7 @@ const ptr = usePullToRefresh(scrollRef)
 
 const route = useRoute()
 const { t } = useAppLocale()
+const { showLocalBanner } = useOfflineMode()
 
 const ptrLabel = computed(() => {
   if (ptr.refreshing) return t('ptr.refreshing')
@@ -52,6 +53,14 @@ const hideNav = computed(() => {
         <AppConfirmDialog />
 
         <AppShellHeader />
+
+        <p
+          v-if="showLocalBanner"
+          class="app-offline-banner"
+          role="status"
+        >
+          {{ t('offline.localVersion') }}
+        </p>
 
         <div class="app-shell__scroll-stack min-h-0 flex-1">
           <div
@@ -162,6 +171,17 @@ const hideNav = computed(() => {
 }
 
 /* Стек: хедер → PTR-чип в зазоре под хедером → скролл */
+.app-offline-banner {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.2rem var(--app-page-inline) 0.45rem;
+  color: var(--app-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+}
+
 .app-shell__scroll-stack {
   position: relative;
   display: flex;

@@ -1,20 +1,68 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { isFkidwayDevAccount } from '~/utils/devAccount'
 
 const AUTH_STORAGE_KEY = 'worship-auth-token'
+const FKIDWAY_AUTH_STORAGE_KEY = 'worship-auth-token-fkidway'
+
+/** Сессия из storage без сети: getSession офлайн может вернуть null после неудачного refresh. */
+export function readPersistedAuthSession(): {
+  access_token: string
+  refresh_token: string
+  expires_at?: number
+  user: { id: string }
+} | null {
+  if (typeof window === 'undefined') return null
+  const fkidway = isFkidwayDevAccount()
+  const raw = (fkidway ? window.sessionStorage : window.localStorage).getItem(
+    fkidway ? FKIDWAY_AUTH_STORAGE_KEY : AUTH_STORAGE_KEY,
+  )
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as {
+      access_token?: string
+      refresh_token?: string
+      expires_at?: number
+      user?: { id?: string }
+      currentSession?: {
+        access_token?: string
+        refresh_token?: string
+        expires_at?: number
+        user?: { id?: string }
+      }
+    }
+    const session = parsed.currentSession ?? parsed
+    if (!session.access_token || !session.refresh_token || !session.user?.id) return null
+    return {
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_at: session.expires_at,
+      user: session.user as { id: string },
+    }
+  } catch {
+    return null
+  }
+}
 
 type SbGlobal = typeof globalThis & {
   __worshipSupabase?: SupabaseClient
 }
 
 export function createSupabaseBrowserClient(url: string, anonKey: string): SupabaseClient {
+  const fkidwayTab = typeof window !== 'undefined' && isFkidwayDevAccount()
   return createClient(url, anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      detectSessionInUrl: !fkidwayTab,
       flowType: 'pkce',
-      storageKey: AUTH_STORAGE_KEY,
-      storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+      storageKey: fkidwayTab ? FKIDWAY_AUTH_STORAGE_KEY : AUTH_STORAGE_KEY,
+      // Вторая вкладка держит сессию отдельно, иначе localStorage перелогинит основной аккаунт.
+      storage:
+        typeof window === 'undefined'
+          ? undefined
+          : fkidwayTab
+            ? window.sessionStorage
+            : window.localStorage,
     },
   })
 }

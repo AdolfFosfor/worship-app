@@ -9,6 +9,7 @@ import {
 } from '~/utils/auth/restoreTelegramSession'
 import { persistLaunchParamsInUrl, prepareTelegramLaunchParams } from '~/utils/telegram/launchParamsCache'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
+import { isFkidwayDevAccount } from '~/utils/devAccount'
 
 export default defineNuxtPlugin(async (nuxtApp) => {
   const auth = useAuthStore()
@@ -16,6 +17,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   const telegram = useTelegramApp()
   const inviteShare = useInviteShare()
   const router = useRouter()
+  const config = useRuntimeConfig()
 
   inviteShare.capturePendingInviteFromStartParam()
 
@@ -31,6 +33,19 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   if (telegram.isTelegramEnvironment.value) {
     await restoreTelegramSession({ wait: true, remint: true })
     syncLocaleFromTelegram()
+  } else if (Boolean(config.public.allowTelegramDevMock) && telegram.isMocked.value) {
+    // Browser mock: owner by default, fkidway via `?devAccount=fkidway`.
+    const restored = await restoreTelegramSession({ wait: true, remint: true })
+    if (!restored && !isFkidwayDevAccount()) {
+      await trySavedDevSession()
+    }
+    if (!auth.isAuthenticated && isBrowserMockUser()) {
+      try {
+        await auth.signOut()
+      } catch {
+        // ignore
+      }
+    }
   } else if (!auth.isAuthenticated || isBrowserMockUser()) {
     const restored = await trySavedDevSession()
     if (!restored && isBrowserMockUser()) {
@@ -89,7 +104,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
       // refresh мог не успеть — ниже remint
     }
 
-    const restored = telegram.isTelegramEnvironment.value
+    const restored = telegram.isTelegramEnvironment.value || telegram.isMocked.value
       ? await restoreTelegramSession({ wait: true, remint: false })
       : auth.isAuthenticated || await trySavedDevSession()
 
@@ -133,11 +148,14 @@ export default defineNuxtPlugin(async (nuxtApp) => {
 
       workspace.clear()
 
+      // Офлайн сессию не сбрасываем: иначе локальный просмотр уйдёт на /login.
+      if (wasOk && import.meta.client && navigator.onLine === false) return
+
       // Сессия пропала (refresh fail / storage) — тихо восстановить до /login
       if (wasOk && !recovering) {
         recovering = true
         try {
-          const restored = telegram.isTelegramEnvironment.value
+          const restored = telegram.isTelegramEnvironment.value || telegram.isMocked.value
             ? await restoreTelegramSession({ wait: true, remint: true })
             : await trySavedDevSession()
           if (restored) {

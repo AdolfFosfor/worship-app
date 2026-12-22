@@ -22,6 +22,11 @@ export default defineNuxtConfig({
           'Cache-Control': 'no-store',
         },
       },
+      '/sw.js': {
+        headers: {
+          'Cache-Control': 'no-cache',
+        },
+      },
     },
   },
 

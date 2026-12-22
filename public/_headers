@@ -15,3 +15,7 @@
 # Build id probe must always revalidate (overrides /_nuxt/* above).
 /_nuxt/builds/latest.json
   Cache-Control: no-cache
+
+# Service worker must revalidate, otherwise offline shell can stick on an old script.
+/sw.js
+  Cache-Control: no-cache

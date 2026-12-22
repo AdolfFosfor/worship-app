@@ -111,6 +111,8 @@ function confirmSignOut() {
   })
 }
 
+useAppPullRefresh(() => workspace.loadCurrent({ quiet: true }))
+
 useAppHeader(() => ({
   title: t('account.title'),
 }))

@@ -1,17 +1,22 @@
 import { emitEvent, mockTelegramEnv } from '@tma.js/sdk-vue'
 import type { ThemeParamsType } from '@tma.js/sdk-vue'
+import {
+  DEV_PARTNER_MOCK_USER,
+  DEV_SANDBOX_MOCK_USER,
+  OWNER_DEV_MOCK_USER,
+} from '~~/shared/devMock'
+import { resolveDevAccount } from '~/utils/devAccount'
 import { readTelegramThemeFromLocation } from '~/utils/telegram/readLaunchTheme'
 
-/** Dev-only stub user when the app runs outside Telegram. */
-export const DEV_MOCK_USER = {
-  id: 10001,
-  first_name: 'Dev',
-  last_name: 'User',
-  username: 'dev_user',
-  language_code: 'ru',
-  is_premium: false,
-  allows_write_to_pm: true,
-} as const
+/** @deprecated use resolveDevMockUser() — default is owner, not sandbox */
+export const DEV_MOCK_USER = DEV_SANDBOX_MOCK_USER
+
+export function resolveDevMockUser() {
+  const account = resolveDevAccount()
+  if (account === 'sandbox') return DEV_SANDBOX_MOCK_USER
+  if (account === 'fkidway') return DEV_PARTNER_MOCK_USER
+  return OWNER_DEV_MOCK_USER
+}
 
 const noInsets = { left: 0, top: 0, bottom: 0, right: 0 }
 
@@ -67,7 +72,7 @@ function resolveTheme(): ThemeParamsType {
 
 function createMockInitDataRaw(): string {
   return new URLSearchParams([
-    ['user', JSON.stringify(DEV_MOCK_USER)],
+    ['user', JSON.stringify(resolveDevMockUser())],
     ['auth_date', String(Math.floor(Date.now() / 1000))],
     ['hash', 'dev_mock_hash'],
     ['signature', 'dev_mock_signature'],

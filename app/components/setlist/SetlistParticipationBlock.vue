@@ -92,6 +92,11 @@ watch(
   },
 )
 
+const liveRevision = useLiveSyncRevision()
+watch(liveRevision, () => {
+  void Promise.all([fetchMembers({ quiet: true }), fetchRsvps()]).catch(() => {})
+})
+
 function displayName(m: { displayName: string | null; userId: string }) {
   if (m.displayName) return m.displayName
   if (m.userId === auth.user?.id) return t('members.you')
