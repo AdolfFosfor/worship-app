@@ -95,6 +95,13 @@ onMounted(async () => {
   await loadSong()
 })
 
+watch(
+  () => workspace.canEditSongs,
+  (canEdit) => {
+    if (!canEdit) void navigateTo(songViewTarget(), { replace: true })
+  },
+)
+
 /** KeepAlive: после save на view baseline иначе остаётся старым (Am→Gm→Am = «не dirty»). */
 const { markSongsSynced } = syncSongsOnActivate(() => loadSong({ quiet: true }))
 

@@ -7,6 +7,7 @@ import {
   ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
+  assertWritable,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
@@ -84,6 +85,7 @@ export function useMembers() {
     role: MemberRole,
     roleTitle: string | null = null,
   ) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const title = roleTitle?.trim() || null
     const { data, error: qError } = await supabase
@@ -99,6 +101,7 @@ export function useMembers() {
   }
 
   async function removeMember(memberId: string) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { error: qError } = await supabase
       .from('workspace_members')

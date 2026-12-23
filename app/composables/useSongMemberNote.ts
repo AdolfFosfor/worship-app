@@ -6,6 +6,7 @@ import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
 import {
   ensureOfflineCache,
   scheduleOfflinePersist,
+  assertWritable,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
@@ -84,6 +85,7 @@ export function useSongMemberNote(songId: MaybeRefOrGetter<string>) {
   }
 
   async function persist(body: string, sections: SongSectionNotes) {
+    assertWritable()
     const workspace = useWorkspaceStore()
     const memberId = workspace.membership?.id
     const workspaceId = workspace.workspace?.id

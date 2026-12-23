@@ -18,6 +18,7 @@ import {
   ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
+  assertWritable,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
@@ -293,6 +294,7 @@ export function useSetlists() {
   }
 
   async function createSetlist(input: SetlistInput) {
+    assertWritable()
     const auth = useAuthStore()
     const workspace = useWorkspaceStore()
     if (!workspace.workspace || !auth.user) throw new Error('Нет активного workspace')
@@ -317,6 +319,7 @@ export function useSetlists() {
   }
 
   async function updateSetlist(id: string, input: SetlistInput) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { data, error: qError } = await supabase
       .from('setlists')
@@ -335,6 +338,7 @@ export function useSetlists() {
   }
 
   async function deleteSetlist(id: string) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { error: qError } = await supabase.from('setlists').delete().eq('id', id)
     if (qError) throw qError
@@ -381,6 +385,7 @@ export function useSetlists() {
 
   /** Publish draft → team Telegram DMs (server). */
   async function publishSetlist(id: string) {
+    assertWritable()
     let accessToken = await resolveAccessToken()
     if (!accessToken) {
       accessToken = await reissueAccessToken()
@@ -454,6 +459,7 @@ export function useSetlists() {
 
   /** Dev-only: re-send publish Telegram DMs (no status change). */
   async function resendSetlistNotify(id: string) {
+    assertWritable()
     let accessToken = await resolveAccessToken()
     if (!accessToken) {
       accessToken = await reissueAccessToken()
@@ -536,6 +542,7 @@ export function useSetlists() {
     songId: string,
     key: string | null = null,
   ) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { data: existing, error: existingError } = await supabase
       .from('setlist_items')
@@ -569,6 +576,7 @@ export function useSetlists() {
   }
 
   async function updateItemKey(itemId: string, key: string | null) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { error: qError } = await supabase
       .from('setlist_items')
@@ -579,6 +587,7 @@ export function useSetlists() {
   }
 
   async function removeItem(itemId: string) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { error: qError } = await supabase.from('setlist_items').delete().eq('id', itemId)
     if (qError) throw qError
@@ -589,6 +598,7 @@ export function useSetlists() {
   let reorderQueue: Promise<void> = Promise.resolve()
 
   async function reorderItems(setlistId: string, orderedIds: string[]) {
+    assertWritable()
     const run = async () => {
       const supabase = getSupabaseBrowserClient()
       const { error: rpcError } = await supabase.rpc('reorder_setlist_items', {

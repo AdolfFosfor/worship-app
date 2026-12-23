@@ -22,6 +22,7 @@ import {
   ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
+  assertWritable,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
@@ -475,6 +476,7 @@ export function useSongs() {
   }
 
   async function createSong(input: SongInput) {
+    assertWritable()
     const auth = useAuthStore()
     const workspace = useWorkspaceStore()
     await requireAuthSession()
@@ -500,6 +502,7 @@ export function useSongs() {
   }
 
   async function updateSong(id: string, input: SongInput) {
+    assertWritable()
     await requireAuthSession()
     const supabase = getSupabaseBrowserClient()
     const { data, error: qError } = await supabase
@@ -519,6 +522,7 @@ export function useSongs() {
   }
 
   async function deleteSong(id: string) {
+    assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { error: qError } = await supabase.from('songs').delete().eq('id', id)
     if (qError) throw qError

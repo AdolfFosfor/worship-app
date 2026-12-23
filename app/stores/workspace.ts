@@ -20,6 +20,8 @@ import {
   ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
+  assertWritable,
+  isLocalViewOnly,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
 
@@ -30,11 +32,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const error = ref<string | null>(null)
 
   const role = computed<MemberRole | null>(() => membership.value?.role ?? null)
-  const canEditSongs = computed(() => canManageSongs(role.value))
-  const canEditSetlists = computed(() => canManageSetlists(role.value))
-  const canEditMembers = computed(() => canManageMembers(role.value))
+  const canEditSongs = computed(() => canManageSongs(role.value) && !isLocalViewOnly())
+  const canEditSetlists = computed(() => canManageSetlists(role.value) && !isLocalViewOnly())
+  const canEditMembers = computed(() => canManageMembers(role.value) && !isLocalViewOnly())
   /** Переименование команды — только администратор (RLS workspaces_update_admin). */
-  const canEditWorkspace = computed(() => canManageMembers(role.value))
+  const canEditWorkspace = computed(() => canManageMembers(role.value) && !isLocalViewOnly())
   const hasWorkspace = computed(() => Boolean(workspace.value && membership.value))
 
   function applyWorkspace(ws: Workspace, member: WorkspaceMember) {
@@ -141,6 +143,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function createWorkspace(name: string) {
+    assertWritable()
     const auth = useAuthStore()
     if (!auth.user) throw new Error('Not authenticated')
 
@@ -175,6 +178,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function joinByInviteCode(code: string) {
+    assertWritable()
     const auth = useAuthStore()
     if (!auth.user) throw new Error('Not authenticated')
 
@@ -216,6 +220,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function updateWorkspaceName(name: string) {
+    assertWritable()
     if (!workspace.value) throw new Error('No workspace')
     if (!canEditWorkspace.value) throw new Error('Forbidden')
 
@@ -237,6 +242,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function leaveWorkspace() {
+    assertWritable()
     const auth = useAuthStore()
     if (!auth.user || !workspace.value || !membership.value) {
       throw new Error('Нет активной команды')

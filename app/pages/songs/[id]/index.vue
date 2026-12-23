@@ -95,6 +95,8 @@ const lyricsPageActive = ref(true)
 
 const showSongManage = computed(() => workspace.canEditSongs)
 const showPersonalNote = computed(() => Boolean(workspace.membership?.id))
+const { viewOnly } = useOfflineMode()
+const notesEditable = computed(() => showPersonalNote.value && !viewOnly.value)
 
 const personalNoteSheetTitle = computed(() => {
   if (personalNoteTarget.value.kind === 'section') {
@@ -910,12 +912,14 @@ async function commitTitle() {
 }
 
 function openTrackNote() {
+  if (!notesEditable.value) return
   personalNoteTarget.value = { kind: 'track' }
   personalNoteDraft.value = personalTrackNote.value
   personalNoteOpen.value = true
 }
 
 function openSectionNote(payload: { sectionId: string; label: string }) {
+  if (!notesEditable.value) return
   personalNoteTarget.value = { kind: 'section', ...payload }
   personalNoteDraft.value = personalSectionNotes.value[payload.sectionId] ?? ''
   personalNoteOpen.value = true
@@ -1239,7 +1243,7 @@ const { revealEditable } = useHeaderEditableTitle({
           class="song-view__track-note"
           :text="personalTrackNote || null"
           :empty-label="t('song.personalNoteTrackEmpty')"
-          :interactive="true"
+          :interactive="notesEditable"
           @edit="openTrackNote"
         />
       </section>
@@ -1262,7 +1266,7 @@ const { revealEditable } = useHeaderEditableTitle({
           :playlist="stagePlaylist"
           :fullscreen="stageFullscreen"
           :section-notes="personalSectionNotes"
-          :notes-editable="showPersonalNote"
+          :notes-editable="notesEditable"
           :song-key="viewKey"
           @update:fullscreen="stageFullscreen = $event"
           @prev="goSetlistNeighbor('prev')"

@@ -3,7 +3,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import type { AuthUser as AppAuthUser } from '~~/shared/types'
 import { getSupabaseBrowserClient, readPersistedAuthSession } from '~/utils/supabase/client'
 import { isBrowserOffline } from '~/utils/offline/network'
-import { clearOfflineLibrary } from '~/composables/useOfflineMode'
+import { assertWritable, clearOfflineLibrary } from '~/composables/useOfflineMode'
 
 const TELEGRAM_EMAIL_SUFFIX = '@telegram.local'
 
@@ -189,6 +189,7 @@ export const useAuthStore = defineStore('auth', () => {
    * May return a refreshed session when accounts were merged.
    */
   async function linkEmail(email: string) {
+    assertWritable()
     loading.value = true
     error.value = null
     try {
@@ -239,6 +240,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Stamp Telegram identity onto the current (usually email) account. */
   async function linkTelegram(initDataRaw: string) {
+    assertWritable()
     loading.value = true
     error.value = null
     try {
@@ -274,6 +276,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function updateDisplayName(name: string) {
+    assertWritable()
     const trimmed = name.trim()
     if (!trimmed) throw new Error('Введите имя')
     if (trimmed.length > 80) throw new Error('Слишком длинное имя')

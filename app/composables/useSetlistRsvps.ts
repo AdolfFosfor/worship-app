@@ -6,6 +6,7 @@ import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
 import {
   ensureOfflineCache,
   scheduleOfflinePersist,
+  assertWritable,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
@@ -69,6 +70,7 @@ export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
   }
 
   async function upsertOwnStatus(status: SetlistRsvpStatus) {
+    assertWritable()
     const workspace = useWorkspaceStore()
     const memberId = workspace.membership?.id
     const id = toValue(setlistId)

@@ -8,6 +8,7 @@ const telegram = useTelegramApp()
 const toast = useToast()
 const { requireDanger } = useAppConfirm()
 const { t } = useAppLocale()
+const { viewOnly } = useOfflineMode()
 
 const actionsMenuOpen = ref(false)
 
@@ -61,6 +62,7 @@ const rolePill = computed(() => {
 })
 
 function confirmLeaveTeam() {
+  if (viewOnly.value) return
   actionsMenuOpen.value = false
   const name = workspace.workspace?.name ?? t('account.team')
   requireDanger({
@@ -143,7 +145,7 @@ useAppHeader(() => ({
         :aria-label="t('account.actionsMenuAria')"
       >
         <button
-          v-if="workspace.hasWorkspace"
+          v-if="workspace.hasWorkspace && !viewOnly"
           type="button"
           class="app-create-menu__item account-menu__item--leave"
           role="menuitem"

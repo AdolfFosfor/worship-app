@@ -9,6 +9,7 @@ const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const toast = useToast()
 const { t } = useAppLocale()
+const { viewOnly } = useOfflineMode()
 const code = computed(() => String(route.params.code ?? '').trim())
 
 const busy = ref(false)
@@ -19,7 +20,7 @@ async function goHome() {
 }
 
 async function accept() {
-  if (busy.value || done.value) return
+  if (viewOnly.value || busy.value || done.value) return
   if (!code.value) {
     toast.add({
       severity: 'error',
@@ -79,7 +80,7 @@ useAppHeader(() => ({
       :label="t('invite.join')"
       class="w-full"
       :loading="busy"
-      :disabled="done"
+      :disabled="done || viewOnly"
       @click="accept"
     />
   </div>

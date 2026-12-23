@@ -37,7 +37,8 @@ const ru: MessageDict = {
   'common.today': 'Сегодня',
 
   'layout.landscapeBlock': 'Поверните устройство вертикально',
-  'offline.localVersion': 'Локальная версия · показаны сохранённые данные',
+  'offline.localVersion': 'Локальная версия · только просмотр',
+  'offline.viewOnly': 'В локальной версии доступен только просмотр',
   'ptr.pull': 'Потяните для обновления',
   'ptr.release': 'Отпустите для обновления',
   'ptr.refreshing': 'Обновление…',
@@ -572,7 +573,8 @@ const ro: MessageDict = {
   'common.today': 'Azi',
 
   'layout.landscapeBlock': 'Rotiți dispozitivul vertical',
-  'offline.localVersion': 'Versiune locală · sunt afișate datele salvate',
+  'offline.localVersion': 'Versiune locală · doar vizualizare',
+  'offline.viewOnly': 'În versiunea locală este disponibilă doar vizualizarea',
   'ptr.pull': 'Trageți pentru actualizare',
   'ptr.release': 'Eliberați pentru actualizare',
   'ptr.refreshing': 'Se actualizează…',
@@ -1107,7 +1109,8 @@ const en: MessageDict = {
   'common.today': 'Today',
 
   'layout.landscapeBlock': 'Rotate your device to portrait',
-  'offline.localVersion': 'Local version · showing saved data',
+  'offline.localVersion': 'Local version · view only',
+  'offline.viewOnly': 'The local version is view only',
   'ptr.pull': 'Pull to refresh',
   'ptr.release': 'Release to refresh',
   'ptr.refreshing': 'Refreshing…',

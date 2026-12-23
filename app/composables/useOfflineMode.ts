@@ -37,15 +37,32 @@ export function useOfflineMode() {
   }
 
   const showLocalBanner = computed(() => offline.value || localMode.value)
+  /** Локальная версия — только просмотр, без любых записей. */
+  const viewOnly = showLocalBanner
 
   return {
     offline,
     localMode,
     showLocalBanner,
+    viewOnly,
     syncOfflineFlag,
     markServingLocal,
     markNetworkOk,
   }
+}
+
+/** Локальная версия сейчас только читает сохранённые данные. */
+export function isLocalViewOnly(): boolean {
+  if (!import.meta.client) return false
+  const offline = useState('worship-offline', () => isBrowserOffline())
+  const localMode = useState('worship-local-mode', () => isBrowserOffline())
+  return offline.value || localMode.value || isBrowserOffline()
+}
+
+export function assertWritable() {
+  if (!isLocalViewOnly()) return
+  const { t } = useAppLocale()
+  throw new Error(t('offline.viewOnly'))
 }
 
 export function useOfflineLibraryState() {

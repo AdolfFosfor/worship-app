@@ -9,6 +9,7 @@ const workspace = useWorkspaceStore()
 const auth = useAuthStore()
 const toast = useToast()
 const { t } = useAppLocale()
+const { viewOnly } = useOfflineMode()
 const { members, fetchMembers } = useMembers()
 const {
   rsvps,
@@ -128,7 +129,7 @@ function closeDetail() {
 }
 
 async function selectStatus(status: SetlistRsvpStatus) {
-  if (saving.value || ownStatus.value === status) return
+  if (viewOnly.value || saving.value || ownStatus.value === status) return
   try {
     await upsertOwnStatus(status)
   } catch (e) {
@@ -215,7 +216,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
           }"
           role="radio"
           :aria-checked="ownStatus === opt.value"
-          :disabled="saving"
+          :disabled="saving || viewOnly"
           @click="selectStatus(opt.value)"
         >
           {{ statusLabel(opt.value) }}
@@ -280,7 +281,7 @@ async function selectStatus(status: SetlistRsvpStatus) {
             }"
             role="radio"
             :aria-checked="ownStatus === opt.value"
-            :disabled="saving"
+            :disabled="saving || viewOnly"
             @click="selectStatus(opt.value)"
           >
             {{ statusLabel(opt.value) }}

@@ -9,6 +9,7 @@ const workspace = useWorkspaceStore()
 const telegram = useTelegramApp()
 const toast = useToast()
 const { locale, localeOptions, setLocale, t } = useAppLocale()
+const { viewOnly } = useOfflineMode()
 const isDev = import.meta.dev
 const devMockAccount = computed(() => resolveDevAccount())
 
@@ -59,7 +60,7 @@ function onLocaleChange(next: AppLocale) {
 }
 
 async function submitDisplayName() {
-  if (!nameDirty.value) return
+  if (viewOnly.value || !nameDirty.value) return
   busyName.value = true
   lastError.value = null
   try {
@@ -91,7 +92,7 @@ async function submitDisplayName() {
 }
 
 async function submitEmail() {
-  if (!emailInput.value.trim()) return
+  if (viewOnly.value || !emailInput.value.trim()) return
   busyEmail.value = true
   lastError.value = null
   try {
@@ -118,6 +119,7 @@ async function submitEmail() {
 }
 
 async function submitTelegram() {
+  if (viewOnly.value) return
   const raw = (await telegram.waitForInitDataRaw(1200)) || telegram.getInitDataRaw()
   if (!raw) {
     toast.add({
@@ -174,6 +176,7 @@ useAppHeader(() => ({
             maxlength="80"
             autocomplete="off"
             spellcheck="false"
+            :disabled="viewOnly"
           />
         </label>
         <p class="settings-block__hint">{{ nameHint }}</p>
@@ -182,7 +185,7 @@ useAppHeader(() => ({
           :label="t('settings.displayNameSave')"
           class="w-full"
           :loading="busyName"
-          :disabled="!nameDirty"
+          :disabled="viewOnly || !nameDirty"
         />
       </form>
     </section>
@@ -209,6 +212,7 @@ useAppHeader(() => ({
             class="w-full"
             :placeholder="t('settings.emailPlaceholder')"
             autocomplete="email"
+            :disabled="viewOnly"
           />
         </label>
         <Button
@@ -216,7 +220,7 @@ useAppHeader(() => ({
           :label="t('settings.emailBind')"
           class="w-full"
           :loading="busyEmail"
-          :disabled="!emailInput.trim()"
+          :disabled="viewOnly || !emailInput.trim()"
         />
         <p class="settings-block__hint">
           {{ t('settings.emailHint') }}
@@ -244,7 +248,7 @@ useAppHeader(() => ({
           :label="t('settings.telegramBind')"
           class="w-full"
           :loading="busyTelegram"
-          :disabled="!canLinkTelegramNow"
+          :disabled="viewOnly || !canLinkTelegramNow"
           @click="submitTelegram"
         />
         <p v-if="needsEmail && needsTelegram" class="settings-block__hint">
