@@ -949,6 +949,7 @@ function onPersonalNoteAfterEnter() {
 }
 
 async function load(opts?: { quiet?: boolean }) {
+  await ensureOfflineCache()
   const cached = peekSong(id.value)
   if (cached) {
     song.value = cached

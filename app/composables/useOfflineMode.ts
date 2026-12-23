@@ -2,6 +2,8 @@ import type {
   RepertoirePulseSummary,
   RepertoireSongStat,
   Setlist,
+  SetlistRsvp,
+  SongMemberNote,
   WorkspaceMember,
 } from '~~/shared/types'
 import { isBrowserOffline } from '~/utils/offline/network'
@@ -15,6 +17,7 @@ import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
+let hydratePromise: Promise<OfflineSnapshot | null> | null = null
 
 export function useOfflineMode() {
   const offline = useState('worship-offline', () => isBrowserOffline())
@@ -51,7 +54,41 @@ export function useOfflineLibraryState() {
   const pulseSummary = useState<RepertoirePulseSummary | null>('repertoire-pulse-summary', () => null)
   const pulseSongs = useState<RepertoireSongStat[] | null>('repertoire-pulse-songs', () => null)
   const pulsePeriod = useState<string | null>('repertoire-pulse-period', () => null)
-  return { setlists, members, pulseSummary, pulseSongs, pulsePeriod }
+  const notes = useState<Record<string, SongMemberNote>>('offline-song-notes', () => ({}))
+  const rsvps = useState<Record<string, SetlistRsvp[]>>('offline-setlist-rsvps', () => ({}))
+  const songsComplete = useState('offline-songs-complete', () => false)
+  const setlistsComplete = useState('offline-setlists-complete', () => false)
+  return {
+    setlists,
+    members,
+    pulseSummary,
+    pulseSongs,
+    pulsePeriod,
+    notes,
+    rsvps,
+    songsComplete,
+    setlistsComplete,
+  }
+}
+
+/** Один локальный hydrate на сессию: страницы ждут его, сеть для этого не нужна. */
+export function ensureOfflineCache(): Promise<OfflineSnapshot | null> {
+  if (!import.meta.client) return Promise.resolve(null)
+  if (!hydratePromise) {
+    hydratePromise = (async () => {
+      const auth = useAuthStore()
+      if (!auth.user) {
+        hydratePromise = null
+        return null
+      }
+      return hydrateOfflineSnapshot(auth.user.id)
+    })()
+  }
+  return hydratePromise
+}
+
+export function resetOfflineCacheHydration() {
+  hydratePromise = null
 }
 
 export async function hydrateOfflineSnapshot(userId: string): Promise<OfflineSnapshot | null> {
@@ -70,8 +107,34 @@ export async function hydrateOfflineSnapshot(userId: string): Promise<OfflineSna
   for (const setlist of snapshot.setlistDetails) rememberSetlist(setlist)
 
   const library = useOfflineLibraryState()
-  if (!library.setlists.value.length) library.setlists.value = snapshot.setlists
+  const detailCounts = new Map(snapshot.setlistDetails.map((item) => [item.id, item.items.length]))
+  const setlistsWithCounts = snapshot.setlists.map((item) => (
+    typeof item.itemCount === 'number'
+      ? item
+      : { ...item, itemCount: detailCounts.get(item.id) ?? item.itemCount }
+  ))
+  if (!library.setlists.value.length) {
+    library.setlists.value = setlistsWithCounts
+  } else {
+    library.setlists.value = library.setlists.value.map((item) => (
+      typeof item.itemCount === 'number'
+        ? item
+        : { ...item, itemCount: detailCounts.get(item.id) ?? item.itemCount }
+    ))
+  }
   if (!library.members.value.length) library.members.value = snapshot.members
+  if (!Object.keys(library.notes.value).length && snapshot.notes?.length) {
+    library.notes.value = Object.fromEntries(snapshot.notes.map((note) => [note.songId, note]))
+  }
+  if (!Object.keys(library.rsvps.value).length && snapshot.rsvps?.length) {
+    const grouped: Record<string, SetlistRsvp[]> = {}
+    for (const rsvp of snapshot.rsvps) {
+      grouped[rsvp.setlistId] = [...(grouped[rsvp.setlistId] ?? []), rsvp]
+    }
+    library.rsvps.value = grouped
+  }
+  if (snapshot.songsComplete) library.songsComplete.value = true
+  if (snapshot.setlistsComplete) library.setlistsComplete.value = true
 
   const upcoming = useState<import('~~/shared/types').SetlistWithItems | null>(
     'setlists-upcoming-cache',
@@ -87,6 +150,9 @@ export async function hydrateOfflineSnapshot(userId: string): Promise<OfflineSna
   }
   if (!library.pulseSongs.value && snapshot.pulseSongs) {
     library.pulseSongs.value = snapshot.pulseSongs
+  }
+  if (!library.pulsePeriod.value && snapshot.pulsePeriod) {
+    library.pulsePeriod.value = snapshot.pulsePeriod
   }
 
   return snapshot
@@ -124,6 +190,10 @@ export async function persistOfflineSnapshot() {
     setlistDetails: Object.values(setlistById.value),
     upcomingId: upcoming.value?.id ?? null,
     members: library.members.value,
+    notes: Object.values(library.notes.value),
+    rsvps: Object.values(library.rsvps.value).flat(),
+    songsComplete: library.songsComplete.value,
+    setlistsComplete: library.setlistsComplete.value,
     pulseSummary: library.pulseSummary.value,
     pulseSongs: library.pulseSongs.value,
     pulsePeriod: library.pulsePeriod.value,
@@ -136,5 +206,10 @@ export async function clearOfflineLibrary(userId?: string | null) {
   const library = useOfflineLibraryState()
   library.setlists.value = []
   library.members.value = []
+  library.notes.value = {}
+  library.rsvps.value = {}
+  library.songsComplete.value = false
+  library.setlistsComplete.value = false
+  resetOfflineCacheHydration()
   if (userId) await clearOfflineSnapshot(userId)
 }

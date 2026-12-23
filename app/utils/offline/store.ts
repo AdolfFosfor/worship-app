@@ -2,8 +2,10 @@ import type {
   RepertoirePulseSummary,
   RepertoireSongStat,
   Setlist,
+  SetlistRsvp,
   SetlistWithItems,
   Song,
+  SongMemberNote,
   Workspace,
   WorkspaceMember,
 } from '~~/shared/types'
@@ -21,6 +23,10 @@ export interface OfflineSnapshot {
   setlistDetails: SetlistWithItems[]
   upcomingId: string | null
   members: WorkspaceMember[]
+  notes: SongMemberNote[]
+  rsvps: SetlistRsvp[]
+  songsComplete: boolean
+  setlistsComplete: boolean
   pulseSummary: RepertoirePulseSummary | null
   pulseSongs: RepertoireSongStat[] | null
   pulsePeriod: string | null

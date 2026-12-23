@@ -2,6 +2,13 @@ import type { DbSongMemberNote, SongMemberNote, SongSectionNotes } from '~~/shar
 import { mapSongMemberNote } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
+import {
+  ensureOfflineCache,
+  scheduleOfflinePersist,
+  useOfflineLibraryState,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
 
 function pruneSectionNotes(notes: SongSectionNotes): SongSectionNotes {
   const out: SongSectionNotes = {}
@@ -33,6 +40,15 @@ export function useSongMemberNote(songId: MaybeRefOrGetter<string>) {
 
     loading.value = true
     error.value = null
+    await ensureOfflineCache()
+    const cached = useOfflineLibraryState().notes.value[id] ?? null
+    if (cached) note.value = cached
+    if (isBrowserOffline()) {
+      note.value = cached
+      useOfflineMode().markServingLocal()
+      loading.value = false
+      return note.value
+    }
     try {
       const supabase = getSupabaseBrowserClient()
       const { data, error: qError } = await supabase
@@ -43,8 +59,23 @@ export function useSongMemberNote(songId: MaybeRefOrGetter<string>) {
         .maybeSingle()
       if (qError) throw qError
       note.value = data ? mapSongMemberNote(data as DbSongMemberNote) : null
+      const library = useOfflineLibraryState()
+      if (note.value) {
+        library.notes.value = { ...library.notes.value, [id]: note.value }
+      } else if (library.notes.value[id]) {
+        library.notes.value = Object.fromEntries(
+          Object.entries(library.notes.value).filter(([songId]) => songId !== id),
+        )
+      }
+      scheduleOfflinePersist()
       return note.value
     } catch (e) {
+      if (isNetworkFailure(e)) {
+        note.value = useOfflineLibraryState().notes.value[id] ?? note.value
+        useOfflineMode().markServingLocal()
+        error.value = null
+        return note.value
+      }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить заметку'
       throw e
     } finally {

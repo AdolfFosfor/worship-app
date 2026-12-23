@@ -162,6 +162,7 @@ function unbindArmListeners(el: HTMLElement | null) {
 }
 
 async function load(opts?: { quiet?: boolean }) {
+  await ensureOfflineCache()
   const cached = peekSetlist(id.value)
   if (cached) {
     setlist.value = cached

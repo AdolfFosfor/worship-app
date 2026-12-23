@@ -17,10 +17,12 @@ import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 import { useSetlistsRevision } from '~/composables/useSetlists'
-import { isNetworkFailure } from '~/utils/offline/network'
+import { isNetworkFailure, isBrowserOffline } from '~/utils/offline/network'
 import {
+  ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
+  useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
 
@@ -163,6 +165,52 @@ function songMatchesLocal(
   return true
 }
 
+/** Те же правила, что `song_activity_ids`: только прошедшие опубликованные служения. */
+function localActivitySongIds(kinds: SongLibraryFilters['activity']): Set<string> {
+  const today = localTodayKey()
+  const plays = new Map<string, string[]>()
+  for (const setlist of Object.values(useSetlistCache().setlistById.value)) {
+    if (setlist.status !== 'published' || setlist.serviceDate >= today) continue
+    const seen = new Set<string>()
+    for (const item of setlist.items) {
+      const songId = item.songId || item.song.id
+      if (seen.has(songId)) continue
+      seen.add(songId)
+      const dates = plays.get(songId) ?? []
+      dates.push(setlist.serviceDate)
+      plays.set(songId, dates)
+    }
+  }
+
+  const yearAgo = shiftLocalDate(today, -365)
+  const staleFirstBefore = shiftLocalDate(today, -90)
+  const staleLastBefore = shiftLocalDate(today, -60)
+  const matched = new Set<string>()
+  for (const [songId, dates] of plays) {
+    const sorted = [...dates].sort()
+    const first = sorted[0]!
+    const last = sorted[sorted.length - 1]!
+    const count12m = dates.filter((date) => date >= yearAgo).length
+    const frequent = kinds.includes('frequent') && count12m >= 3
+    const isNew = kinds.includes('new') && first >= yearAgo && first < today
+    const stale = kinds.includes('stale')
+      && dates.length >= 2
+      && first < staleFirstBefore
+      && last <= staleLastBefore
+    if (frequent || isNew || stale) matched.add(songId)
+  }
+  return matched
+}
+
+function shiftLocalDate(today: string, days: number): string {
+  const [year, month, day] = today.split('-').map(Number)
+  const date = new Date(year!, (month ?? 1) - 1, (day ?? 1) + days)
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
 async function localSongs(workspaceId: string): Promise<Song[]> {
   const { songById } = useSongCache()
   let songs = Object.values(songById.value).filter((song) => song.workspaceId === workspaceId)
@@ -232,6 +280,30 @@ export function useSongs() {
     const showLoading = !opts?.quiet
     if (showLoading) loading.value = true
     error.value = null
+    await ensureOfflineCache()
+    const libraryState = useOfflineLibraryState()
+    if (libraryState.songsComplete.value && (!filters.activity.length || isBrowserOffline())) {
+      const library = await localSongs(workspace.workspace.id)
+      if (library.length) {
+        const activityIds = filters.activity.length
+          ? localActivitySongIds(filters.activity)
+          : null
+        songs.value = library
+          .filter((song) => songMatchesLocal(song, search, filters))
+          .filter((song) => !activityIds || activityIds.has(song.id))
+          .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
+        if (isBrowserOffline()) {
+          useOfflineMode().markServingLocal()
+          if (showLoading) loading.value = false
+          return songs.value
+        }
+        if (!opts?.quiet) {
+          if (showLoading) loading.value = false
+          void fetchSongs(query, { quiet: true })
+          return songs.value
+        }
+      }
+    }
     try {
       const supabase = getSupabaseBrowserClient()
       let q = supabase
@@ -283,6 +355,9 @@ export function useSongs() {
       if (gen !== fetchSeq) return songs.value
       songs.value = ((data ?? []) as DbSong[]).map(mapSong)
       rememberSongs(songs.value)
+      if (!search && !filters.types.length && !filters.themes.length && !filters.keys.length && !filters.tempos.length && !filters.timeSignatures.length && !filters.activity.length) {
+        useOfflineLibraryState().songsComplete.value = true
+      }
       useOfflineMode().markNetworkOk()
       scheduleOfflinePersist()
       return songs.value
@@ -291,8 +366,12 @@ export function useSongs() {
       if (isNetworkFailure(e) && workspace.workspace) {
         const library = await localSongs(workspace.workspace.id)
         if (library.length) {
+          const activityIds = filters.activity.length
+            ? localActivitySongIds(filters.activity)
+            : null
           const cached = library
             .filter((song) => songMatchesLocal(song, search, filters))
+            .filter((song) => !activityIds || activityIds.has(song.id))
             .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
           songs.value = cached
           rememberSongs(library)
@@ -314,37 +393,58 @@ export function useSongs() {
       facets.value = { themes: [], timeSignatures: [] }
       return facets.value
     }
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase.rpc('song_library_facets', {
-        p_workspace_id: workspace.workspace.id,
-      })
-      if (qError) throw qError
-      const raw = (data ?? {}) as { themes?: unknown; timeSignatures?: unknown }
+
+    const applyLocalFacets = async () => {
+      const cached = await localSongs(workspace.workspace!.id)
+      if (!cached.length) return false
       facets.value = {
-        themes: stringList(raw.themes),
-        timeSignatures: stringList(raw.timeSignatures),
+        themes: [...new Set(cached.flatMap((song) => song.themes))].sort(),
+        timeSignatures: [
+          ...new Set(cached.map((song) => song.timeSignature).filter((value): value is string => Boolean(value))),
+        ].sort(),
       }
+      return true
+    }
+
+    await ensureOfflineCache()
+    if (useOfflineLibraryState().songsComplete.value && await applyLocalFacets()) {
+      if (isBrowserOffline()) {
+        useOfflineMode().markServingLocal()
+        return facets.value
+      }
+      void fetchLibraryFacetsFromNetwork(workspace.workspace.id).catch(() => undefined)
+      return facets.value
+    }
+
+    try {
+      await fetchLibraryFacetsFromNetwork(workspace.workspace.id)
       return facets.value
     } catch {
-      const cached = await localSongs(workspace.workspace.id)
-      if (cached.length) {
-        facets.value = {
-          themes: [...new Set(cached.flatMap((song) => song.themes))].sort(),
-          timeSignatures: [
-            ...new Set(cached.map((song) => song.timeSignature).filter((value): value is string => Boolean(value))),
-          ].sort(),
-        }
-        useOfflineMode().markServingLocal()
-      }
+      if (await applyLocalFacets()) useOfflineMode().markServingLocal()
       return facets.value
     }
   }
 
+  async function fetchLibraryFacetsFromNetwork(workspaceId: string) {
+    const supabase = getSupabaseBrowserClient()
+    const { data, error: qError } = await supabase.rpc('song_library_facets', {
+      p_workspace_id: workspaceId,
+    })
+    if (qError) throw qError
+    const raw = (data ?? {}) as { themes?: unknown; timeSignatures?: unknown }
+    facets.value = {
+      themes: stringList(raw.themes),
+      timeSignatures: stringList(raw.timeSignatures),
+    }
+  }
+
   async function getSong(id: string, opts?: { force?: boolean }) {
-    if (!opts?.force) {
-      const cached = peekSong(id)
-      if (cached) return cached
+    await ensureOfflineCache()
+    const cachedNow = peekSong(id)
+    if (cachedNow && (!opts?.force || isBrowserOffline())) {
+      if (isBrowserOffline()) useOfflineMode().markServingLocal()
+      else if (!opts?.force) void getSong(id, { force: true }).catch(() => undefined)
+      return cachedNow
     }
     try {
       const supabase = getSupabaseBrowserClient()

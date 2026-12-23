@@ -13,8 +13,9 @@ import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSession
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
-import { isNetworkFailure } from '~/utils/offline/network'
+import { isNetworkFailure, isBrowserOffline } from '~/utils/offline/network'
 import {
+  ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
   useOfflineLibraryState,
@@ -74,6 +75,26 @@ export function useSetlists() {
   /** Общий кэш ближайшего сета с песнями — без второй «вспышки» пиллов на главной/списке. */
   const upcoming = useState<SetlistWithItems | null>('setlists-upcoming-cache', () => null)
 
+  function withCachedItemCounts(list: Setlist[]) {
+    return list.map((item) => {
+      if (typeof item.itemCount === 'number') return item
+      const detail = peekSetlist(item.id)
+      return detail ? { ...item, itemCount: detail.items.length } : item
+    })
+  }
+
+  function upcomingFromCache(): SetlistWithItems | null | undefined {
+    const library = useOfflineLibraryState()
+    const today = localTodayKey()
+    if (upcoming.value && upcoming.value.serviceDate >= today) return upcoming.value
+    if (!library.setlistsComplete.value && !library.setlists.value.length) return undefined
+    const next = library.setlists.value
+      .filter((item) => item.status === 'published' && item.serviceDate >= today)
+      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))[0]
+    if (!next) return library.setlistsComplete.value ? null : undefined
+    return peekSetlist(next.id) ?? undefined
+  }
+
   async function fetchSetlists(opts?: { quiet?: boolean }) {
     const workspace = useWorkspaceStore()
     if (!workspace.workspace) {
@@ -84,6 +105,22 @@ export function useSetlists() {
     const showLoading = !opts?.quiet
     if (showLoading) loading.value = true
     error.value = null
+    await ensureOfflineCache()
+    const cachedList = withCachedItemCounts(useOfflineLibraryState().setlists.value)
+    if (cachedList.length && (isBrowserOffline() || !opts?.quiet)) {
+      setlists.value = cachedList
+      useOfflineLibraryState().setlists.value = cachedList
+      if (isBrowserOffline()) {
+        useOfflineMode().markServingLocal()
+        if (showLoading) loading.value = false
+        return setlists.value
+      }
+      if (!opts?.quiet) {
+        if (showLoading) loading.value = false
+        void fetchSetlists({ quiet: true })
+        return setlists.value
+      }
+    }
     try {
       const supabase = getSupabaseBrowserClient()
       const { data, error: qError } = await supabase
@@ -122,7 +159,7 @@ export function useSetlists() {
     }
   }
 
-  async function getUpcoming(): Promise<SetlistWithItems | null> {
+  async function getUpcoming(opts?: { quiet?: boolean }): Promise<SetlistWithItems | null> {
     const workspace = useWorkspaceStore()
     if (!workspace.workspace) {
       upcoming.value = null
@@ -132,6 +169,20 @@ export function useSetlists() {
     // Кэш мог пережить смену календарного дня (UTC ≠ локальная дата).
     if (upcoming.value && upcoming.value.serviceDate < today) {
       upcoming.value = null
+    }
+    await ensureOfflineCache()
+    const cachedUpcoming = upcomingFromCache()
+    if (cachedUpcoming !== undefined && (isBrowserOffline() || !opts?.quiet)) {
+      upcoming.value = cachedUpcoming
+      if (cachedUpcoming) warmSetlistSession(cachedUpcoming)
+      if (isBrowserOffline()) {
+        useOfflineMode().markServingLocal()
+        return upcoming.value
+      }
+      if (!opts?.quiet) {
+        void getUpcoming({ quiet: true }).catch(() => undefined)
+        return upcoming.value
+      }
     }
     try {
       const supabase = getSupabaseBrowserClient()
@@ -170,15 +221,17 @@ export function useSetlists() {
         warmSetlistSession(upcoming.value)
         return upcoming.value
       }
-      const cached = useOfflineLibraryState().setlists.value
-        .filter((item) => item.status === 'published' && item.serviceDate >= today)
-        .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))[0]
-      const detail = cached ? peekSetlist(cached.id) : null
-      if (detail) {
-        upcoming.value = detail
+      const cached = upcomingFromCache()
+      if (cached) {
+        upcoming.value = cached
         useOfflineMode().markServingLocal()
-        warmSetlistSession(detail)
-        return detail
+        warmSetlistSession(cached)
+        return cached
+      }
+      if (cached === null) {
+        upcoming.value = null
+        useOfflineMode().markServingLocal()
+        return null
       }
       throw e
     }
@@ -188,13 +241,13 @@ export function useSetlists() {
     id: string,
     opts?: { force?: boolean },
   ): Promise<SetlistWithItems> {
-    if (!opts?.force) {
-      if (upcoming.value?.id === id) {
-        warmSetlistSession(upcoming.value)
-        return upcoming.value
-      }
-      const cached = peekSetlist(id)
-      if (cached) return cached
+    await ensureOfflineCache()
+    const cachedNow = peekSetlist(id) ?? (upcoming.value?.id === id ? upcoming.value : null)
+    if (cachedNow && (!opts?.force || isBrowserOffline())) {
+      if (isBrowserOffline()) useOfflineMode().markServingLocal()
+      else if (!opts?.force) void getSetlist(id, { force: true }).catch(() => undefined)
+      warmSetlistSession(cachedNow)
+      return cachedNow
     }
 
     try {

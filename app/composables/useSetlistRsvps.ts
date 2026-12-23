@@ -2,8 +2,13 @@ import type { DbSetlistRsvp, SetlistRsvp, SetlistRsvpStatus } from '~~/shared/ty
 import { mapSetlistRsvp } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
-import { isNetworkFailure } from '~/utils/offline/network'
-import { useOfflineMode } from '~/composables/useOfflineMode'
+import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
+import {
+  ensureOfflineCache,
+  scheduleOfflinePersist,
+  useOfflineLibraryState,
+  useOfflineMode,
+} from '~/composables/useOfflineMode'
 
 export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
   const rsvps = ref<SetlistRsvp[]>([])
@@ -11,15 +16,32 @@ export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
   const error = ref<string | null>(null)
   const saving = ref(false)
 
-  async function fetchRsvps() {
+  async function fetchRsvps(opts?: { quiet?: boolean }) {
     const id = toValue(setlistId)
     if (!id) {
       rsvps.value = []
       return []
     }
 
-    loading.value = true
+    if (!opts?.quiet) loading.value = true
     error.value = null
+    await ensureOfflineCache()
+    const libraryState = useOfflineLibraryState()
+    const cached = libraryState.rsvps.value[id]
+      ?? (libraryState.setlistsComplete.value ? [] : undefined)
+    if (cached) rsvps.value = cached
+    if (cached && (isBrowserOffline() || !opts?.quiet)) {
+      if (isBrowserOffline()) {
+        useOfflineMode().markServingLocal()
+        if (!opts?.quiet) loading.value = false
+        return rsvps.value
+      }
+      if (!opts?.quiet) {
+        loading.value = false
+        void fetchRsvps({ quiet: true })
+        return rsvps.value
+      }
+    }
     try {
       const supabase = getSupabaseBrowserClient()
       const { data, error: qError } = await supabase
@@ -28,9 +50,13 @@ export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
         .eq('setlist_id', id)
       if (qError) throw qError
       rsvps.value = ((data ?? []) as DbSetlistRsvp[]).map(mapSetlistRsvp)
+      const library = useOfflineLibraryState()
+      library.rsvps.value = { ...library.rsvps.value, [id]: rsvps.value }
+      scheduleOfflinePersist()
       return rsvps.value
     } catch (e) {
       if (isNetworkFailure(e)) {
+        rsvps.value = useOfflineLibraryState().rsvps.value[id] ?? rsvps.value
         useOfflineMode().markServingLocal()
         error.value = null
         return rsvps.value

@@ -2,8 +2,9 @@ import type { DbWorkspaceMember, MemberRole, WorkspaceMember } from '~~/shared/t
 import { mapMember } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
-import { isNetworkFailure } from '~/utils/offline/network'
+import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
 import {
+  ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
   useOfflineLibraryState,
@@ -29,6 +30,23 @@ export function useMembers() {
 
     if (!opts?.quiet) loading.value = true
     error.value = null
+    await ensureOfflineCache()
+    if (!members.value.length && cachedMembers.value.length) {
+      members.value = [...cachedMembers.value]
+    }
+    if (cachedMembers.value.length && (isBrowserOffline() || !opts?.quiet)) {
+      members.value = [...cachedMembers.value]
+      if (isBrowserOffline()) {
+        useOfflineMode().markServingLocal()
+        if (!opts?.quiet) loading.value = false
+        return members.value
+      }
+      if (!opts?.quiet) {
+        loading.value = false
+        void fetchMembers({ quiet: true })
+        return members.value
+      }
+    }
     try {
       const supabase = getSupabaseBrowserClient()
       const { data, error: qError } = await supabase

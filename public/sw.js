@@ -1,5 +1,5 @@
-/* Оболочка приложения: онлайн всегда сеть, офлайн — последний удачный ответ. */
-const CACHE = 'worship-shell-v1'
+/* Оболочка: HTML всегда с сети, пока она есть. Хэшированные ассеты можно брать из кэша. */
+const CACHE = 'worship-shell-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting())
@@ -18,7 +18,12 @@ function shouldHandle(request, url) {
   if (url.origin !== self.location.origin) return false
   if (url.pathname === '/sw.js') return false
   if (url.pathname.startsWith('/api/')) return false
+  if (url.pathname.startsWith('/_nuxt/builds/')) return false
   return true
+}
+
+function isHashedAsset(url) {
+  return url.pathname.startsWith('/_nuxt/') && !url.pathname.startsWith('/_nuxt/builds/')
 }
 
 async function putCache(request, response) {
@@ -46,6 +51,21 @@ self.addEventListener('fetch', (event) => {
   if (!shouldHandle(request, url)) return
 
   event.respondWith((async () => {
+    if (isHashedAsset(url)) {
+      const cached = await fromCache(request)
+      const network = fetch(request).then(async (response) => {
+        await putCache(request, response)
+        return response
+      }).catch(() => null)
+      if (cached) {
+        void network
+        return cached
+      }
+      const fresh = await network
+      if (fresh) return fresh
+      throw new Error('asset unavailable')
+    }
+
     try {
       const response = await fetch(request)
       await putCache(request, response)

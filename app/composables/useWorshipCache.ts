@@ -21,7 +21,7 @@ export function useSongCache() {
       if (next[song.id] === song) continue
       // Не откатывать свежий updateSong вложенным song из сет-листа
       const prev = next[song.id]
-      if (prev && prev.updatedAt > song.updatedAt) continue
+      if (prev && prev.updatedAt >= song.updatedAt) continue
       next[song.id] = song
       changed = true
     }

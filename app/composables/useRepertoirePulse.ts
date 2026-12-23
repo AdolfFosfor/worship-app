@@ -15,13 +15,16 @@ import { mapPulseSummary, mapSongDetail, mapSongStat } from '~/utils/repertoire/
 import { localTodayKey } from '~/utils/dates'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
-import { isNetworkFailure } from '~/utils/offline/network'
+import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
 import {
+  ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
+  useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
 import { useAuthStore } from '~/stores/auth'
+import { buildLocalRepertoirePulse } from '~/utils/offline/pulse'
 
 /** KeepAlive / мутации сетов — перезагрузка pulse. */
 export function useRepertoirePulseRevision() {
@@ -101,7 +104,25 @@ export function useRepertoirePulse() {
       return null
     }
 
+    await ensureOfflineCache()
     if (summary.value && cacheMatches(nextPeriod) && !opts?.force) return summary.value
+    const localPulse = () => {
+      const built = buildLocalRepertoirePulse(nextPeriod)
+      if (!built) return null
+      summary.value = built.summary
+      songs.value = built.songs
+      period.value = nextPeriod
+      cachedPeriod.value = nextPeriod
+      scheduleOfflinePersist()
+      return built.summary
+    }
+    if (isBrowserOffline()) {
+      const local = (summary.value && cacheMatches(nextPeriod) ? summary.value : null) ?? localPulse()
+      if (local) {
+        useOfflineMode().markServingLocal()
+        return local
+      }
+    }
 
     loadingSummary.value = true
     error.value = null
@@ -123,10 +144,11 @@ export function useRepertoirePulse() {
       if (isNetworkFailure(e)) {
         const auth = useAuthStore()
         if (!summary.value && auth.user) await hydrateOfflineSnapshot(auth.user.id)
-        if (summary.value) {
+        const local = (summary.value && cacheMatches(nextPeriod) ? summary.value : null) ?? localPulse()
+        if (local) {
           useOfflineMode().markServingLocal()
           error.value = null
-          return summary.value
+          return local
         }
       }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить пульс репертуара'
@@ -144,7 +166,25 @@ export function useRepertoirePulse() {
       return []
     }
 
+    await ensureOfflineCache()
     if (songs.value && cacheMatches(nextPeriod) && !opts?.force) return songs.value
+    const localPulseSongs = () => {
+      const built = buildLocalRepertoirePulse(nextPeriod)
+      if (!built) return null
+      summary.value = built.summary
+      songs.value = built.songs
+      period.value = nextPeriod
+      cachedPeriod.value = nextPeriod
+      scheduleOfflinePersist()
+      return built.songs
+    }
+    if (isBrowserOffline()) {
+      const local = (songs.value && cacheMatches(nextPeriod) ? songs.value : null) ?? localPulseSongs()
+      if (local) {
+        useOfflineMode().markServingLocal()
+        return local
+      }
+    }
 
     loadingSongs.value = true
     error.value = null
@@ -167,10 +207,11 @@ export function useRepertoirePulse() {
       if (isNetworkFailure(e)) {
         const auth = useAuthStore()
         if (!songs.value && auth.user) await hydrateOfflineSnapshot(auth.user.id)
-        if (songs.value) {
+        const local = (songs.value && cacheMatches(nextPeriod) ? songs.value : null) ?? localPulseSongs()
+        if (local) {
           useOfflineMode().markServingLocal()
           error.value = null
-          return songs.value
+          return local
         }
       }
       error.value = e instanceof Error ? e.message : 'Не удалось загрузить статистику песен'
@@ -191,12 +232,57 @@ export function useRepertoirePulse() {
     ])
   }
 
+  function songDetailFromCache(songId: string): RepertoireSongDetail | null {
+    const library = useOfflineLibraryState()
+    if (!library.setlistsComplete.value) return null
+    const today = localTodayKey()
+    const song = useSongCache().peekSong(songId)
+    const stat = songs.value?.find((item) => item.songId === songId)
+    const performances = Object.values(useSetlistCache().setlistById.value)
+      .filter((setlist) =>
+        setlist.status === 'published'
+        && setlist.serviceDate < today
+        && setlist.items.some((item) => item.songId === songId || item.song.id === songId),
+      )
+      .map((setlist) => ({
+        setlistId: setlist.id,
+        setlistTitle: setlist.title,
+        serviceDate: setlist.serviceDate,
+      }))
+      .sort((a, b) => b.serviceDate.localeCompare(a.serviceDate))
+    if (!song && !stat && !performances.length) return null
+
+    const monthlyMap = new Map<string, number>()
+    for (const play of performances) {
+      const ym = play.serviceDate.slice(0, 7)
+      monthlyMap.set(ym, (monthlyMap.get(ym) ?? 0) + 1)
+    }
+    const dates = performances.map((play) => play.serviceDate).sort()
+    return {
+      songId,
+      title: song?.title ?? stat?.title ?? performances[0]?.setlistTitle ?? '',
+      totalAll: performances.length,
+      firstDate: dates[0] ?? null,
+      lastDate: dates[dates.length - 1] ?? null,
+      performances,
+      monthly: [...monthlyMap.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([ym, count]) => ({ ym, c: count })),
+    }
+  }
+
   async function fetchSongDetail(songId: string): Promise<RepertoireSongDetail | null> {
     const workspace = useWorkspaceStore()
     if (!workspace.workspace) return null
 
     loadingDetail.value = true
     try {
+      await ensureOfflineCache()
+      if (isBrowserOffline()) {
+        const cached = songDetailFromCache(songId)
+        if (cached) useOfflineMode().markServingLocal()
+        return cached
+      }
       const supabase = getSupabaseBrowserClient()
       const { data, error: qError } = await supabase.rpc('repertoire_song_detail', {
         p_workspace_id: workspace.workspace.id,
@@ -206,6 +292,14 @@ export function useRepertoirePulse() {
       if (qError) throw qError
       if (!data) return null
       return mapSongDetail(data as DbRepertoireSongDetail)
+    } catch (e) {
+      if (!isNetworkFailure(e)) throw e
+      const cached = songDetailFromCache(songId)
+      if (cached) {
+        useOfflineMode().markServingLocal()
+        return cached
+      }
+      throw e
     } finally {
       loadingDetail.value = false
     }

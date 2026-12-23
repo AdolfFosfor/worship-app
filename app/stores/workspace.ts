@@ -15,8 +15,9 @@ import { mapMember, mapWorkspace } from '~/utils/mappers'
 import { readActiveWorkspaceId, writeActiveWorkspaceId } from '~/utils/activeWorkspace'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { resolveAuthDisplayName, useAuthStore } from '~/stores/auth'
-import { isNetworkFailure } from '~/utils/offline/network'
+import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
 import {
+  ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
   useOfflineMode,
@@ -73,6 +74,20 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     if (!options?.quiet) loading.value = true
     error.value = null
+    await ensureOfflineCache()
+    if (workspace.value && membership.value) {
+      if (isBrowserOffline()) {
+        useOfflineMode().markServingLocal()
+        if (!options?.quiet) loading.value = false
+        return { workspace: workspace.value, membership: membership.value }
+      }
+      // Повторный вход: сразу отдаём сохранённую команду, сеть догоняет фоном.
+      if (!options?.quiet) {
+        loading.value = false
+        void loadCurrent({ quiet: true }).catch(() => undefined)
+        return { workspace: workspace.value, membership: membership.value }
+      }
+    }
     try {
       const supabase = getSupabaseBrowserClient()
       // Newest first — invite join should win over an older empty team
