@@ -1,5 +1,5 @@
 /* Оболочка из кэша сразу, сеть обновляет её в фоне. Без сети Mini App открывается из сохранённого HTML. */
-const CACHE = 'worship-shell-v3'
+const CACHE = 'worship-shell-v4'
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -21,12 +21,15 @@ function shouldHandle(request, url) {
   if (url.origin !== self.location.origin) return false
   if (url.pathname === '/sw.js') return false
   if (url.pathname.startsWith('/api/')) return false
-  if (url.pathname.startsWith('/_nuxt/builds/')) return false
   return true
 }
 
 function isHashedAsset(url) {
   return url.pathname.startsWith('/_nuxt/') && !url.pathname.startsWith('/_nuxt/builds/')
+}
+
+function isBuildProbe(url) {
+  return url.pathname.startsWith('/_nuxt/builds/')
 }
 
 function shellFingerprint(html) {
@@ -115,6 +118,23 @@ async function refreshNavigation(request) {
   return fresh
 }
 
+self.addEventListener('message', (event) => {
+  const data = event.data
+  if (!data || data.type !== 'worship-cache-routes' || !Array.isArray(data.paths)) return
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    await Promise.all(data.paths.map(async (path) => {
+      if (typeof path !== 'string' || !path.startsWith('/')) return
+      try {
+        const response = await fetch(path, { cache: 'no-cache' })
+        if (response.ok) await cache.put(path, response)
+      } catch {
+        // Оболочка для маршрута доберётся при следующем онлайн-заходе.
+      }
+    }))
+  })())
+})
+
 self.addEventListener('fetch', (event) => {
   const request = event.request
   const url = new URL(request.url)
@@ -136,9 +156,27 @@ self.addEventListener('fetch', (event) => {
     if (isHashedAsset(url)) {
       const cached = await fromCache(request)
       if (cached) return cached
-      const fresh = await fetch(request)
-      await putCache(request, fresh)
-      return fresh
+      try {
+        const fresh = await fetch(request)
+        await putCache(request, fresh)
+        return fresh
+      } catch (error) {
+        const fallback = await fromCache(request)
+        if (fallback) return fallback
+        throw error
+      }
+    }
+
+    if (isBuildProbe(url)) {
+      try {
+        const fresh = await fetch(request)
+        await putCache(request, fresh)
+        return fresh
+      } catch (error) {
+        const cached = await fromCache(request)
+        if (cached) return cached
+        throw error
+      }
     }
 
     const cached = await fromCache(request)

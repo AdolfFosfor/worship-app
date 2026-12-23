@@ -95,7 +95,10 @@ async function restoreTelegramSessionInner(options: {
   prepareTelegramLaunchParams()
 
   // Без сети remint и getUser только задерживают уже сохранённую сессию.
-  if (isBrowserOffline()) return auth.isAuthenticated
+  if (isBrowserOffline()) {
+    if (!auth.isAuthenticated) auth.restorePersistedSession()
+    return auth.isAuthenticated
+  }
 
   const inTelegram = telegram.isTelegramEnvironment.value
   const mocked = telegram.isMocked.value

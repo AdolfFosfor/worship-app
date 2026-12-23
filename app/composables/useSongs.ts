@@ -17,12 +17,13 @@ import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 import { useSetlistsRevision } from '~/composables/useSetlists'
-import { isNetworkFailure, isBrowserOffline } from '~/utils/offline/network'
+import { isNetworkFailure, isBrowserOffline, withNetworkTimeout } from '~/utils/offline/network'
 import {
   ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
   assertWritable,
+  shouldServeLocalCache,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
@@ -439,37 +440,43 @@ export function useSongs() {
     }
   }
 
+  async function readLocalSong(id: string) {
+    const cached = peekSong(id)
+    if (cached) return cached
+    const workspace = useWorkspaceStore()
+    if (!workspace.workspace) return null
+    const songs = await localSongs(workspace.workspace.id)
+    const found = songs.find((song) => song.id === id) ?? null
+    if (found) rememberSong(found)
+    return found
+  }
+
   async function getSong(id: string, opts?: { force?: boolean }) {
     await ensureOfflineCache()
-    const cachedNow = peekSong(id)
-    if (cachedNow && (!opts?.force || isBrowserOffline())) {
-      if (isBrowserOffline()) useOfflineMode().markServingLocal()
+    const cachedNow = await readLocalSong(id)
+    const serveLocal = shouldServeLocalCache()
+    if (cachedNow && (!opts?.force || serveLocal)) {
+      if (serveLocal) useOfflineMode().markServingLocal()
       else if (!opts?.force) void getSong(id, { force: true }).catch(() => undefined)
       return cachedNow
     }
     try {
       const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase.from('songs').select('*').eq('id', id).single()
+      const query = supabase.from('songs').select('*').eq('id', id).single()
+      const { data, error: qError } = await withNetworkTimeout(
+        Promise.resolve(query),
+        cachedNow ? 3500 : 10000,
+      )
       if (qError) throw qError
       const song = mapSong(data as DbSong)
       rememberSong(song)
       scheduleOfflinePersist()
       return song
     } catch (e) {
-      const cached = peekSong(id)
-      if (cached && isNetworkFailure(e)) {
+      const cached = await readLocalSong(id)
+      if (cached && (isNetworkFailure(e) || shouldServeLocalCache())) {
         useOfflineMode().markServingLocal()
         return cached
-      }
-      const workspace = useWorkspaceStore()
-      if (workspace.workspace && isNetworkFailure(e)) {
-        const songs = await localSongs(workspace.workspace.id)
-        const found = songs.find((song) => song.id === id)
-        if (found) {
-          rememberSong(found)
-          useOfflineMode().markServingLocal()
-          return found
-        }
       }
       throw e
     }

@@ -103,8 +103,8 @@ export const useAuthStore = defineStore('auth', () => {
 
         if (unsubscribe) unsubscribe()
         const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
-          // Офлайн refresh может снять сессию, хотя локальный просмотр ещё нужен.
-          if (!next && isBrowserOffline() && session.value) return
+          // Refresh без сети не должен закрывать локальный просмотр.
+          if (!next && restorePersistedSession()) return
           session.value = next
           user.value = mapUser(next?.user ?? null)
         })
@@ -331,6 +331,14 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function restorePersistedSession() {
+    const persisted = readPersistedAuthSession()
+    if (!persisted?.access_token || !persisted.user?.id) return false
+    session.value = persisted as Session
+    user.value = mapUser(persisted.user as User)
+    return Boolean(session.value && user.value)
+  }
+
   const isAuthenticated = computed(() => Boolean(session.value && user.value))
   const displayLabel = computed(() => {
     if (!user.value) return ''
@@ -346,6 +354,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     displayLabel,
     init,
+    restorePersistedSession,
     refreshUser,
     signInWithTelegram,
     signInWithEmail,

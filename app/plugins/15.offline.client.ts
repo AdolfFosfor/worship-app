@@ -1,3 +1,4 @@
+import { watch } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 import {
@@ -5,13 +6,15 @@ import {
   useOfflineMode,
 } from '~/composables/useOfflineMode'
 import { prefetchWorkspaceLibrary } from '~/utils/offline/prefetch'
+import { preloadOfflineRoutes } from '~/utils/offline/routes'
 
 function scheduleBackgroundPrefetch() {
   const run = () => {
     const auth = useAuthStore()
     const workspace = useWorkspaceStore()
-    if (!auth.user || !workspace.workspace) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    void preloadOfflineRoutes()
+    if (!auth.user || !workspace.workspace) return
     void prefetchWorkspaceLibrary()
   }
 
@@ -38,6 +41,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   }
   const onOnline = () => {
     offline.syncOfflineFlag()
+    void preloadOfflineRoutes()
     void prefetchWorkspaceLibrary().then(() => {
       offline.markNetworkOk()
     })
@@ -45,6 +49,15 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   window.addEventListener('offline', onOffline)
   window.addEventListener('online', onOnline)
+
+  const workspace = useWorkspaceStore()
+  watch(
+    () => workspace.workspace?.id,
+    (id) => {
+      if (!id) return
+      scheduleBackgroundPrefetch()
+    },
+  )
 
   nuxtApp.hook('app:mounted', () => {
     scheduleBackgroundPrefetch()

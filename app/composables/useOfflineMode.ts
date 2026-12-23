@@ -51,6 +51,11 @@ export function useOfflineMode() {
   }
 }
 
+/** Читать кэш сразу: нет сети или уже показана локальная версия. */
+export function shouldServeLocalCache(): boolean {
+  return isLocalViewOnly()
+}
+
 /** Локальная версия сейчас только читает сохранённые данные. */
 export function isLocalViewOnly(): boolean {
   if (!import.meta.client) return false

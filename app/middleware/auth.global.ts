@@ -19,6 +19,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     to.meta.public === true
 
   // Сессия пропала в TMA — восстановить до редиректа на /login
+  if (!auth.isAuthenticated && !isPublic) {
+    auth.restorePersistedSession()
+  }
+
   if (!auth.isAuthenticated && !isPublic && telegram.isTelegramEnvironment.value) {
     await restoreTelegramSession({ wait: true, remint: true })
   }

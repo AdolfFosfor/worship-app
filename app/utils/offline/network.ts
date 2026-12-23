@@ -11,7 +11,24 @@ export function isNetworkFailure(error: unknown): boolean {
       : typeof error === 'object' && error && 'message' in error
         ? String((error as { message?: unknown }).message ?? '')
         : String(error ?? '')
-  return /failed to fetch|networkerror|network request failed|load failed|fetch failed|offline|timeout|econn|enotfound/i.test(
+  return /failed to fetch|networkerror|network request failed|load failed|fetch failed|offline|timeout|econn|enotfound|network/i.test(
     message,
   )
+}
+
+/** Сеть в Mini App может висеть, даже когда список уже открыт из кэша. */
+export function withNetworkTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }

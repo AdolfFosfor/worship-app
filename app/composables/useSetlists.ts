@@ -13,15 +13,17 @@ import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSession
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
-import { isNetworkFailure, isBrowserOffline } from '~/utils/offline/network'
+import { isNetworkFailure, isBrowserOffline, withNetworkTimeout } from '~/utils/offline/network'
 import {
   ensureOfflineCache,
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
   assertWritable,
+  shouldServeLocalCache,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
+import { prefetchWorkspaceLibrary } from '~/utils/offline/prefetch'
 
 type SetlistItemJoinRow = DbSetlistItem & { songs: DbSong | null }
 type SetlistJoinRow = DbSetlist & { setlist_items?: SetlistItemJoinRow[] | null }
@@ -134,6 +136,9 @@ export function useSetlists() {
       useOfflineLibraryState().setlists.value = setlists.value
       useOfflineMode().markNetworkOk()
       scheduleOfflinePersist()
+      if (!useOfflineLibraryState().setlistsComplete.value) {
+        void prefetchWorkspaceLibrary()
+      }
       return setlists.value
     } catch (e) {
       const cached = useOfflineLibraryState().setlists.value
@@ -243,9 +248,18 @@ export function useSetlists() {
     opts?: { force?: boolean },
   ): Promise<SetlistWithItems> {
     await ensureOfflineCache()
-    const cachedNow = peekSetlist(id) ?? (upcoming.value?.id === id ? upcoming.value : null)
-    if (cachedNow && (!opts?.force || isBrowserOffline())) {
-      if (isBrowserOffline()) useOfflineMode().markServingLocal()
+    const readCached = () => peekSetlist(id) ?? (upcoming.value?.id === id ? upcoming.value : null)
+    let cachedNow = readCached()
+    if (!cachedNow) {
+      const auth = useAuthStore()
+      if (auth.user) {
+        await hydrateOfflineSnapshot(auth.user.id)
+        cachedNow = readCached()
+      }
+    }
+    const serveLocal = shouldServeLocalCache()
+    if (cachedNow && (!opts?.force || serveLocal)) {
+      if (serveLocal) useOfflineMode().markServingLocal()
       else if (!opts?.force) void getSetlist(id, { force: true }).catch(() => undefined)
       warmSetlistSession(cachedNow)
       return cachedNow
@@ -253,11 +267,15 @@ export function useSetlists() {
 
     try {
       const supabase = getSupabaseBrowserClient()
-      const { data, error: setlistError } = await supabase
+      const query = supabase
         .from('setlists')
         .select('*, setlist_items(*, songs(*))')
         .eq('id', id)
         .single()
+      const { data, error: setlistError } = await withNetworkTimeout(
+        Promise.resolve(query),
+        cachedNow ? 3500 : 10000,
+      )
       if (setlistError) throw setlistError
 
       const row = data as SetlistJoinRow
@@ -272,9 +290,8 @@ export function useSetlists() {
       scheduleOfflinePersist()
       return result
     } catch (e) {
-      if (!isNetworkFailure(e)) throw e
-      const cached = peekSetlist(id) ?? (upcoming.value?.id === id ? upcoming.value : null)
-      if (cached) {
+      const cached = readCached()
+      if (cached && (isNetworkFailure(e) || shouldServeLocalCache())) {
         useOfflineMode().markServingLocal()
         warmSetlistSession(cached)
         return cached
@@ -282,7 +299,7 @@ export function useSetlists() {
       const auth = useAuthStore()
       if (auth.user) {
         await hydrateOfflineSnapshot(auth.user.id)
-        const hydrated = peekSetlist(id)
+        const hydrated = readCached()
         if (hydrated) {
           useOfflineMode().markServingLocal()
           warmSetlistSession(hydrated)
