@@ -19,7 +19,18 @@ export default defineNuxtConfig({
     routeRules: {
       '/**': {
         headers: {
-          'Cache-Control': 'no-store',
+          // Хранить можно, но онлайн HTML всегда сверяется с сервером.
+          'Cache-Control': 'no-cache',
+        },
+      },
+      '/_nuxt/**': {
+        headers: {
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      },
+      '/_nuxt/builds/**': {
+        headers: {
+          'Cache-Control': 'no-cache',
         },
       },
       '/sw.js': {

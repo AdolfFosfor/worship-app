@@ -46,10 +46,6 @@ export default defineNuxtPlugin((nuxtApp) => {
   window.addEventListener('offline', onOffline)
   window.addEventListener('online', onOnline)
 
-  if ('serviceWorker' in navigator) {
-    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)
-  }
-
   nuxtApp.hook('app:mounted', () => {
     scheduleBackgroundPrefetch()
   })

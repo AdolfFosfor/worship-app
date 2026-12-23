@@ -71,13 +71,35 @@ export const useAuthStore = defineStore('auth', () => {
           return
         }
         const supabase = getSupabaseBrowserClient()
-        const { data } = await supabase.auth.getSession()
-        let nextSession = data.session
-        if (!nextSession && isBrowserOffline()) {
-          nextSession = readPersistedAuthSession() as typeof data.session
+        const persisted = readPersistedAuthSession()
+        // Сохранённая сессия поднимает экран сразу, refresh догоняет следом.
+        if (persisted) {
+          session.value = persisted as typeof session.value
+          user.value = mapUser(persisted.user as Parameters<typeof mapUser>[0])
         }
-        session.value = nextSession
-        user.value = mapUser(nextSession?.user ?? null)
+        if (!persisted || !isBrowserOffline()) {
+          const sessionRead = supabase.auth.getSession()
+          const timed = persisted
+            ? await Promise.race([
+                sessionRead,
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+              ])
+            : await sessionRead
+          if (timed?.data.session) {
+            session.value = timed.data.session
+            user.value = mapUser(timed.data.session.user ?? null)
+          } else if (!session.value && persisted) {
+            session.value = persisted as typeof session.value
+            user.value = mapUser(persisted.user as Parameters<typeof mapUser>[0])
+          }
+          if (persisted && !timed) {
+            void sessionRead.then(({ data }) => {
+              if (!data.session) return
+              session.value = data.session
+              user.value = mapUser(data.session.user ?? null)
+            }).catch(() => undefined)
+          }
+        }
 
         if (unsubscribe) unsubscribe()
         const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {

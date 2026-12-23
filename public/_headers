@@ -1,12 +1,12 @@
 # Cloudflare Pages: last matching rule wins per header.
 # Keep a `/*` rule so Nitro does not append its own fallback.
 
-# SPA HTML / Worker routes — never cache (Telegram WebView is aggressive).
+# SPA HTML можно сохранить для офлайн-старта, онлайн он ревалидируется.
 /
-  Cache-Control: no-store
+  Cache-Control: no-cache
 
 /*
-  Cache-Control: no-store
+  Cache-Control: no-cache
 
 # Hashed Vite assets — safe to cache forever.
 /_nuxt/*

@@ -31,7 +31,12 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   // Browser: never auto-login as mock TG user (id 10001 → empty onboarding).
   // Prefer saved Dev Login email instead.
   if (telegram.isTelegramEnvironment.value) {
-    await restoreTelegramSession({ wait: true, remint: true })
+    // Уже сохранённый вход не ждёт повторный mint: Mini App открывается из кэша.
+    if (auth.isAuthenticated) {
+      void restoreTelegramSession({ wait: false, remint: true })
+    } else {
+      await restoreTelegramSession({ wait: true, remint: true })
+    }
     syncLocaleFromTelegram()
   } else if (Boolean(config.public.allowTelegramDevMock) && telegram.isMocked.value) {
     // Browser mock: owner by default, fkidway via `?devAccount=fkidway`.
