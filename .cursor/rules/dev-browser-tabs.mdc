@@ -1,0 +1,19 @@
+---
+description: В новом чате Worship сразу открывать две дев-вкладки, Cloudflare и базу
+alwaysApply: true
+---
+
+# Рабочие вкладки Worship
+
+В начале каждого нового чата по этому проекту, на первом же ходе, сразу открыть во внутреннем браузере четыре вкладки. Не ждать отдельной просьбы и не открывать лишние.
+
+1. Основной аккаунт: `http://localhost:3000/?devAccount=owner`
+2. Второй аккаунт: `http://localhost:3000/?devAccount=fkidway`
+3. Cloudflare Pages, production deployments: `https://dash.cloudflare.com/0c4789bf51340a4d4c86c80af27869b2/pages/view/worship-app`
+4. База: `https://supabase.com/dashboard/project/rgyzoamdexcvbpwdmpep`
+
+Порт брать тот, на котором реально отвечает именно Worship. Не путать с соседними приложениями.
+
+Уже открытую вкладку с тем же смыслом не дублировать и не закрывать. Если localhost ещё не отвечает, сначала открыть Cloudflare и базу, а две дев-вкладки добавить, когда приложение начнёт отвечать.
+
+Dev-сервер самому не запускать.
