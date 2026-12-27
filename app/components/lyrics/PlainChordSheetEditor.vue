@@ -6,6 +6,7 @@ import {
   normalizePlainSheet,
   parsePlainSheet,
   prepareImportedPlainSheet,
+  stripHolyChordsWrapper,
 } from '~/utils/music/plainChordSheet'
 
 export type PlainSheetImportMeta = {
@@ -46,6 +47,26 @@ const lines = computed(() => parsePlainSheet(props.modelValue))
 
 function onInput(event: Event) {
   emit('update:modelValue', (event.target as HTMLTextAreaElement).value)
+}
+
+function onPaste(event: ClipboardEvent) {
+  const raw = event.clipboardData?.getData('text/plain') ?? ''
+  const stripped = raw ? stripHolyChordsWrapper(raw) : null
+  if (!stripped) return
+  event.preventDefault()
+
+  const el = event.target as HTMLTextAreaElement
+  const value = el.value
+  const before = value.slice(0, el.selectionStart)
+  const after = value.slice(el.selectionEnd)
+  const text = prepareImportedPlainSheet(stripped)
+  if (!before.trim() && !after.trim()) {
+    applyImport(text)
+    return
+  }
+  emit('update:modelValue', before + text + after)
+  const caret = before.length + text.length
+  void nextTick(() => el.setSelectionRange(caret, caret))
 }
 
 function pickPdf() {
@@ -91,7 +112,8 @@ function onSiteImport(result: SiteImportResult) {
 }
 
 function onPasteImport(raw: string) {
-  const text = prepareImportedPlainSheet(normalizePlainSheet(raw) ?? '')
+  const source = stripHolyChordsWrapper(raw) ?? normalizePlainSheet(raw) ?? ''
+  const text = prepareImportedPlainSheet(source)
   if (text) requestImport(text)
 }
 
@@ -188,6 +210,7 @@ async function onFileChange(event: Event) {
         autocapitalize="off"
         enterkeyhint="enter"
         @input="onInput"
+        @paste="onPaste"
       />
     </div>
   </div>

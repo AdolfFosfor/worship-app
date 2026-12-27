@@ -256,6 +256,45 @@ function normalizeLowerMinor(line: string): string {
   })
 }
 
+const HOLYCHORDS_LINK_RE = /^(?:[^:\n]{1,40}:\s*)?https?:\/\/(?:www\.)?holychords\.pro\/\d+\/?$/i
+
+/** Убирает служебные строки HolyChords: «Название Исполнитель» сверху и ссылку снизу. */
+export function stripHolyChordsWrapper(text: string): string | null {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  let end = lines.length
+  while (end > 0 && !lines[end - 1]!.trim()) end--
+  if (!end || !HOLYCHORDS_LINK_RE.test(lines[end - 1]!.trim())) return null
+  const buttonCopy = /^https?:/i.test(lines[end - 1]!.trim())
+  end--
+
+  if (!buttonCopy) {
+    // Ручное выделение: «____», «Исполнитель - Название», «Ссылка на песню: …»
+    for (let i = end - 1; i >= Math.max(0, end - 4); i--) {
+      if (/^\s*_{10,}\s*$/.test(lines[i]!)) {
+        end = i
+        break
+      }
+    }
+  }
+
+  let start = 0
+  if (buttonCopy) {
+    while (start < end && !lines[start]!.trim()) start++
+    const first = lines[start]?.trim() ?? ''
+    const next = lines[start + 1]
+    if (
+      first
+      && next !== undefined
+      && !next.trim()
+      && !first.endsWith(':')
+      && !chordTokens(first).length
+    ) {
+      start++
+    }
+  }
+  return normalizePlainSheet(lines.slice(start, end).join('\n')) ?? ''
+}
+
 /** Приводит импортированный лист к виду, в котором аккорды распознаются. */
 export function prepareImportedPlainSheet(text: string): string {
   const lines: string[] = []
