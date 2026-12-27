@@ -121,6 +121,9 @@ onBeforeUnmount(() => {
             </button>
           </footer>
         </div>
+        <div v-if="$slots.below" class="app-top-sheet__below">
+          <slot name="below" />
+        </div>
       </div>
     </Transition>
   </Teleport>
@@ -252,6 +255,18 @@ onBeforeUnmount(() => {
   line-height: 1.2;
 }
 
+.app-top-sheet__below {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  padding:
+    var(--app-space-3)
+    calc(var(--app-safe-right) + var(--app-page-inline))
+    max(var(--app-space-3), var(--app-safe-bottom))
+    calc(var(--app-safe-left) + var(--app-page-inline));
+  pointer-events: auto;
+}
+
 .app-top-sheet__confirm:disabled {
   opacity: 0.45;
   cursor: default;
@@ -303,12 +318,16 @@ onBeforeUnmount(() => {
 }
 
 .app-top-sheet-enter-active .app-top-sheet__mask,
-.app-top-sheet-leave-active .app-top-sheet__mask {
+.app-top-sheet-leave-active .app-top-sheet__mask,
+.app-top-sheet-enter-active .app-top-sheet__below,
+.app-top-sheet-leave-active .app-top-sheet__below {
   transition: opacity 0.3s ease;
 }
 
 .app-top-sheet-enter-from .app-top-sheet__mask,
-.app-top-sheet-leave-to .app-top-sheet__mask {
+.app-top-sheet-leave-to .app-top-sheet__mask,
+.app-top-sheet-enter-from .app-top-sheet__below,
+.app-top-sheet-leave-to .app-top-sheet__below {
   opacity: 0;
 }
 
@@ -325,6 +344,8 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .app-top-sheet-enter-active .app-top-sheet__mask,
   .app-top-sheet-leave-active .app-top-sheet__mask,
+  .app-top-sheet-enter-active .app-top-sheet__below,
+  .app-top-sheet-leave-active .app-top-sheet__below,
   .app-top-sheet-enter-active .app-top-sheet__panel,
   .app-top-sheet-leave-active .app-top-sheet__panel {
     transition: none;

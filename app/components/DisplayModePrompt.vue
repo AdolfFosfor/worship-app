@@ -103,9 +103,6 @@ async function confirm() {
     :title="t('displayMode.title')"
     expanded
     :dismissable="false"
-    :confirm-label="saving ? t('common.saving') : t('displayMode.confirm')"
-    :confirm-disabled="saving"
-    @confirm="confirm"
   >
     <p class="display-prompt__lead">{{ t('displayMode.lead') }}</p>
 
@@ -172,6 +169,12 @@ async function confirm() {
 
     <p class="display-prompt__note">{{ t('displayMode.note') }}</p>
     <p v-if="failed" class="display-prompt__error" role="alert">{{ t('common.saveFailed') }}</p>
+
+    <template #below>
+      <button type="button" class="display-prompt__confirm" :disabled="saving" @click="confirm">
+        {{ saving ? t('common.saving') : t('displayMode.confirm') }}
+      </button>
+    </template>
   </AppTopSheet>
 </template>
 
@@ -181,6 +184,7 @@ async function confirm() {
   font-size: var(--app-text-sm);
   line-height: 1.4;
   color: var(--app-muted);
+  text-align: center;
 }
 
 .display-prompt__options {
@@ -384,9 +388,31 @@ async function confirm() {
 
 .display-prompt__note {
   margin: 0;
-  font-size: var(--app-text-xs);
+  font-size: var(--app-text-sm);
   line-height: 1.4;
   color: var(--app-muted);
+  text-align: center;
+}
+
+.display-prompt__confirm {
+  display: block;
+  width: 100%;
+  min-height: 2.875rem;
+  border: 0;
+  border-radius: var(--app-radius-lg);
+  background: var(--app-accent);
+  color: var(--app-accent-contrast);
+  font: inherit;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 24%, transparent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.display-prompt__confirm:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .display-prompt__error {
@@ -404,6 +430,21 @@ async function confirm() {
 
 .display-prompt .app-top-sheet__mask {
   cursor: default;
+}
+
+.app-shell .display-prompt .app-top-sheet__panel--expanded {
+  max-height: min(
+    88dvh,
+    calc(var(--app-frame-height, 100lvh) * 0.82),
+    calc(var(--app-frame-height, 100lvh) - 4.5rem - var(--app-safe-bottom))
+  );
+}
+
+.app-shell .display-prompt .app-top-sheet__title {
+  font-size: var(--app-text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-align: center;
 }
 
 .display-prompt .app-top-sheet__body {
