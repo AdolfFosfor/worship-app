@@ -380,6 +380,21 @@ function openSectionNote(payload: { sectionId: string; label: string }) {
   personalNoteOpen.value = true
 }
 
+const desktopPointer = useMediaQuery('(hover: hover) and (pointer: fine)')
+
+watch([personalNoteInput, personalNoteDraft], ([el]) => {
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+}, { flush: 'post' })
+
+function onPersonalNoteEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.shiftKey) return
+  if (!desktopPointer.value && !event.metaKey && !event.ctrlKey) return
+  event.preventDefault()
+  if (!personalNoteSaving.value) void confirmPersonalNote()
+}
+
 async function confirmPersonalNote() {
   try {
     if (personalNoteTarget.value.kind === 'section') {
@@ -674,8 +689,8 @@ const { revealEditable } = useHeaderEditableTitle({
         <textarea
           ref="personalNoteInput"
           v-model="personalNoteDraft"
-          class="app-top-sheet__field app-top-sheet__field--area"
-          rows="6"
+          class="app-top-sheet__field song-view__note-input"
+          rows="2"
           maxlength="2000"
           :placeholder="
             personalNoteTarget.kind === 'section'
@@ -683,8 +698,7 @@ const { revealEditable } = useHeaderEditableTitle({
               : t('song.personalNotePlaceholder')
           "
           enterkeyhint="enter"
-          @keydown.meta.enter.prevent="confirmPersonalNote"
-          @keydown.ctrl.enter.prevent="confirmPersonalNote"
+          @keydown.enter="onPersonalNoteEnter"
         />
       </AppTopSheet>
 
@@ -856,6 +870,13 @@ const { revealEditable } = useHeaderEditableTitle({
 
 .song-view__track-note {
   margin-top: 0;
+}
+
+.song-view__note-input {
+  flex-shrink: 0;
+  max-height: 12rem;
+  resize: none;
+  overflow-y: auto;
 }
 
 .song-view__note-hint {
