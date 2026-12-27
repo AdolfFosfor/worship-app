@@ -30,6 +30,8 @@ export interface Song extends Timestamps {
   lyrics: string | null
   /** Structured lyrics + chord anchors (preferred when present). */
   lyricsDoc: SongLyricsDoc | null
+  /** Plain lyrics + chords sheet (null = derive from chart + lyrics). */
+  chordSheet?: string | null
   youtubeUrl: string | null
   createdBy: EntityId | null
 }
@@ -47,6 +49,7 @@ export interface SongInput {
   chordChart?: ChordChart | null
   lyrics?: string | null
   lyricsDoc?: SongLyricsDoc | null
+  chordSheet?: string | null
   youtubeUrl?: string | null
 }
 

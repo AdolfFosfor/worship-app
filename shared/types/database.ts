@@ -37,6 +37,7 @@ export interface DbWorkspace {
   id: string
   name: string
   invite_code: string
+  baktisht_style?: boolean
   created_by: string | null
   created_at: string
   updated_at: string
@@ -72,6 +73,7 @@ export interface DbSong {
   chord_chart?: Json | null
   lyrics: string | null
   lyrics_doc?: Json | null
+  chord_sheet?: string | null
   youtube_url: string | null
   created_by: string | null
   created_at: string
@@ -110,6 +112,7 @@ export interface Database {
           id?: string
           name: string
           invite_code: string
+          baktisht_style?: boolean
           created_by?: string | null
           created_at?: string
           updated_at?: string
@@ -118,6 +121,7 @@ export interface Database {
           id?: string
           name?: string
           invite_code?: string
+          baktisht_style?: boolean
           created_by?: string | null
           created_at?: string
           updated_at?: string
@@ -165,6 +169,7 @@ export interface Database {
           chord_chart?: Json | null
           lyrics?: string | null
           lyrics_doc?: Json | null
+          chord_sheet?: string | null
           youtube_url?: string | null
           created_by?: string | null
           created_at?: string
@@ -185,6 +190,7 @@ export interface Database {
           chord_chart?: Json | null
           lyrics?: string | null
           lyrics_doc?: Json | null
+          chord_sheet?: string | null
           youtube_url?: string | null
           created_by?: string | null
           created_at?: string

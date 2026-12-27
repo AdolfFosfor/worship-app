@@ -1,24 +1,14 @@
-export type SongViewMode = 'chart' | 'lyrics' | 'lyricsChords'
+export type SongViewMode = 'chart' | 'lyrics'
 
 const KEY = 'worship-song-view-mode'
-
-/** Текст + аккорды — только local/dev (бета). */
-export function isLyricsChordsModeEnabled() {
-  return import.meta.dev
-}
-
-function sanitizeMode(mode: SongViewMode): SongViewMode {
-  if (mode === 'lyricsChords' && !isLyricsChordsModeEnabled()) return 'lyrics'
-  return mode
-}
 
 export function readSongViewMode(): SongViewMode {
   if (!import.meta.client) return 'chart'
   try {
     const v = localStorage.getItem(KEY)
-    if (v === 'chart' || v === 'lyrics' || v === 'lyricsChords') {
-      return sanitizeMode(v)
-    }
+    if (v === 'chart' || v === 'lyrics') return v
+    // Бывший режим «Текст + аккорды»
+    if (v === 'lyricsChords') return 'lyrics'
   } catch {
     // ignore
   }
@@ -28,7 +18,7 @@ export function readSongViewMode(): SongViewMode {
 export function writeSongViewMode(mode: SongViewMode) {
   if (!import.meta.client) return
   try {
-    localStorage.setItem(KEY, sanitizeMode(mode))
+    localStorage.setItem(KEY, mode)
   } catch {
     // ignore
   }
@@ -40,9 +30,8 @@ export function resolveSongViewMode(
   hasChart: boolean,
   hasLyrics: boolean,
 ): SongViewMode {
-  const mode = sanitizeMode(preferred)
-  if (hasChart && hasLyrics) return mode
+  if (hasChart && hasLyrics) return preferred
   if (hasChart) return 'chart'
-  if (hasLyrics) return mode === 'lyricsChords' ? 'lyricsChords' : 'lyrics'
+  if (hasLyrics) return 'lyrics'
   return 'chart'
 }

@@ -29,6 +29,7 @@ export function mapWorkspace(row: DbWorkspace): Workspace {
     id: row.id,
     name: row.name,
     inviteCode: row.invite_code,
+    baktishtStyle: row.baktisht_style === true,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -71,6 +72,7 @@ export function mapSong(row: DbSong): Song {
     chordChart: normalizeChordChart(row.chord_chart),
     lyrics: row.lyrics,
     lyricsDoc: normalizeLyricsDoc(row.lyrics_doc),
+    chordSheet: row.chord_sheet ?? null,
     youtubeUrl: row.youtube_url,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -92,6 +94,8 @@ export function songToInput(song: Song): SongInput {
     chordChart: song.chordChart,
     lyrics: song.lyrics,
     lyricsDoc: song.lyricsDoc,
+    // undefined у старого кэша — не затираем колонку при сохранении
+    chordSheet: song.chordSheet,
     youtubeUrl: song.youtubeUrl,
   }
 }

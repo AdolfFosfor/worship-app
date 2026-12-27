@@ -38,6 +38,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** Переименование команды — только администратор (RLS workspaces_update_admin). */
   const canEditWorkspace = computed(() => canManageMembers(role.value) && !isLocalViewOnly())
   const hasWorkspace = computed(() => Boolean(workspace.value && membership.value))
+  const baktishtStyle = computed(() => workspace.value?.baktishtStyle === true)
 
   function applyWorkspace(ws: Workspace, member: WorkspaceMember) {
     workspace.value = ws
@@ -241,6 +242,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return workspace.value
   }
 
+  async function updateBaktishtStyle(enabled: boolean) {
+    assertWritable()
+    if (!workspace.value) throw new Error('No workspace')
+    if (!canEditWorkspace.value) throw new Error('Forbidden')
+
+    const previous = workspace.value
+    if (Boolean(previous.baktishtStyle) === enabled) return previous
+
+    workspace.value = { ...previous, baktishtStyle: enabled }
+    const supabase = getSupabaseBrowserClient()
+    const { data, error: qError } = await supabase
+      .from('workspaces')
+      .update({ baktisht_style: enabled })
+      .eq('id', previous.id)
+      .select('*')
+      .single()
+    if (qError) {
+      if (workspace.value?.id === previous.id) workspace.value = previous
+      throw qError
+    }
+
+    workspace.value = mapWorkspace(data as DbWorkspace)
+    scheduleOfflinePersist()
+    return workspace.value
+  }
+
   async function leaveWorkspace() {
     assertWritable()
     const auth = useAuthStore()
@@ -303,6 +330,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     loading,
     error,
     hasWorkspace,
+    baktishtStyle,
     canEditSongs,
     canEditSetlists,
     canEditMembers,
@@ -311,6 +339,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     createWorkspace,
     joinByInviteCode,
     updateWorkspaceName,
+    updateBaktishtStyle,
     leaveWorkspace,
     clear,
   }

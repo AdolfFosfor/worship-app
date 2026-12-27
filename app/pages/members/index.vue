@@ -142,6 +142,25 @@ function initials(name: string) {
   return `${parts[0]!.slice(0, 1)}${parts[1]!.slice(0, 1)}`.toUpperCase()
 }
 
+const styleSaving = ref(false)
+
+async function toggleBaktishtStyle() {
+  if (!workspace.canEditWorkspace || styleSaving.value) return
+  styleSaving.value = true
+  try {
+    await workspace.updateBaktishtStyle(!workspace.baktishtStyle)
+  } catch (e) {
+    toast.add({
+      severity: 'error',
+      summary: t('common.error'),
+      detail: e instanceof Error ? e.message : t('common.saveFailed'),
+      life: 4000,
+    })
+  } finally {
+    styleSaving.value = false
+  }
+}
+
 function isOwn(member: WorkspaceMember) {
   return member.userId === auth.user?.id
 }
@@ -173,6 +192,27 @@ useAppHeader(() => ({
           </button>
         </div>
       </div>
+    </AppSection>
+
+    <AppSection v-if="workspace.canEditWorkspace" :title="t('members.displaySection')">
+      <button
+        type="button"
+        class="display-toggle app-panel"
+        role="switch"
+        :aria-checked="workspace.baktishtStyle"
+        :disabled="styleSaving"
+        @click="toggleBaktishtStyle"
+      >
+        <span class="display-toggle__copy">
+          <span class="display-toggle__name">{{ t('members.baktishtStyle') }}</span>
+          <span class="display-toggle__hint">{{ t('members.baktishtStyleHint') }}</span>
+        </span>
+        <span
+          class="display-toggle__switch"
+          :class="{ 'display-toggle__switch--on': workspace.baktishtStyle }"
+          aria-hidden="true"
+        />
+      </button>
     </AppSection>
 
     <AppSection v-if="loading && !members.length" :title="t('members.sectionList')">
@@ -350,6 +390,77 @@ useAppHeader(() => ({
 .invite-btn--ghost {
   background: var(--app-hover);
   color: var(--app-ink);
+}
+
+.display-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+  width: 100%;
+  padding: var(--app-space-3) var(--app-page-inline);
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.display-toggle:disabled {
+  cursor: wait;
+}
+
+.display-toggle__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.display-toggle__name {
+  font-size: var(--app-text-md);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--app-ink);
+}
+
+.display-toggle__hint {
+  font-size: var(--app-text-sm);
+  font-weight: 450;
+  line-height: 1.35;
+  color: var(--app-muted);
+}
+
+.display-toggle__switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.65rem;
+  border-radius: var(--app-radius-full);
+  background: var(--app-border-strong);
+  transition: background-color var(--app-duration) var(--app-ease);
+}
+
+.display-toggle__switch::after {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: var(--app-radius-full);
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  transition: transform var(--app-duration) var(--app-ease);
+}
+
+.display-toggle__switch--on {
+  background: var(--app-accent);
+}
+
+.display-toggle__switch--on::after {
+  transform: translateX(1.1rem);
 }
 
 .member-row {

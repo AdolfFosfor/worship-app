@@ -13,7 +13,6 @@ export {
   lyricsBlockDisplayTitle,
 } from './sectionTitle'
 export {
-  isLyricsChordsModeEnabled,
   readSongViewMode,
   resolveSongViewMode,
   writeSongViewMode,

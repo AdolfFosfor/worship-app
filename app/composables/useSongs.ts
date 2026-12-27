@@ -12,6 +12,7 @@ import { mapSong } from '~/utils/mappers'
 import { soundingKey } from '~/utils/music/capo'
 import { serializeChart } from '~/utils/music/chart'
 import { normalizeLyricsDoc, parsePlainLyrics, serializeLyricsDoc } from '~/utils/music/lyrics'
+import { normalizePlainSheet } from '~/utils/music/plainChordSheet'
 import { localTodayKey } from '~/utils/dates'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
@@ -96,6 +97,9 @@ function songWritePayload(input: SongInput) {
     chord_chart: plainChart,
     lyrics: lyricsPlain,
     lyrics_doc: lyricsDoc ? (JSON.parse(JSON.stringify(lyricsDoc)) as Json) : null,
+    ...(input.chordSheet !== undefined
+      ? { chord_sheet: normalizePlainSheet(input.chordSheet) }
+      : {}),
     youtube_url: input.youtubeUrl?.trim() || null,
   }
 }

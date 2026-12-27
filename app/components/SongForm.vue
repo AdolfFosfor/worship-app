@@ -23,9 +23,16 @@ import {
 } from '~/utils/music/keys'
 import { transposeChart } from '~/utils/music/chart'
 import { transposeText } from '~/utils/music/transpose'
+import {
+  guessPlainSheetKey,
+  resolvePlainSheet,
+  transposePlainSheet,
+} from '~/utils/music/plainChordSheet'
 import { icons } from '~/utils/icons'
 
 const { t } = useAppLocale()
+const workspace = useWorkspaceStore()
+const plainMode = computed(() => workspace.baktishtStyle)
 
 const props = withDefaults(
   defineProps<{
@@ -81,6 +88,22 @@ function onKeyChange(nextKey: string) {
     chords: props.modelValue.chords
       ? transposeText(props.modelValue.chords, steps)
       : props.modelValue.chords,
+    ...(props.modelValue.chordSheet
+      ? { chordSheet: transposePlainSheet(props.modelValue.chordSheet, steps, nextKey) }
+      : {}),
+  })
+}
+
+const plainSheet = computed(() => (plainMode.value ? resolvePlainSheet(props.modelValue) : ''))
+
+function onPlainSheetImport(text: string) {
+  const current = props.modelValue
+  const hasOwnChords = Boolean(current.chordChart?.sections.length || current.chords?.trim())
+  const guessed = hasOwnChords ? null : guessPlainSheetKey(text)
+  emit('update:modelValue', {
+    ...current,
+    key: guessed ?? current.key,
+    chordSheet: text,
   })
 }
 
@@ -598,8 +621,15 @@ defineExpose({
       </button>
     </div>
 
+    <PlainChordSheetEditor
+      v-if="plainMode"
+      :model-value="plainSheet"
+      @update:model-value="patch('chordSheet', $event)"
+      @imported="onPlainSheetImport"
+    />
+
     <AppSegmentedControl
-      v-if="showContentModes"
+      v-if="!plainMode && showContentModes"
       class="song-form__modes"
       :model-value="contentMode"
       :options="contentModeOptions"
@@ -608,6 +638,7 @@ defineExpose({
     />
 
     <div
+      v-if="!plainMode"
       v-show="!showContentModes || contentMode === 'chart'"
       class="song-form__field song-form__field--chart"
     >
@@ -623,7 +654,7 @@ defineExpose({
     </div>
 
     <div
-      v-if="showContentModes && contentMode === 'lyrics' && lyricsDocForEditor"
+      v-if="!plainMode && showContentModes && contentMode === 'lyrics' && lyricsDocForEditor"
       class="song-form__field song-form__field--lyrics"
     >
       <LyricsDocEditor

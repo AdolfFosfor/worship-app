@@ -6,6 +6,8 @@ export interface Workspace extends Timestamps {
   id: EntityId
   name: string
   inviteCode: string
+  /** «Бактишт Стайл»: песни показываются простым текстом с аккордами. */
+  baktishtStyle?: boolean
   createdBy: EntityId | null
 }
 

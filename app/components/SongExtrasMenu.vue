@@ -9,6 +9,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+const workspace = useWorkspaceStore()
 
 type ExtraItem = {
   kind: SongExtraKind
@@ -26,12 +27,14 @@ const groups = computed<ExtraGroup[]>(() => [
   {
     titleKey: 'song.extrasGroupContent',
     items: [
-      {
-        kind: 'lyrics',
-        labelKey: 'song.extraLyrics',
-        icon: icons.documentText,
-        tone: 'lyrics',
-      },
+      ...(workspace.baktishtStyle
+        ? []
+        : [{
+            kind: 'lyrics' as const,
+            labelKey: 'song.extraLyrics',
+            icon: icons.documentText,
+            tone: 'lyrics',
+          }]),
       {
         kind: 'youtube',
         labelKey: 'song.extraYoutube',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Setlist, SetlistWithItems, Song, SongLyricsDoc } from '~~/shared/types'
+import type { Setlist, SetlistWithItems, Song } from '~~/shared/types'
 import type { StagePlaylistInfo } from '~/components/chart/ChordStageView.vue'
 import { icons } from '~/utils/icons'
 import { capoToMatchSounding, soundingKey } from '~/utils/music/capo'
@@ -8,28 +8,17 @@ import {
   resolveSongViewKey,
   writeKeyViewPrefs,
 } from '~/utils/music/keyViewPrefs'
-import {
-  chartFromProgressionAndLyrics,
-  isPlainProgression,
-  isValidTimeSignature,
-  normalizeLegacyChordsText,
-  transposeChart,
-} from '~/utils/music/chart'
+import { normalizeLegacyChordsText, transposeChart } from '~/utils/music/chart'
 import { formatKeyDisplay, keyDistance, keysEqualPitch } from '~/utils/music/keys'
 import { transposeText } from '~/utils/music/transpose'
 import {
-  autoPlaceAllBlocks,
   parsePlainLyrics,
   readSongViewMode,
   resolveSongViewMode,
-  serializeLyricsDoc,
   writeSongViewMode,
   type SongViewMode,
 } from '~/utils/music/lyrics'
-import {
-  importPdfChordSheet,
-  type ChordSheetImportMode,
-} from '~/utils/music/import'
+import { resolvePlainSheet, transposePlainSheet } from '~/utils/music/plainChordSheet'
 import { songThemeMessageKey, songTypeMessageKey } from '~~/shared/songs/library'
 import { songToInput } from '~/utils/mappers'
 import { safeInternalPath } from '~/utils/safeInternalPath'
@@ -45,7 +34,6 @@ const { listUpcomingSetlistsForSong, addSongToSetlist, getSetlist } = useSetlist
 const { rememberSetlist, peekSetlist } = useSetlistCache()
 const toast = useToast()
 const haptics = useHaptics()
-const { requireConfirm } = useAppConfirm()
 
 const id = computed(() => String(route.params.id))
 const {
@@ -177,158 +165,40 @@ const hasChartView = computed(() => Boolean(displayChart.value || displayChords.
 
 const viewMode = ref<SongViewMode>(readSongViewMode())
 
+const plainMode = computed(() => workspace.baktishtStyle)
+const plainSheet = computed(() => (plainMode.value ? resolvePlainSheet(song.value) : ''))
+const displayPlainSheet = computed(() =>
+  transposePlainSheet(plainSheet.value, semitones.value, viewKey.value),
+)
+
 const showLyricsFullscreen = computed(
   () =>
     Boolean(stageFullscreen.value) &&
     lyricsPageActive.value &&
-    (viewMode.value === 'lyrics' || viewMode.value === 'lyricsChords'),
+    (plainMode.value ? Boolean(plainSheet.value.trim()) : viewMode.value === 'lyrics'),
 )
 
-const placementDraft = ref<SongLyricsDoc | null>(null)
-const placementBaseline = ref<string | null>(null)
-const placementEditing = ref(false)
-const placementBusy = ref(false)
-/** Пока открыт confirm сброса — не открываем второй и не пускаем route leave дважды. */
-let placementDiscardPending = false
-
-const importSheetOpen = ref(false)
-const importMode = ref<ChordSheetImportMode>('lyricsAndChords')
-const importFile = ref<File | null>(null)
-const importBusy = ref(false)
-const importFileInput = ref<HTMLInputElement | null>(null)
-
-const importModeOptions = computed(() => [
-  { value: 'chordsOnly' as const, label: t('lyrics.importChordsOnly') },
-  { value: 'lyricsAndChords' as const, label: t('lyrics.importLyricsAndChords') },
+const viewModeOptions = computed(() => [
+  { value: 'chart' as const, label: t('song.viewChart') },
+  { value: 'lyrics' as const, label: t('song.viewLyrics') },
 ])
 
-const importConfirmEnabled = computed(
-  () => Boolean(importFile.value) && !importBusy.value,
-)
-
-/** Конец имени (…pro.pdf) всегда виден; начало сжимается с ellipsis. */
-const importFileNameParts = computed(() => {
-  const name = importFile.value?.name?.trim()
-  if (!name) return null
-  const keepEnd = 22
-  if (name.length <= keepEnd + 8) return { head: name, tail: '' }
-  return {
-    head: name.slice(0, -keepEnd),
-    tail: name.slice(-keepEnd),
-  }
-})
-
-const activeLyricsDoc = computed(() => placementDraft.value ?? lyricsDoc.value)
-
-const viewModeOptions = computed(() => {
-  const options: Array<{
-    value: SongViewMode
-    label: string
-    tone?: 'warn'
-  }> = [
-    { value: 'chart', label: t('song.viewChart') },
-    { value: 'lyrics', label: t('song.viewLyrics') },
-  ]
-  if (import.meta.dev) {
-    options.push({
-      value: 'lyricsChords',
-      label: t('song.viewLyricsChordsBeta'),
-      tone: 'warn',
-    })
-  }
-  return options
-})
-
-const isPlacementDirty = computed(() => {
-  if (!placementEditing.value || !placementDraft.value || placementBaseline.value == null) {
-    return false
-  }
-  return JSON.stringify(placementDraft.value) !== placementBaseline.value
-})
-
-const showViewModes = computed(() => hasChartView.value && hasLyricsView.value)
-
-const hasChartContent = computed(() => Boolean(displayChart.value || displayChords.value))
-const hasLyricsContent = computed(() =>
-  Boolean(activeLyricsDoc.value?.blocks.length || song.value?.lyrics),
+const showViewModes = computed(
+  () => !plainMode.value && hasChartView.value && hasLyricsView.value,
 )
 
 const viewModeEmptyKey = computed(() => {
-  if (viewMode.value === 'chart' && !hasChartContent.value) return 'song.viewEmptyChart'
-  if (
-    (viewMode.value === 'lyrics' || viewMode.value === 'lyricsChords') &&
-    !hasLyricsContent.value
-  ) {
-    return 'song.viewEmptyLyrics'
-  }
+  if (plainMode.value) return plainSheet.value.trim() ? null : 'song.viewEmptyLyrics'
+  if (viewMode.value === 'chart' && !hasChartView.value) return 'song.viewEmptyChart'
+  if (viewMode.value === 'lyrics' && !hasLyricsView.value) return 'song.viewEmptyLyrics'
   return null
 })
 
-function discardPlacement() {
-  placementEditing.value = false
-  placementDraft.value = null
-  placementBaseline.value = null
-  importSheetOpen.value = false
-}
-
-function markPlacementBaseline(doc: SongLyricsDoc) {
-  placementBaseline.value = JSON.stringify(doc)
-}
-
-function beginPlacement(doc: SongLyricsDoc) {
-  const clone = JSON.parse(JSON.stringify(doc)) as SongLyricsDoc
-  placementDraft.value = clone
-  markPlacementBaseline(clone)
-  placementEditing.value = true
-  applyViewMode('lyricsChords')
-}
-
-function applyViewMode(mode: SongViewMode) {
-  viewMode.value = resolveSongViewMode(mode, hasChartView.value, hasLyricsView.value)
-}
-
-function requestDiscardPlacement(onProceed: () => void) {
-  if (!isPlacementDirty.value) {
-    discardPlacement()
-    onProceed()
-    return
-  }
-  if (placementDiscardPending) return
-  placementDiscardPending = true
-  requireConfirm({
-    title: t('lyrics.discardPlacementTitle'),
-    message: t('lyrics.discardPlacementMessage'),
-    acceptLabel: t('lyrics.discardPlacementAccept'),
-    accept: () => {
-      placementDiscardPending = false
-      discardPlacement()
-      onProceed()
-    },
-    reject: () => {
-      placementDiscardPending = false
-    },
-  })
-}
-
 watch(
-  () => song.value?.id,
-  (nextId, prevId) => {
-    if (nextId === prevId) return
-    discardPlacement()
+  [() => song.value?.id, hasChartView, hasLyricsView],
+  () => {
     viewMode.value = resolveSongViewMode(
       readSongViewMode(),
-      hasChartView.value,
-      hasLyricsView.value,
-    )
-  },
-)
-
-watch(
-  [hasChartView, hasLyricsView],
-  () => {
-    const preferred = placementEditing.value ? 'lyricsChords' : readSongViewMode()
-    viewMode.value = resolveSongViewMode(
-      preferred,
       hasChartView.value,
       hasLyricsView.value,
     )
@@ -337,226 +207,13 @@ watch(
 )
 
 watch(viewMode, (mode) => {
-  if (mode === 'lyrics' || mode === 'lyricsChords') syncLyricsStageSize()
+  if (mode === 'lyrics') syncLyricsStageSize()
   if (!hasChartView.value || !hasLyricsView.value) return
   writeSongViewMode(mode)
 })
 
 function setViewMode(mode: SongViewMode) {
-  const next = resolveSongViewMode(mode, hasChartView.value, hasLyricsView.value)
-  if (next === viewMode.value) return
-  const leavingPlacement = placementEditing.value && next !== 'lyricsChords'
-  if (leavingPlacement) {
-    requestDiscardPlacement(() => {
-      applyViewMode(next)
-    })
-    return
-  }
-  applyViewMode(next)
-}
-
-onBeforeRouteLeave(() => {
-  if (!isPlacementDirty.value) {
-    if (placementEditing.value) discardPlacement()
-    return true
-  }
-  if (placementDiscardPending) return false
-  return new Promise<boolean>((resolve) => {
-    placementDiscardPending = true
-    requireConfirm({
-      title: t('lyrics.discardPlacementTitle'),
-      message: t('lyrics.discardPlacementMessage'),
-      acceptLabel: t('lyrics.discardPlacementAccept'),
-      accept: () => {
-        placementDiscardPending = false
-        discardPlacement()
-        resolve(true)
-      },
-      reject: () => {
-        placementDiscardPending = false
-        resolve(false)
-      },
-    })
-  })
-})
-
-const canBuildFromProgression = computed(() => {
-  const s = song.value
-  if (!s || s.chordChart) return false
-  if (!isPlainProgression(s.chords)) return false
-  return Boolean(lyricsDoc.value?.blocks.length)
-})
-
-async function buildChartFromProgression(enterPlacement = false) {
-  if (!song.value || !lyricsDoc.value || !canBuildFromProgression.value) return
-  placementBusy.value = true
-  try {
-    const ts = isValidTimeSignature(song.value.timeSignature)
-      ? song.value.timeSignature
-      : '4/4'
-    const chart = chartFromProgressionAndLyrics(song.value.chords, lyricsDoc.value, ts)
-    const placed = autoPlaceAllBlocks(
-      JSON.parse(JSON.stringify(lyricsDoc.value)) as SongLyricsDoc,
-      chart,
-      { progression: true },
-    )
-    const input = songToInput(song.value)
-    input.chordChart = chart
-    input.lyricsDoc = placed
-    input.lyrics = serializeLyricsDoc(placed)
-    song.value = await updateSong(song.value.id, input)
-    toast.add({ severity: 'success', summary: t('lyrics.progressionBuilt'), life: 2200 })
-    if (enterPlacement) {
-      beginPlacement(placed)
-    } else {
-      applyViewMode('lyricsChords')
-    }
-  } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.saveFailed'),
-      life: 4000,
-    })
-  } finally {
-    placementBusy.value = false
-  }
-}
-
-async function startPlacementEdit() {
-  if (!showSongManage.value) return
-  try {
-    // Force fresh lyrics_doc — cache may still hold a pre-split long line
-    song.value = await getSong(id.value, { force: true })
-  } catch {
-    /* keep current song */
-  }
-  if (!lyricsDoc.value) return
-  if (canBuildFromProgression.value) {
-    await buildChartFromProgression(true)
-    return
-  }
-  beginPlacement(lyricsDoc.value)
-}
-
-function cancelPlacementEdit() {
-  requestDiscardPlacement(() => {})
-}
-
-function onPlacementDocUpdate(doc: SongLyricsDoc) {
-  placementDraft.value = doc
-}
-
-function autoPlaceAll() {
-  if (!placementDraft.value || !song.value?.chordChart) return
-  placementDraft.value = autoPlaceAllBlocks(placementDraft.value, song.value.chordChart)
-}
-
-async function savePlacement() {
-  if (!song.value || !placementDraft.value) return
-  placementBusy.value = true
-  try {
-    const input = songToInput(song.value)
-    input.lyricsDoc = placementDraft.value
-    input.lyrics = serializeLyricsDoc(placementDraft.value)
-    song.value = await updateSong(song.value.id, input)
-    discardPlacement()
-    toast.add({ severity: 'success', summary: t('common.saved'), life: 2000 })
-  } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.saveFailed'),
-      life: 4000,
-    })
-  } finally {
-    placementBusy.value = false
-  }
-}
-
-function openImportSheet() {
-  importMode.value = 'lyricsAndChords'
-  importFile.value = null
-  if (importFileInput.value) importFileInput.value.value = ''
-  importSheetOpen.value = true
-}
-
-function closeImportSheet() {
-  if (importBusy.value) return
-  importSheetOpen.value = false
-  importFile.value = null
-  if (importFileInput.value) importFileInput.value.value = ''
-}
-
-function onImportFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0] ?? null
-  if (file && file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: t('lyrics.importFailed'),
-      life: 4000,
-    })
-    input.value = ''
-    importFile.value = null
-    return
-  }
-  importFile.value = file
-}
-
-function pickImportFile() {
-  importFileInput.value?.click()
-}
-
-function importErrorDetail(error: unknown): string {
-  const code = error instanceof Error ? error.message : ''
-  if (code === 'PDF_EMPTY') return t('lyrics.importEmpty')
-  if (code === 'PDF_NO_CHORDS') return t('lyrics.importNoChords')
-  if (code === 'PDF_NO_LYRICS') return t('lyrics.importNoLyrics')
-  return error instanceof Error ? error.message : t('lyrics.importFailed')
-}
-
-async function confirmImportPdf() {
-  if (!song.value || !importFile.value || importBusy.value) return
-  importBusy.value = true
-  try {
-    const result = await importPdfChordSheet(
-      importFile.value,
-      importMode.value,
-      placementDraft.value ?? lyricsDoc.value,
-    )
-    const input = songToInput(song.value)
-    input.chordChart = result.chart
-    if (result.lyricsDoc) {
-      input.lyricsDoc = result.lyricsDoc
-      input.lyrics = result.lyricsPlain
-    }
-    song.value = await updateSong(song.value.id, input)
-    if (result.lyricsDoc) {
-      const next = JSON.parse(JSON.stringify(result.lyricsDoc)) as SongLyricsDoc
-      placementDraft.value = next
-      markPlacementBaseline(next)
-      placementEditing.value = true
-    } else if (placementDraft.value && song.value.chordChart) {
-      // Chart сохранён, lyricsDoc на сервере нет — auto-place остаётся dirty до Save.
-      placementDraft.value = autoPlaceAllBlocks(placementDraft.value, song.value.chordChart)
-    }
-    importSheetOpen.value = false
-    importFile.value = null
-    if (importFileInput.value) importFileInput.value.value = ''
-    toast.add({ severity: 'success', summary: t('lyrics.importSuccess'), life: 2000 })
-    haptics.success()
-  } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: importErrorDetail(e),
-      life: 4000,
-    })
-  } finally {
-    importBusy.value = false
-  }
+  viewMode.value = resolveSongViewMode(mode, hasChartView.value, hasLyricsView.value)
 }
 
 /** Если открыли песню из сет-листа — листаем соседние в фуллскрине. */
@@ -641,7 +298,9 @@ function setlistNeighbor(dir: 'prev' | 'next') {
   return {
     songId: item.songId,
     key: item.key ?? item.song.key,
-    hasChart: Boolean(item.song.chordChart),
+    hasChart: plainMode.value
+      ? Boolean(resolvePlainSheet(item.song).trim())
+      : Boolean(item.song.chordChart),
   }
 }
 
@@ -673,14 +332,7 @@ async function navigateSetlistNeighbor(dir: 'prev' | 'next') {
 
 function goSetlistNeighbor(dir: 'prev' | 'next') {
   if (!setlistNeighbor(dir)) return
-  if (!isPlacementDirty.value) {
-    if (placementEditing.value) discardPlacement()
-    void navigateSetlistNeighbor(dir)
-    return
-  }
-  requestDiscardPlacement(() => {
-    void navigateSetlistNeighbor(dir)
-  })
+  void navigateSetlistNeighbor(dir)
 }
 
 /** Листание сет-листа свайпом — как в fullscreen stage */
@@ -1110,7 +762,6 @@ const { revealEditable } = useHeaderEditableTitle({
   <div
     class="app-page"
     :class="{
-      'song-view--placing': placementEditing && viewMode === 'lyricsChords',
       'song-view--playlist-swipe': Boolean(setlistNav),
     }"
     :data-playlist-swipe-nav="setlistNav ? '' : undefined"
@@ -1155,7 +806,7 @@ const { revealEditable } = useHeaderEditableTitle({
           <AppIcon :name="icons.listPlus" />
         </button>
         <NuxtLink
-          v-if="showSongManage && !placementEditing"
+          v-if="showSongManage"
           key="edit-song"
           :to="{
             path: `/songs/${song.id}/edit`,
@@ -1257,7 +908,31 @@ const { revealEditable } = useHeaderEditableTitle({
         @update:model-value="setViewMode"
       />
 
-      <AppSection v-if="viewMode === 'chart' && displayChart">
+      <AppSection v-if="plainMode && plainSheet.trim()">
+        <div v-if="libraryFactsVisible" class="app-fact-row song-view__library-facts" role="group">
+          <span v-if="libraryTempo" class="app-fact app-fact--bpm">{{ libraryTempo }}</span>
+          <span v-if="libraryMeter" class="app-fact app-fact--meter">{{ libraryMeter }}</span>
+        </div>
+        <div class="song-lyrics-stage" :style="lyricsStageStyleVars">
+          <div class="song-lyrics-stage__toolbar">
+            <StageSizeControls class="song-lyrics-stage__sizes" />
+            <div class="song-lyrics-stage__mid" aria-hidden="true" />
+            <button
+              type="button"
+              class="song-lyrics-stage__fs app-ring-hover"
+              :aria-label="t('stage.ariaFullscreen')"
+              @click="stageFullscreen = true"
+            >
+              <AppIcon :name="icons.fullscreen" size="1.15rem" />
+            </button>
+          </div>
+          <PlainChordSheet :text="displayPlainSheet" />
+        </div>
+      </AppSection>
+      <AppSection v-else-if="plainMode && viewModeEmptyKey">
+        <p class="song-view__mode-empty">{{ t(viewModeEmptyKey) }}</p>
+      </AppSection>
+      <AppSection v-else-if="viewMode === 'chart' && displayChart">
         <ChordStageView
           :chart="displayChart"
           :title="song.title"
@@ -1282,12 +957,7 @@ const { revealEditable } = useHeaderEditableTitle({
         <ChordSheet :text="displayChords" />
       </AppSection>
 
-      <AppSection
-        v-else-if="
-          (viewMode === 'lyrics' || viewMode === 'lyricsChords') &&
-          activeLyricsDoc?.blocks.length
-        "
-      >
+      <AppSection v-else-if="viewMode === 'lyrics' && lyricsDoc?.blocks.length">
         <div
           class="song-lyrics-stage"
           :style="lyricsStageStyleVars"
@@ -1304,51 +974,15 @@ const { revealEditable } = useHeaderEditableTitle({
               <AppIcon :name="icons.fullscreen" size="1.15rem" />
             </button>
           </div>
-          <button
-            v-if="showSongManage && viewMode === 'lyricsChords' && !placementEditing && canBuildFromProgression"
-            type="button"
-            class="song-view__edit-chords"
-            :disabled="placementBusy"
-            @click="buildChartFromProgression(false)"
-          >
-            <AppIcon :name="icons.notes" size="1.05rem" />
-            {{ t('lyrics.buildFromProgression') }}
-          </button>
-          <button
-            v-else-if="showSongManage && viewMode === 'lyricsChords' && !placementEditing"
-            type="button"
-            class="song-view__edit-chords"
-            @click="startPlacementEdit"
-          >
-            <AppIcon :name="icons.edit" size="1.05rem" />
-            {{ t('lyrics.editPlacement') }}
-          </button>
-          <template v-if="placementEditing && viewMode === 'lyricsChords'">
-            <p class="song-view__lyrics-hint">
-              {{ t('lyrics.placeHint') }}
-            </p>
-            <button
-              type="button"
-              class="song-view__import-pdf"
-              :disabled="importBusy || placementBusy"
-              @click="openImportSheet"
-            >
-              <AppIcon :name="icons.documentText" size="1.05rem" />
-              {{ t('lyrics.importPdf') }}
-            </button>
-          </template>
           <LyricChordView
-            :doc="activeLyricsDoc"
+            :doc="lyricsDoc"
             :chart="displayChart ?? song.chordChart"
-            :show-chords="viewMode === 'lyricsChords'"
-            :editable="placementEditing && viewMode === 'lyricsChords'"
-            @update:doc="onPlacementDocUpdate"
+            :show-chords="false"
+            :editable="false"
           />
         </div>
       </AppSection>
-      <AppSection
-        v-else-if="(viewMode === 'lyrics' || viewMode === 'lyricsChords') && song.lyrics"
-      >
+      <AppSection v-else-if="viewMode === 'lyrics' && song.lyrics">
         <div
           class="song-lyrics-stage"
           :style="lyricsStageStyleVars"
@@ -1443,11 +1077,12 @@ const { revealEditable } = useHeaderEditableTitle({
           </div>
 
           <div class="song-lyrics-stage__body">
+            <PlainChordSheet v-if="plainMode" :text="displayPlainSheet" />
             <LyricChordView
-              v-if="activeLyricsDoc?.blocks.length"
-              :doc="activeLyricsDoc"
+              v-else-if="lyricsDoc?.blocks.length"
+              :doc="lyricsDoc"
               :chart="displayChart ?? song.chordChart"
-              :show-chords="viewMode === 'lyricsChords'"
+              :show-chords="false"
               :editable="false"
             />
             <ChordSheet v-else-if="song.lyrics" :text="song.lyrics" />
@@ -1476,30 +1111,6 @@ const { revealEditable } = useHeaderEditableTitle({
         <AppIcon :name="icons.chevronRight" class="song-view__yt-chevron" size="1.05rem" />
       </a>
 
-      <Teleport v-if="placementEditing && viewMode === 'lyricsChords'" to=".app-shell">
-        <div class="song-view__place-cta">
-          <div class="song-view__place-cta-inner">
-            <button type="button" class="song-view__place-auto" @click="autoPlaceAll">
-              {{ t('lyrics.autoPlace') }}
-            </button>
-            <div class="song-view__place-actions">
-              <button type="button" class="song-view__place-cancel" @click="cancelPlacementEdit">
-                {{ t('common.cancel') }}
-              </button>
-              <button
-                type="button"
-                class="song-view__place-save"
-                :disabled="placementBusy"
-                @click="savePlacement"
-              >
-                <AppIcon :name="icons.save" size="1.1rem" />
-                {{ t('lyrics.savePlacement') }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </Teleport>
-
       <AppTopSheet
         v-model:open="personalNoteOpen"
         :aria-label="personalNoteSheetTitle"
@@ -1525,50 +1136,6 @@ const { revealEditable } = useHeaderEditableTitle({
           @keydown.meta.enter.prevent="confirmPersonalNote"
           @keydown.ctrl.enter.prevent="confirmPersonalNote"
         />
-      </AppTopSheet>
-
-      <AppTopSheet
-        v-model:open="importSheetOpen"
-        :aria-label="t('lyrics.importSheetTitle')"
-        :confirm-label="t('lyrics.importConfirm')"
-        :confirm-disabled="!importConfirmEnabled"
-        @dismiss="closeImportSheet"
-        @confirm="confirmImportPdf"
-      >
-        <AppSegmentedControl
-          class="song-view__import-modes"
-          :model-value="importMode"
-          :options="importModeOptions"
-          :aria-label="t('lyrics.importModeAria')"
-          @update:model-value="importMode = $event"
-        />
-
-        <input
-          ref="importFileInput"
-          class="song-view__import-file-input"
-          type="file"
-          accept="application/pdf,.pdf"
-          @change="onImportFileChange"
-        >
-        <button
-          type="button"
-          class="song-view__import-pick"
-          :disabled="importBusy"
-          :title="importFile?.name"
-          @click="pickImportFile"
-        >
-          <AppIcon :name="icons.documentText" size="1.05rem" />
-          <span class="song-view__import-pick-label">
-            <template v-if="importFileNameParts">
-              <span class="song-view__import-pick-head">{{ importFileNameParts.head }}</span>
-              <span
-                v-if="importFileNameParts.tail"
-                class="song-view__import-pick-tail"
-              >{{ importFileNameParts.tail }}</span>
-            </template>
-            <template v-else>{{ t('lyrics.importPickFile') }}</template>
-          </span>
-        </button>
       </AppTopSheet>
 
       <AddToSetlistSheet
@@ -1753,47 +1320,9 @@ const { revealEditable } = useHeaderEditableTitle({
   font-size: calc(0.78rem * ((var(--stage-content) + var(--stage-chrome)) / 2));
 }
 
-.song-view--placing {
-  /* Место под sticky CTA: auto + cancel/save */
-  padding-bottom: calc(7.25rem + var(--app-space-5));
-}
-
 /* pan-y: вертикальный скролл страницы; горизонталь — листание сет-листа */
 .song-view--playlist-swipe {
   touch-action: pan-y;
-}
-
-.song-view__edit-chords {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  width: 100%;
-  min-height: var(--app-touch-min);
-  margin-bottom: var(--app-space-3);
-  border: 0;
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface);
-  color: var(--app-accent-text);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color var(--app-duration) var(--app-ease),
-    transform var(--app-duration) var(--app-ease);
-}
-
-.song-view__edit-chords:active {
-  background: var(--app-press);
-  transform: scale(0.98);
-}
-
-.song-view__lyrics-hint {
-  margin: 0 0 0.65rem;
-  font-size: var(--app-text-sm);
-  color: var(--app-muted);
-  line-height: 1.35;
 }
 
 .song-view__mode-empty {
@@ -1803,196 +1332,6 @@ const { revealEditable } = useHeaderEditableTitle({
   color: var(--app-muted);
   line-height: 1.4;
   text-align: center;
-}
-
-.song-view__import-pdf {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  width: 100%;
-  min-height: 2.5rem;
-  margin-bottom: var(--app-space-3);
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-lg);
-  background: transparent;
-  color: var(--app-accent-text);
-  font: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 650;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.song-view__import-pdf:active {
-  background: var(--app-press);
-}
-
-.song-view__import-pdf:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.song-view__import-modes {
-  width: 100%;
-  margin-bottom: var(--app-space-2);
-}
-
-.song-view__import-file-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.song-view__import-pick {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  width: 100%;
-  min-width: 0;
-  min-height: 2.75rem;
-  padding: 0 0.85rem;
-  border: 1px dashed var(--app-border);
-  border-radius: var(--app-radius-lg);
-  background: var(--app-bg);
-  color: var(--app-ink);
-  font: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 650;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.song-view__import-pick :deep(svg) {
-  flex-shrink: 0;
-}
-
-.song-view__import-pick-label {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.song-view__import-pick-head {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.song-view__import-pick-tail {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.song-view__import-pick:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.song-view__place-cta {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(
-    var(--app-tabbar-clearance, 3.75rem) + var(--app-keyboard-inset, 0px)
-  );
-  z-index: 6;
-  padding: var(--app-space-2)
-    calc(var(--app-safe-right) + var(--app-page-inline))
-    var(--app-space-3)
-    calc(var(--app-safe-left) + var(--app-page-inline));
-  background: linear-gradient(
-    to top,
-    var(--app-bg) 70%,
-    color-mix(in srgb, var(--app-bg) 0%, transparent)
-  );
-  pointer-events: none;
-}
-
-.song-view__place-cta-inner {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-  max-width: var(--app-page-max);
-  margin-inline: auto;
-  pointer-events: auto;
-}
-
-.song-view__place-auto {
-  appearance: none;
-  align-self: center;
-  border: 0;
-  background: transparent;
-  color: var(--app-muted);
-  font: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-  padding: 0.35rem 0.75rem;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: color var(--app-duration) var(--app-ease);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .song-view__place-auto:hover {
-    color: var(--app-accent-text);
-  }
-}
-
-.song-view__place-auto:active {
-  color: var(--app-accent-text);
-}
-
-.song-view__place-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--app-space-2);
-}
-
-.song-view__place-cancel,
-.song-view__place-save {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  min-height: 2.875rem;
-  border: 0;
-  border-radius: var(--app-radius-lg);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color var(--app-duration) var(--app-ease),
-    transform var(--app-duration) var(--app-ease),
-    opacity var(--app-duration) var(--app-ease);
-}
-
-.song-view__place-cancel {
-  background: var(--app-surface);
-  color: var(--app-accent-text);
-}
-
-.song-view__place-save {
-  background: var(--app-accent);
-  color: var(--app-accent-contrast);
-}
-
-.song-view__place-cancel:active,
-.song-view__place-save:active {
-  transform: scale(0.98);
-}
-
-.song-view__place-save:disabled {
-  opacity: 0.55;
-  cursor: default;
-  transform: none;
 }
 
 .song-view__setlist-nav {

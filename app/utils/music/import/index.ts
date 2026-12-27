@@ -1,4 +1,12 @@
-export { extractPdfPlainText, extractPdfTextLines, type PdfTextLine } from './extractPdfText'
+export {
+  extractPdfLayoutLines,
+  extractPdfPlainText,
+  extractPdfTextLines,
+  type PdfLayoutLine,
+  type PdfLayoutPart,
+  type PdfTextLine,
+} from './extractPdfText'
+export { importPdfPlainSheet, layoutLinesToPlainSheet } from './importPdfPlainSheet'
 export {
   isChordLine,
   normalizeChordAlphabet,

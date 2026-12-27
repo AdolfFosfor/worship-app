@@ -148,6 +148,75 @@ export async function extractPdfTextLines(file: File | ArrayBuffer): Promise<Pdf
   return lines
 }
 
+export type PdfLayoutPart = RawItem
+
+export type PdfLayoutLine = {
+  y: number
+  page: number
+  column: number
+  parts: PdfLayoutPart[]
+}
+
+/** Две колонки — только если между ними действительно пустая полоса. */
+function splitLayoutColumns(raw: RawItem[], pageWidth: number): RawItem[][] {
+  const columns = splitColumns(raw, pageWidth)
+  if (columns.length < 2) return columns
+  const [left, right] = columns as [RawItem[], RawItem[]]
+  const rightStart = Math.min(...right.map((r) => r.x))
+  const crossing = left.filter((r) => r.x + r.w > rightStart + 2)
+  if (crossing.length > Math.max(2, left.length * 0.05)) return [raw]
+  return columns
+}
+
+/** Строки PDF с координатами фрагментов — чтобы сохранить позицию аккордов. */
+export async function extractPdfLayoutLines(file: File | ArrayBuffer): Promise<PdfLayoutLine[]> {
+  ensurePdfWorker()
+  const data = file instanceof File ? await file.arrayBuffer() : file
+  const pdf = await getDocument({ data, useSystemFonts: true }).promise
+  const lines: PdfLayoutLine[] = []
+
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    const page = await pdf.getPage(pageNum)
+    const viewport = page.getViewport({ scale: 1 })
+    const content = await page.getTextContent()
+    const raw: RawItem[] = content.items
+      .filter((item): item is TextItem => 'str' in item && Boolean(item.str))
+      .map((item) => {
+        const [a, b, c, d, e, f] = item.transform as number[]
+        const scale = Math.hypot(c ?? 0, d ?? 0) || Math.hypot(a ?? 0, b ?? 0)
+        const h = scale || item.height || 10
+        const w = item.width > 0 ? item.width : Math.max(item.str.length * h * 0.5, h * 0.35)
+        return { str: item.str, x: e ?? 0, y: f ?? 0, w, h }
+      })
+      .filter((item) => item.str.trim().length > 0)
+
+    splitLayoutColumns(raw, viewport.width).forEach((colItems, columnIndex) => {
+      if (!colItems.length) return
+      const heights = colItems.map((r) => r.h).sort((x, y) => x - y)
+      const medianH = heights[Math.floor(heights.length / 2)] ?? 10
+      const tolerance = Math.max(2.2, medianH * 0.3)
+      const sorted = [...colItems].sort((p, q) => q.y - p.y || p.x - q.x)
+      const groups: PdfLayoutLine[] = []
+      for (const item of sorted) {
+        const group = groups[groups.length - 1]
+        if (group && Math.abs(group.y - item.y) <= tolerance) {
+          group.parts.push(item)
+        } else {
+          groups.push({ y: item.y, page: pageNum, column: columnIndex, parts: [item] })
+        }
+      }
+      for (const group of groups) {
+        group.parts.sort((p, q) => p.x - q.x)
+        const text = group.parts.map((p) => p.str).join(' ')
+        if (isPrintChrome(text)) continue
+        lines.push(group)
+      }
+    })
+  }
+
+  return lines
+}
+
 export async function extractPdfPlainText(file: File | ArrayBuffer): Promise<string> {
   const lines = await extractPdfTextLines(file)
   return lines.map((l) => l.text).join('\n')
