@@ -106,6 +106,7 @@ function onKeyChange(nextKey: string) {
 }
 
 const plainSheet = computed(() => props.modelValue.chordSheet ?? '')
+const importSlotId = `song-import-${useId()}`
 
 function onPlainSheetUpdate(text: string) {
   emit('update:modelValue', {
@@ -595,7 +596,8 @@ defineExpose({
       </div>
     </div>
 
-    <div v-if="factsVisible" class="app-fact-row" role="group">
+    <div v-if="factsVisible || plainMode" class="app-fact-row" role="group">
+      <span v-if="plainMode" :id="importSlotId" class="song-form__import-slot" />
       <button
         v-if="bpmSummary"
         type="button"
@@ -643,6 +645,7 @@ defineExpose({
     <PlainChordSheetEditor
       v-if="plainMode"
       :model-value="plainSheet"
+      :import-to="`#${importSlotId}`"
       @update:model-value="onPlainSheetUpdate"
       @imported="onPlainSheetImport"
     />
@@ -892,6 +895,10 @@ defineExpose({
   padding: 0;
   margin: 0;
   pointer-events: none;
+}
+
+.song-form__import-slot {
+  display: contents;
 }
 
 .song-form__lyrics-hint {

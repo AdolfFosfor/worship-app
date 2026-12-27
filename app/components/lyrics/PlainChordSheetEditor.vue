@@ -3,6 +3,7 @@ import type { SiteImportResult } from '~~/shared/songs/siteImport'
 import { icons } from '~/utils/icons'
 import {
   importedPlainSheetKey,
+  normalizePlainSheet,
   parsePlainSheet,
   prepareImportedPlainSheet,
 } from '~/utils/music/plainChordSheet'
@@ -15,6 +16,8 @@ export type PlainSheetImportMeta = {
 
 const props = defineProps<{
   modelValue: string
+  /** Селектор места для кнопки импорта */
+  importTo?: string
 }>()
 
 const emit = defineEmits<{
@@ -87,6 +90,11 @@ function onSiteImport(result: SiteImportResult) {
   })
 }
 
+function onPasteImport(raw: string) {
+  const text = prepareImportedPlainSheet(normalizePlainSheet(raw) ?? '')
+  if (text) requestImport(text)
+}
+
 async function onFileChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
@@ -123,30 +131,35 @@ async function onFileChange(event: Event) {
 
 <template>
   <div class="plain-editor">
-    <div class="plain-editor__head">
-      <input
-        ref="fileInput"
-        class="plain-editor__file"
-        type="file"
-        accept="application/pdf,.pdf"
-        tabindex="-1"
-        aria-hidden="true"
-        @change="onFileChange"
-      >
+    <input
+      ref="fileInput"
+      class="plain-editor__file"
+      type="file"
+      accept="application/pdf,.pdf"
+      tabindex="-1"
+      aria-hidden="true"
+      @change="onFileChange"
+    >
+    <Teleport :to="importTo || 'body'" :disabled="!importTo" defer>
       <button
         type="button"
-        class="plain-editor__import app-ring-hover"
+        class="app-fact plain-editor__import app-ring-hover"
         :disabled="importing"
         aria-haspopup="dialog"
         :aria-expanded="importOpen"
         @click="importOpen = true"
       >
-        <AppIcon :name="icons.documentText" size="1rem" />
+        <AppIcon :name="icons.documentText" size="0.9rem" />
         {{ importing ? t('song.plainSheetImporting') : t('song.importSong') }}
       </button>
-    </div>
+    </Teleport>
 
-    <PlainSheetImportSheet v-model:open="importOpen" @pdf="pickPdf" @site="onSiteImport" />
+    <PlainSheetImportSheet
+      v-model:open="importOpen"
+      @pdf="pickPdf"
+      @site="onSiteImport"
+      @paste="onPasteImport"
+    />
 
     <div class="plain-editor__box">
       <pre class="plain-editor__layer plain-editor__backdrop" aria-hidden="true"><template v-for="(line, index) in lines" :key="index"><span v-for="(segment, sIndex) in line.segments" :key="sIndex" :class="{ 'plain-editor__chord': segment.chord }">{{ segment.text }}</span>{{ '\n' }}</template></pre>
@@ -173,13 +186,6 @@ async function onFileChange(event: Event) {
   gap: var(--app-space-2);
 }
 
-.plain-editor__head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--app-space-2);
-}
-
 .plain-editor__file {
   position: absolute;
   width: 1px;
@@ -189,25 +195,17 @@ async function onFileChange(event: Event) {
 }
 
 .plain-editor__import {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-space-2);
+  gap: 0.35rem;
   flex-shrink: 0;
-  min-height: 2.25rem;
-  padding: 0 0.75rem;
-  border: 0;
-  border-radius: var(--app-control-radius);
-  background: var(--app-hover);
+  background: color-mix(in srgb, var(--app-accent-text) 14%, transparent);
   color: var(--app-accent-text);
-  font: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 650;
+  white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
 .plain-editor__import:active {
-  background: var(--app-press);
+  background: color-mix(in srgb, var(--app-accent-text) 22%, transparent);
 }
 
 .plain-editor__import:disabled {

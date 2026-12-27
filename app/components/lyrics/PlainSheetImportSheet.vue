@@ -13,16 +13,20 @@ const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{
   pdf: []
   site: [result: SiteImportResult]
+  paste: [text: string]
 }>()
 
 const { t } = useAppLocale()
 const auth = useAuthStore()
 
-const step = ref<'choose' | 'site'>('choose')
+const step = ref<'choose' | 'site' | 'holychords'>('choose')
 const url = ref('')
 const error = ref<string | null>(null)
 const loading = ref(false)
 const urlInput = ref<HTMLInputElement | null>(null)
+const pasteFallback = ref(false)
+const pasteDraft = ref('')
+const pasteInput = ref<HTMLTextAreaElement | null>(null)
 let requestId = 0
 
 const sites = SITE_IMPORT_SOURCES.map((source) => source.name).join(', ')
@@ -36,6 +40,27 @@ const ERROR_KEYS: Record<SiteImportErrorCode, string> = {
   empty: 'song.importSiteEmpty',
 }
 
+const title = computed(() => {
+  if (step.value === 'site') return t('song.importSite')
+  if (step.value === 'holychords') return t('song.importHolychords')
+  return t('song.importSong')
+})
+
+const confirmLabel = computed(() => {
+  if (step.value === 'site') {
+    return loading.value ? t('song.plainSheetImporting') : t('lyrics.importConfirm')
+  }
+  if (step.value === 'holychords') {
+    return pasteFallback.value ? t('lyrics.importConfirm') : t('song.importPasteClipboard')
+  }
+  return null
+})
+
+const confirmDisabled = computed(() => {
+  if (step.value === 'holychords') return pasteFallback.value && !pasteDraft.value.trim()
+  return loading.value || !url.value.trim()
+})
+
 function errorText(code: SiteImportErrorCode): string {
   return t(ERROR_KEYS[code], { sites })
 }
@@ -45,6 +70,7 @@ function reset() {
   loading.value = false
   error.value = null
   urlInput.value?.blur()
+  pasteInput.value?.blur()
 }
 
 watch(open, (isOpen) => {
@@ -52,6 +78,8 @@ watch(open, (isOpen) => {
     step.value = 'choose'
     url.value = ''
     error.value = null
+    pasteFallback.value = false
+    pasteDraft.value = ''
   } else {
     reset()
   }
@@ -78,6 +106,45 @@ function pickSite() {
   input.focus({ preventScroll: true })
 }
 
+function pickHolychords() {
+  urlInput.value?.blur()
+  error.value = null
+  step.value = 'holychords'
+}
+
+function finishPaste(text: string) {
+  open.value = false
+  emit('paste', text)
+}
+
+async function pasteFromClipboard() {
+  if (pasteFallback.value) {
+    if (pasteDraft.value.trim()) finishPaste(pasteDraft.value)
+    return
+  }
+  const id = ++requestId
+  let text = ''
+  try {
+    text = (await navigator.clipboard?.readText()) ?? ''
+  } catch {
+    // WebView может запретить чтение буфера
+  }
+  if (id !== requestId) return
+  if (text.trim()) {
+    finishPaste(text)
+    return
+  }
+  pasteFallback.value = true
+  void nextTick(() => pasteInput.value?.focus({ preventScroll: true }))
+}
+
+function onManualPaste(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData('text/plain') ?? ''
+  if (!text.trim() || pasteDraft.value.trim()) return
+  event.preventDefault()
+  finishPaste(text)
+}
+
 function errorCode(err: unknown): SiteImportErrorCode {
   const code = (err as { data?: { data?: { code?: string } } })?.data?.data?.code
   return code && code in ERROR_KEYS ? (code as SiteImportErrorCode) : 'fetch_failed'
@@ -87,7 +154,8 @@ async function submit() {
   if (loading.value || !url.value.trim()) return
   const target = resolveSiteImportTarget(url.value)
   if (!target.ok) {
-    error.value = errorText(target.code)
+    if (target.code === 'holychords') pickHolychords()
+    else error.value = errorText(target.code)
     return
   }
 
@@ -112,17 +180,21 @@ async function submit() {
     if (id === requestId) loading.value = false
   }
 }
+
+function onConfirm() {
+  if (step.value === 'holychords') void pasteFromClipboard()
+  else void submit()
+}
 </script>
 
 <template>
   <AppTopSheet
     v-model:open="open"
-    :title="step === 'site' ? t('song.importSite') : t('song.importSong')"
-    :confirm-label="step === 'site'
-      ? (loading ? t('song.plainSheetImporting') : t('lyrics.importConfirm'))
-      : null"
-    :confirm-disabled="loading || !url.trim()"
-    @confirm="submit"
+    :title="title"
+    :expanded="step === 'holychords'"
+    :confirm-label="confirmLabel"
+    :confirm-disabled="confirmDisabled"
+    @confirm="onConfirm"
   >
     <div v-if="step === 'choose'" class="import-sheet__list" role="menu" :aria-label="t('song.importSong')">
       <button type="button" class="import-sheet__item" role="menuitem" @click="pickPdf">
@@ -140,32 +212,79 @@ async function submit() {
         </span>
         <span class="import-sheet__text">
           <span class="import-sheet__label">{{ t('song.importSite') }}</span>
-          <span class="import-sheet__sub">{{ sites }}</span>
+          <span class="import-sheet__sub">{{ t('song.importSiteSub') }}</span>
+        </span>
+        <AppIcon class="import-sheet__chevron" :name="icons.chevronRight" :size="18" />
+      </button>
+      <button type="button" class="import-sheet__item" role="menuitem" @click="pickHolychords">
+        <span class="import-sheet__icon" aria-hidden="true">
+          <AppIcon :name="icons.noteClipboard" :size="18" />
+        </span>
+        <span class="import-sheet__text">
+          <span class="import-sheet__label">{{ t('song.importHolychords') }}</span>
+          <span class="import-sheet__sub">{{ t('song.importHolychordsSub') }}</span>
         </span>
         <AppIcon class="import-sheet__chevron" :name="icons.chevronRight" :size="18" />
       </button>
     </div>
 
     <input
-        v-show="step === 'site'"
-        ref="urlInput"
-        v-model="url"
-        class="app-top-sheet__field"
-        type="url"
-        inputmode="url"
-        enterkeyhint="go"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        :placeholder="t('song.importSitePlaceholder')"
-        :aria-label="t('song.importSitePlaceholder')"
-        :aria-invalid="Boolean(error)"
-        :readonly="loading"
-        @keydown.enter.prevent="submit"
-      >
+      v-show="step === 'site'"
+      ref="urlInput"
+      v-model="url"
+      class="app-top-sheet__field"
+      type="url"
+      inputmode="url"
+      enterkeyhint="go"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      :placeholder="t('song.importSitePlaceholder')"
+      :aria-label="t('song.importSitePlaceholder')"
+      :aria-invalid="Boolean(error)"
+      :readonly="loading"
+      @keydown.enter.prevent="submit"
+    >
     <template v-if="step === 'site'">
       <p v-if="error" class="import-sheet__hint import-sheet__hint--error" role="alert">{{ error }}</p>
-      <p v-else class="import-sheet__hint">{{ t('song.importSiteHint', { sites }) }}</p>
+      <div v-else class="import-sheet__sites">
+        <p class="import-sheet__hint">{{ t('song.importSiteHint') }}</p>
+        <ul class="import-sheet__chips">
+          <li v-for="source in SITE_IMPORT_SOURCES" :key="source.id" class="import-sheet__chip">
+            {{ source.name }}
+          </li>
+        </ul>
+      </div>
+    </template>
+
+    <template v-if="step === 'holychords'">
+      <p class="import-sheet__lead">{{ t('song.importHolychordsLead') }}</p>
+      <ol class="import-sheet__steps">
+        <li>
+          {{ t('song.importHolychordsStep1') }}
+          <a
+            class="import-sheet__link"
+            href="https://holychords.pro/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >holychords.pro</a>
+        </li>
+        <li>{{ t('song.importHolychordsStep2') }}</li>
+        <li>{{ t('song.importHolychordsStep3') }}</li>
+      </ol>
+      <template v-if="pasteFallback">
+        <p class="import-sheet__hint">{{ t('song.importPasteFallback') }}</p>
+        <textarea
+          ref="pasteInput"
+          v-model="pasteDraft"
+          class="app-top-sheet__field import-sheet__paste"
+          rows="4"
+          spellcheck="false"
+          :placeholder="t('song.importPastePlaceholder')"
+          :aria-label="t('song.importPastePlaceholder')"
+          @paste="onManualPaste"
+        />
+      </template>
     </template>
   </AppTopSheet>
 </template>
@@ -245,9 +364,71 @@ async function submit() {
 }
 
 .import-sheet__sub {
+  overflow: hidden;
   font-size: var(--app-text-xs);
   line-height: 1.3;
   color: var(--app-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-sheet__sites {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+.import-sheet__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-sheet__chip {
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--app-radius-sm);
+  background: var(--app-hover);
+  color: var(--app-ink);
+  font-size: var(--app-text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.import-sheet__lead {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: 1.4;
+  color: var(--app-ink);
+}
+
+.import-sheet__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: var(--app-text-sm);
+  line-height: 1.4;
+  color: var(--app-ink);
+}
+
+.import-sheet__steps li::marker {
+  color: var(--app-accent-text);
+  font-weight: 700;
+}
+
+.import-sheet__link {
+  color: var(--app-accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.import-sheet__paste {
+  flex-shrink: 0;
+  resize: none;
 }
 
 .import-sheet__chevron {
