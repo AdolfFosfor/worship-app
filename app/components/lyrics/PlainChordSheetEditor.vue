@@ -27,7 +27,6 @@ const toast = useToast()
 const haptics = useHaptics()
 const { requireConfirm } = useAppConfirm()
 
-const inputId = useId()
 const fileInput = ref<HTMLInputElement | null>(null)
 const importing = ref(false)
 const importOpen = ref(false)
@@ -125,7 +124,6 @@ async function onFileChange(event: Event) {
 <template>
   <div class="plain-editor">
     <div class="plain-editor__head">
-      <label class="plain-editor__label" :for="inputId">{{ t('song.viewLyricsChords') }}</label>
       <input
         ref="fileInput"
         class="plain-editor__file"
@@ -153,8 +151,8 @@ async function onFileChange(event: Event) {
     <div class="plain-editor__box">
       <pre class="plain-editor__layer plain-editor__backdrop" aria-hidden="true"><template v-for="(line, index) in lines" :key="index"><span v-for="(segment, sIndex) in line.segments" :key="sIndex" :class="{ 'plain-editor__chord': segment.chord }">{{ segment.text }}</span>{{ '\n' }}</template></pre>
       <textarea
-        :id="inputId"
         class="plain-editor__layer plain-editor__input"
+        :aria-label="t('song.viewLyricsChords')"
         :value="modelValue"
         :placeholder="t('song.plainSheetPlaceholder')"
         spellcheck="false"
@@ -178,15 +176,8 @@ async function onFileChange(event: Event) {
 .plain-editor__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--app-space-2);
-}
-
-.plain-editor__label {
-  min-width: 0;
-  font-size: var(--app-text-xs);
-  font-weight: 650;
-  color: var(--app-section-header);
 }
 
 .plain-editor__file {
