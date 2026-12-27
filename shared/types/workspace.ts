@@ -20,7 +20,7 @@ export interface WorkspaceMember {
   roleTitle: string | null
   displayName: string | null
   avatarUrl: string | null
-  /** Администратор уже выбрал отображение песен в одноразовом окне. */
+  /** Создатель команды уже выбрал отображение песен в одноразовом окне. */
   displayModePromptSeen?: boolean
   createdAt: IsoDateTime
 }

@@ -123,7 +123,7 @@ useAppHeader(() => ({
       </div>
     </AppSection>
 
-    <AppSection v-if="workspace.canEditWorkspace" :title="t('members.displaySection')">
+    <AppSection v-if="workspace.canChooseDisplayMode" :title="t('members.displaySection')">
       <button
         type="button"
         class="display-mode app-panel"

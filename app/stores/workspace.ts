@@ -34,6 +34,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const canEditMembers = computed(() => membership.value?.role === 'administrator' && !isLocalViewOnly())
   /** Переименование команды — только администратор (RLS workspaces_update_admin). */
   const canEditWorkspace = computed(() => canEditMembers.value)
+  /** Режим отображения команды выбирает только её создатель. */
+  const canChooseDisplayMode = computed(() => {
+    const userId = auth.user?.id
+    return canEditWorkspace.value && Boolean(userId) && workspace.value?.createdBy === userId && membership.value?.userId === userId
+  })
   const hasWorkspace = computed(() => Boolean(workspace.value && membership.value))
   const baktishtStyle = computed(() => workspace.value?.baktishtStyle === true)
 
@@ -213,6 +218,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function chooseDisplayMode(plain: boolean) {
     const member = membership.value
     if (!member) throw new Error(appT('errors.noWorkspace'))
+    if (!canChooseDisplayMode.value) throw new Error(appT('common.genericError'))
     await updateBaktishtStyle(plain)
     const { error } = await getSupabaseBrowserClient()
       .from('workspace_members')
@@ -269,6 +275,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     canEditSetlists,
     canEditMembers,
     canEditWorkspace,
+    canChooseDisplayMode,
     loadCurrent,
     createWorkspace,
     joinByInviteCode,

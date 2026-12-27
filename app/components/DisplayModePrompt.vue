@@ -20,7 +20,7 @@ const manual = useDisplayModePrompt()
 const firstRun = computed(() => workspace.membership?.displayModePromptSeen === false)
 
 const open = computed(() => {
-  if (!mounted.value || !workspace.hasWorkspace || !workspace.canEditWorkspace) return false
+  if (!mounted.value || !workspace.hasWorkspace || !workspace.canChooseDisplayMode) return false
   if (!firstRun.value && !manual.value) return false
   return !(route.meta as { hideNav?: boolean }).hideNav && !route.path.startsWith('/dev')
 })
