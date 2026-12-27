@@ -13,7 +13,7 @@ export type PlainSheetLine = {
 /** Корень + качество + бас. Кириллические двойники латиницы встречаются в PDF. */
 const ROOT = '[A-HАВСЕ](?:#|b|♯|♭)?'
 const QUALITY =
-  '(?:maj|min|dim|aug|sus|add|m|M|°|ø|\\+|-|\\d+|#|b|♯|♭|\\((?:#|b|♯|♭|add|sus|\\d+)+\\))*'
+  '(?:maj|min|dim|aug|sus|add|alt|no|omit|m|M|°|ø|Δ|\\+|-|\\d|/\\d|#|b|♯|♭|\\((?:#|b|♯|♭|add|sus|maj|m|no|omit|\\+|-|,|\\d)+\\))*'
 const CHORD_RE = new RegExp(`^(${ROOT})(${QUALITY})(?:/(${ROOT}))?$`)
 const FILLER_RE =
   /^(?:\|+:?|:?\|+|[/\-–—·•,.%]+|\(?[x×х]\s*\d+\)?|\(?\d+\s*[x×х]\)?|N\.?C\.?|\(|\)|\[|\])$/i
@@ -99,13 +99,17 @@ function chordTokens(line: string): Token[] {
   if (isChordRun(tokens)) return tokens
 
   const split = splitSectionHeaderPrefix(line)
-  if (!split?.rest) return []
-  const restCount = split.rest.split(/\s+/).length
+  // «Вступ: G D» — любая короткая подпись с двоеточием
+  const labeled = split?.rest || line.match(/^\s*[^\s:][^:]{0,24}:\s+(\S.*)$/)?.[1]?.trim()
+  if (!labeled) return []
+  const restCount = labeled.split(/\s+/).length
   const words = [...line.matchAll(/\S+/g)]
   const first = words[words.length - restCount]
   if (!first || first.index == null) return []
   const rest = tokenize(line, first.index)
-  return isChordRun(rest) ? rest : []
+  if (!isChordRun(rest)) return []
+  if (!split?.rest && rest.filter((t) => t.kind === 'chord').length < 2) return []
+  return rest
 }
 
 export function isPlainChordLine(line: string): boolean {
@@ -113,23 +117,32 @@ export function isPlainChordLine(line: string): boolean {
   return isChordRun(tokenize(line))
 }
 
-type TransposeOpts = {
+type Notation = {
+  /** H = си. */
+  german: boolean
+  /** B = си-бемоль (только если в листе нет явного Bb). */
+  flatB: boolean
+}
+
+type TransposeOpts = Notation & {
   semitones: number
   preferFlats: boolean
-  /** Немецкая нотация: H = B, B = Bb. */
-  german: boolean
+}
+
+function internationalRoot(root: string, notation: Notation): string {
+  const ascii = asciiRoot(root)
+  if (ascii[0] === 'H') return `B${ascii.slice(1)}`
+  if (notation.flatB && ascii === 'B') return 'Bb'
+  return ascii
 }
 
 function transposeRoot(root: string, opts: TransposeOpts): string {
-  const ascii = asciiRoot(root)
-  if (opts.german) {
-    const source = ascii[0] === 'H' ? `B${ascii.slice(1)}` : ascii === 'B' ? 'Bb' : ascii
-    const next = shiftRoot(source, opts.semitones, opts.preferFlats)
-    if (next === 'B') return 'H'
-    if (next === 'Bb' || next === 'A#') return 'B'
-    return next
-  }
-  return shiftRoot(ascii, opts.semitones, opts.preferFlats)
+  const next = shiftRoot(internationalRoot(root, opts), opts.semitones, opts.preferFlats)
+  if (!opts.german) return next
+  if (next === 'B') return 'H'
+  // Явный Bb: одиночное B после сдвига можно прочитать неверно
+  if (next === 'A#') return 'Bb'
+  return next
 }
 
 function transposeChord(symbol: string, opts: TransposeOpts): string {
@@ -141,14 +154,22 @@ function transposeChord(symbol: string, opts: TransposeOpts): string {
   return `${root}${quality}${bass}`
 }
 
-function usesGermanNotation(lines: string[]): boolean {
-  return lines.some((line) =>
-    chordTokens(line).some((t) => {
-      if (t.kind !== 'chord') return false
-      const match = t.text.match(CHORD_RE)
-      return match?.[1]?.[0] === 'H' || match?.[3]?.[0] === 'H'
-    }),
-  )
+function detectNotation(lines: string[]): Notation {
+  let german = false
+  let explicitBb = false
+  for (const line of lines) {
+    for (const token of chordTokens(line)) {
+      const match = token.kind === 'chord' ? token.text.match(CHORD_RE) : null
+      if (!match) continue
+      for (const raw of [match[1], match[3]]) {
+        if (!raw) continue
+        const root = asciiRoot(raw)
+        if (root[0] === 'H') german = true
+        if (root === 'Bb' || root === 'A#') explicitBb = true
+      }
+    }
+  }
+  return { german, flatB: german && !explicitBb }
 }
 
 function transposeLine(line: string, opts: TransposeOpts): string {
@@ -194,9 +215,9 @@ export function transposePlainSheet(
   if (!semitones) return text
   const lines = text.split('\n')
   const opts: TransposeOpts = {
+    ...detectNotation(lines),
     semitones,
     preferFlats: prefersFlats(targetKey),
-    german: usesGermanNotation(lines),
   }
   return lines.map((line) => transposeLine(line, opts)).join('\n')
 }
@@ -222,15 +243,13 @@ export function parsePlainSheet(text: string | null | undefined): PlainSheetLine
 /** Тональность по первому аккорду листа. */
 export function guessPlainSheetKey(text: string): string | null {
   const lines = text.split('\n')
-  const german = usesGermanNotation(lines)
+  const notation = detectNotation(lines)
   for (const line of lines) {
     const first = chordTokens(line).find((t) => t.kind === 'chord')
     if (!first) continue
     const match = first.text.match(CHORD_RE)
     if (!match) continue
-    let root = asciiRoot(match[1]!)
-    if (root[0] === 'H') root = `B${root.slice(1)}`
-    else if (german && root === 'B') root = 'Bb'
+    const root = internationalRoot(match[1]!, notation)
     const quality = match[2] ?? ''
     const minor = /^(?:m(?!aj)|min)/.test(quality)
     return minor ? `${root}m` : root
@@ -320,12 +339,8 @@ export function importedPlainSheetKey(text: string, siteKey: string | null | und
   const match = siteKey?.trim().match(/^([A-H](?:#|b|♯|♭)?)(m|min)?$/)
   if (!match) return guessPlainSheetKey(text)
   const lines = text.split('\n')
-  const german = usesGermanNotation(lines)
-  const toRoot = (value: string) => {
-    const root = asciiRoot(value)
-    if (root[0] === 'H') return `B${root.slice(1)}`
-    return german && root === 'B' ? 'Bb' : root
-  }
+  const notation = detectNotation(lines)
+  const toRoot = (value: string) => internationalRoot(value, notation)
   const root = toRoot(match[1]!)
   if (match[2]) return `${root}m`
   let minor = 0

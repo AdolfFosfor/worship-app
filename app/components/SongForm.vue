@@ -21,6 +21,7 @@ import {
   formatKeyDisplay,
   isRelativeMajorMinorPair,
   keyDistance,
+  relativeKey,
 } from '~/utils/music/keys'
 import { transposeChart } from '~/utils/music/chart'
 import { transposeText } from '~/utils/music/transpose'
@@ -69,18 +70,33 @@ const activeKey = computed(() =>
   plainMode.value ? plainSheetKey(props.modelValue) : props.modelValue.key,
 )
 
+let plainAnchor: { source: string; sourceKey: string; output: string; outputKey: string } | null = null
+
 /** Смена тональности транспонирует только содержимое активного режима. */
 function onKeyChange(nextKey: string) {
   const prev = activeKey.value
   if (plainMode.value) {
     if (!nextKey) return
     const sheet = props.modelValue.chordSheet
-    const keep = nextKey === prev || isRelativeMajorMinorPair(prev, nextKey)
+    if (!sheet) {
+      emit('update:modelValue', { ...props.modelValue, chordSheetKey: nextKey })
+      return
+    }
+    // Всегда транспонируем от исходного листа, чтобы сдвиги туда-обратно не накапливались
+    if (!plainAnchor || plainAnchor.output !== sheet || plainAnchor.outputKey !== prev) {
+      plainAnchor = { source: sheet, sourceKey: prev, output: sheet, outputKey: prev }
+    }
+    if (isRelativeMajorMinorPair(prev, nextKey)) {
+      plainAnchor.sourceKey = relativeKey(plainAnchor.sourceKey)
+    }
+    const steps = keyDistance(plainAnchor.sourceKey, nextKey)
+    const next = steps ? transposePlainSheet(plainAnchor.source, steps, nextKey) : plainAnchor.source
+    plainAnchor.output = next
+    plainAnchor.outputKey = nextKey
     emit('update:modelValue', {
       ...props.modelValue,
       chordSheetKey: nextKey,
-      chordSheet:
-        sheet && !keep ? transposePlainSheet(sheet, keyDistance(prev, nextKey), nextKey) : sheet,
+      chordSheet: next,
     })
     return
   }
