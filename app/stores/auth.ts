@@ -75,9 +75,11 @@ export const useAuthStore = defineStore('auth', () => {
           : await sessionRead
         if (timed?.data.session) applySession(timed.data.session)
         if (!timed) {
+          const before = session.value?.access_token
           void sessionRead
             .then(({ data }) => {
-              if (data.session) applySession(data.session)
+              // Не затираем сессию, которую за это время успел выдать повторный вход.
+              if (data.session && session.value?.access_token === before) applySession(data.session)
             })
             .catch(() => undefined)
         }

@@ -84,7 +84,8 @@ export function ensureOfflineCache(): Promise<OfflineSnapshot | null> {
 
 export async function hydrateOfflineSnapshot(userId: string): Promise<OfflineSnapshot | null> {
   const snapshot = await readOfflineSnapshot(userId)
-  if (!snapshot || snapshot.userId !== userId) return null
+  if (!snapshot || snapshot.userId !== userId || snapshot.membership?.userId !== userId) return null
+  if (useAuthStore().user?.id !== userId) return null
 
   const workspace = useWorkspaceStore()
   if (!workspace.hasWorkspace) {
@@ -136,7 +137,7 @@ export function scheduleOfflinePersist() {
 export async function persistOfflineSnapshot() {
   const auth = useAuthStore()
   const workspace = useWorkspaceStore()
-  if (!auth.user || !workspace.workspace || !workspace.membership) return
+  if (!auth.user || !workspace.workspace || workspace.membership?.userId !== auth.user.id) return
 
   const library = useOfflineLibraryState()
   await writeOfflineSnapshot({

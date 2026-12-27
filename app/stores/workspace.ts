@@ -70,6 +70,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const quiet = Boolean(options?.quiet)
     if (!quiet) loading.value = true
     try {
+      if (membership.value && membership.value.userId !== userId) clear()
       await ensureOfflineCache()
       if (hasWorkspace.value) {
         if (isBrowserOffline()) {
@@ -84,6 +85,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
 
       const supabase = getSupabaseBrowserClient()
+      // Без живой сессии запрос уходит анонимно и RLS возвращает пустой список.
+      const requireLiveSession = async () => {
+        const { data: live, error: sessionError } = await supabase.auth.getSession()
+        if (live.session?.user.id !== userId) throw sessionError ?? new Error(appT('errors.noSession'))
+      }
+      await requireLiveSession()
+
       // Newest first — invite join should win over an older empty team
       const { data, error } = await supabase
         .from('workspace_members')
@@ -91,22 +99,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
       if (error) throw error
+      if (auth.user?.id !== userId) return
 
       const rows = (data ?? []) as DbWorkspaceMember[]
-      if (!rows.length) return clear()
+      if (!rows.length) {
+        await requireLiveSession()
+        return clear()
+      }
 
       const preferredId = localStore.get(ACTIVE_WORKSPACE_KEY)
       const memberRow = rows.find((row) => row.workspace_id === preferredId) ?? rows[0]!
-      membership.value = mapMember(memberRow)
-
       const { data: ws, error: wsError } = await supabase
         .from('workspaces')
         .select('*')
         .eq('id', memberRow.workspace_id)
         .single()
       if (wsError) throw wsError
+      if (auth.user?.id !== userId) return
 
-      applyWorkspace(mapWorkspace(ws as DbWorkspace), membership.value)
+      applyWorkspace(mapWorkspace(ws as DbWorkspace), mapMember(memberRow))
       useOfflineMode().markNetworkOk()
       scheduleOfflinePersist()
     } catch (e) {

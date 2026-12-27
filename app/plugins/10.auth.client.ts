@@ -5,6 +5,7 @@ import { useInviteShare } from '~/composables/useInviteShare'
 import {
   isBrowserMockUser,
   restoreTelegramSession,
+  savedSessionMatchesTelegram,
   trySavedDevSession,
 } from '~/utils/auth/restoreTelegramSession'
 import { persistLaunchParamsInUrl, prepareTelegramLaunchParams } from '~/utils/telegram/launchParamsCache'
@@ -34,8 +35,11 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   // Prefer saved Dev Login email instead.
   if (telegram.isTelegramEnvironment.value) {
     // Уже сохранённый вход не ждёт повторный mint: Mini App открывается из кэша.
-    if (auth.isAuthenticated) void restoreTelegramSession({ remint: true })
-    else await restoreTelegramSession({ wait: true, remint: true })
+    if (savedSessionMatchesTelegram() || (auth.isAuthenticated && isBrowserOffline())) {
+      void restoreTelegramSession({ remint: true })
+    } else {
+      await restoreTelegramSession({ wait: true, remint: true })
+    }
   } else if (config.public.allowTelegramDevMock && telegram.isMocked.value) {
     // Browser mock: owner by default, fkidway via `?devAccount=fkidway`.
     const restored = await restoreTelegramSession({ wait: true, remint: true })
@@ -116,6 +120,25 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   for (const event of ['pageshow', 'focus', 'online']) {
     window.addEventListener(event, scheduleResumeRecovery)
   }
+
+  // Смена аккаунта без выхода: перечитать команду нового пользователя.
+  watch(
+    () => auth.user?.id,
+    (next, prev) => {
+      if (!next || !prev || next === prev) return
+      void nuxtApp.runWithContext(() => workspace.loadCurrent({ quiet: true }).catch(() => {}))
+    },
+  )
+
+  // Команда догрузилась позже — уходим с экрана создания команды.
+  watch(
+    () => workspace.hasWorkspace,
+    (has) => {
+      if (has && router.currentRoute.value.path === '/onboarding') {
+        void nuxtApp.runWithContext(() => navigateTo('/'))
+      }
+    },
+  )
 
   watch(
     () => auth.isAuthenticated,

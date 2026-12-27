@@ -39,7 +39,11 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 500, statusMessage: 'User has no email' })
   }
 
-  const signIn = await supabase.auth.signInWithPassword({ email, password })
+  let signIn = await supabase.auth.signInWithPassword({ email, password })
+  if (signIn.error?.code === 'invalid_credentials' || /invalid login credentials/i.test(signIn.error?.message ?? '')) {
+    await supabase.auth.admin.updateUserById(user.id, { password })
+    signIn = await supabase.auth.signInWithPassword({ email, password })
+  }
   if (signIn.error || !signIn.data.session) {
     throw createError({
       statusCode: 401,

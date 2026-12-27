@@ -1,6 +1,7 @@
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
-import { restoreTelegramSession } from '~/utils/auth/restoreTelegramSession'
+import { restoreTelegramSession, settleTelegramSession } from '~/utils/auth/restoreTelegramSession'
+import { isBrowserOffline } from '~/utils/offline/network'
 import { safeInternalPath } from '~/utils/safeInternalPath'
 
 export default defineNuxtRouteMiddleware(async (to) => {
@@ -26,9 +27,22 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!auth.isAuthenticated) return
 
   // Always reload membership when store is incomplete (workspace without member used to skip this)
-  if (!workspace.hasWorkspace && !workspace.loading) {
-    // continue; pages / onboarding handle empty state
-    await workspace.loadCurrent().catch(() => {})
+  if (!workspace.hasWorkspace) {
+    let failed = false
+    await workspace.loadCurrent().catch(() => {
+      failed = true
+    })
+
+    // Перед онбордингом дожидаемся фонового входа и перепроверяем команду.
+    if (!workspace.hasWorkspace && !isPublic && !isBrowserOffline()) {
+      await settleTelegramSession()
+      if (failed && (telegram.isTelegramEnvironment.value || telegram.isMocked.value)) {
+        await restoreTelegramSession({ wait: true, remint: true })
+      }
+      if (auth.isAuthenticated && !workspace.hasWorkspace) {
+        await workspace.loadCurrent({ quiet: true }).catch(() => {})
+      }
+    }
   }
 
   if (!isPublic && to.path !== '/onboarding' && !workspace.hasWorkspace) return navigateTo('/onboarding')

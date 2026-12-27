@@ -1,9 +1,11 @@
 import { isStaleAuthSessionMessage } from '~~/shared/auth/sessionErrors'
 import { useAuthStore } from '~/stores/auth'
+import { httpErrorStatus } from '~/utils/errors'
 import { useTelegramApp } from '~/composables/useTelegramApp'
 import { getSupabaseBrowserClient, readPersistedAuthSession } from '~/utils/supabase/client'
 import { isBrowserOffline } from '~/utils/offline/network'
 import { prepareTelegramLaunchParams } from '~/utils/telegram/launchParamsCache'
+import { parseTelegramUserFromInitData } from '~/utils/telegram/launchParams'
 import { DEV_SANDBOX_MOCK_USER } from '~~/shared/devMock'
 import { DEV_FKIDWAY_EMAIL, isFkidwayDevAccount, readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devAccount'
 
@@ -39,8 +41,17 @@ async function signInFromTelegram(wait: boolean): Promise<boolean> {
   try {
     await useAuthStore().signInWithTelegram(raw)
     return true
-  } catch {
-    return false
+  } catch (e) {
+    // Один повтор на сетевой сбой или ошибку сервера при холодном старте.
+    const status = httpErrorStatus(e)
+    if (status && status < 500) return false
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    try {
+      await useAuthStore().signInWithTelegram(raw)
+      return true
+    } catch {
+      return false
+    }
   }
 }
 
@@ -57,6 +68,22 @@ export async function trySavedDevSession(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** Сохранённая сессия ещё жива и принадлежит тому же Telegram-пользователю. */
+export function savedSessionMatchesTelegram(): boolean {
+  const auth = useAuthStore()
+  const session = auth.session
+  if (!session || !auth.user) return false
+  if (session.expires_at && session.expires_at * 1000 - Date.now() <= 45_000) return false
+  const telegramId = parseTelegramUserFromInitData(useTelegramApp().getInitDataRaw())?.id
+  const saved = auth.user.telegramId
+  return !telegramId || !saved || Number(saved) === telegramId
+}
+
+/** Дождаться уже идущего восстановления сессии, если оно есть. */
+export async function settleTelegramSession() {
+  if (inflight) await inflight.catch(() => false)
 }
 
 export function isBrowserMockUser(): boolean {

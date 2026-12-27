@@ -94,8 +94,8 @@ export async function findOrCreateTelegramUser(
   },
 ): Promise<User> {
   async function refresh(user: User) {
+    // Пароль не перезаписываем на каждом входе: это отзывает уже открытые сессии.
     await supabase.auth.admin.updateUserById(user.id, {
-      password: params.password,
       user_metadata: { ...user.user_metadata, ...params.metadata },
     })
     return user
