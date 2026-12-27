@@ -1,8 +1,9 @@
 import { primeLocaleFor } from '~/theme/primeLocales'
 
-export default defineNuxtPlugin(() => {
+export default defineNuxtPlugin(({ vueApp }) => {
   const { locale } = useAppLocale()
-  const primevue = usePrimeVue()
+  const primevue = vueApp.config.globalProperties.$primevue
+  if (!primevue) return
 
   function apply() {
     primevue.config.locale = {

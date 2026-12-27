@@ -24,9 +24,13 @@ onMounted(() => {
   mounted.value = true
 })
 
+const manual = useDisplayModePrompt()
+
+const firstRun = computed(() => workspace.membership?.displayModePromptSeen === false)
+
 const open = computed(() => {
   if (!mounted.value || !workspace.hasWorkspace || !workspace.canEditWorkspace) return false
-  if (workspace.membership?.displayModePromptSeen !== false) return false
+  if (!firstRun.value && !manual.value) return false
   const meta = route.meta as { hideNav?: boolean }
   return !meta.hideNav && !route.path.startsWith('/dev')
 })
@@ -34,10 +38,16 @@ const open = computed(() => {
 watch(
   open,
   (isOpen) => {
-    if (isOpen) choice.value = workspace.baktishtStyle ? 'familiar' : 'advanced'
+    if (!isOpen) return
+    failed.value = false
+    choice.value = workspace.baktishtStyle ? 'familiar' : 'advanced'
   },
   { immediate: true },
 )
+
+watch(() => route.path, () => {
+  manual.value = false
+})
 
 function sampleBar(id: string, measures: string[]): ChartBar {
   const items: BarItem[] = []
@@ -96,6 +106,7 @@ async function confirm() {
   failed.value = false
   try {
     await workspace.chooseDisplayMode(choice.value === 'familiar')
+    manual.value = false
   } catch {
     failed.value = true
   } finally {
@@ -108,9 +119,11 @@ async function confirm() {
   <AppTopSheet
     :open="open"
     class="display-prompt"
+    :class="{ 'display-prompt--dismissable': !firstRun }"
     :title="t('displayMode.title')"
     expanded
-    :dismissable="false"
+    :dismissable="!firstRun && !saving"
+    @dismiss="manual = false"
   >
     <p class="display-prompt__lead">{{ t('displayMode.lead') }}</p>
 
@@ -414,7 +427,7 @@ async function confirm() {
   z-index: 90;
 }
 
-.display-prompt .app-top-sheet__mask {
+.display-prompt:not(.display-prompt--dismissable) .app-top-sheet__mask {
   cursor: default;
 }
 

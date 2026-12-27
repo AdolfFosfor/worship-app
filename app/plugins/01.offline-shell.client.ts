@@ -4,6 +4,23 @@ const RELOAD_KEY = 'worship:shell-reload'
 export default defineNuxtPlugin(() => {
   if (!('serviceWorker' in navigator)) return
 
+  // В dev Vite отдаёт /_nuxt/ без хешей: кэш оболочки смешивает старые и новые модули.
+  if (import.meta.dev) {
+    void (async () => {
+      const controlled = Boolean(navigator.serviceWorker.controller)
+      const registrations = await navigator.serviceWorker.getRegistrations()
+      await Promise.all(registrations.map((registration) => registration.unregister()))
+      if ('caches' in window) {
+        const keys = await caches.keys()
+        await Promise.all(
+          keys.filter((key) => key.startsWith('worship-shell')).map((key) => caches.delete(key)),
+        )
+      }
+      if (controlled) window.location.reload()
+    })().catch(() => undefined)
+    return
+  }
+
   void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)
 
   navigator.serviceWorker.addEventListener('message', (event) => {

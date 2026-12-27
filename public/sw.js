@@ -1,9 +1,21 @@
 /* Оболочка из кэша сразу, сеть обновляет её в фоне. Без сети Mini App открывается из сохранённого HTML. */
 const CACHE = 'worship-shell-v4'
 
+/** В dev-режиме Vite модули /_nuxt/ не хешированы, кэшировать их нельзя. */
+async function isDevShell() {
+  try {
+    const response = await fetch('/', { cache: 'no-cache' })
+    if (!response.ok) return false
+    const html = await response.text()
+    return html.includes('/_nuxt/@vite/client')
+  } catch {
+    return false
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    await precacheShell()
+    if (!(await isDevShell())) await precacheShell()
     await self.skipWaiting()
   })())
 })
@@ -11,6 +23,13 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys()
+    if (await isDevShell()) {
+      await Promise.all(keys.filter((key) => key.startsWith('worship-shell')).map((key) => caches.delete(key)))
+      await self.registration.unregister()
+      const windows = await self.clients.matchAll({ type: 'window' })
+      for (const client of windows) client.navigate(client.url)
+      return
+    }
     await Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))
     await self.clients.claim()
   })())
