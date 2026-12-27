@@ -5,62 +5,90 @@
  * alreadyIn — ближайшие сет-листы, где песня уже есть (без выбора).
  */
 import type { Setlist } from '~~/shared/types'
+import { formatIsoDate } from '~/utils/dates'
 import { icons } from '~/utils/icons'
 
-const open = defineModel<boolean>('open', { default: false })
-
-const props = withDefaults(
-  defineProps<{
-    setlists: Setlist[]
-    alreadyIn?: Setlist[]
-    loading?: boolean
-    busy?: boolean
-  }>(),
-  {
-    alreadyIn: () => [],
-    loading: false,
-    busy: false,
-  },
-)
+const props = defineProps<{
+  /** Тональность, с которой песня попадёт в сет. */
+  overrideKey?: string | null
+}>()
 
 const emit = defineEmits<{
-  select: [setlist: Setlist]
-  create: []
+  /** Пикер закрыт или не открылся. */
+  closed: []
 }>()
 
 const { t, sessionTitle, locale } = useAppLocale()
+const { listUpcomingSetlistsForSong, addSongToSetlist } = useSetlists()
+const { showError, showSuccess } = useAppToast()
 
-const dateLocaleTag = computed(
-  () => ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB',
-)
+const open = ref(false)
+const busy = ref(false)
+const setlists = ref<Setlist[]>([])
+const alreadyIn = ref<Setlist[]>([])
+const createSheet = ref<{ open: () => void } | null>(null)
+let songId: string | null = null
+let loading = false
+
+watch(open, (visible) => {
+  if (!visible) emit('closed')
+})
 
 const alreadyInLabel = computed(() =>
-  props.alreadyIn.length > 1
+  alreadyIn.value.length > 1
     ? t('songs.alreadyInUpcomingMany')
     : t('songs.alreadyInUpcoming'),
 )
 
 function formatSetlistDate(iso: string) {
+  return formatIsoDate(iso, locale.value, 'short')
+}
+
+async function openFor(id: string) {
+  if (loading) return
+  songId = id
+  loading = true
   try {
-    return new Intl.DateTimeFormat(dateLocaleTag.value, {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    }).format(new Date(`${iso}T12:00:00`))
-  } catch {
-    return iso
+    const listed = await listUpcomingSetlistsForSong(id)
+    setlists.value = listed.available
+    alreadyIn.value = listed.alreadyIn
+    open.value = true
+  } catch (e) {
+    songId = null
+    emit('closed')
+    showError(e, 'setlists.loadFailed')
+  } finally {
+    loading = false
   }
 }
 
-function onSelect(setlist: Setlist) {
-  if (props.busy) return
-  emit('select', setlist)
+async function addTo(setlist: Setlist) {
+  if (!songId || busy.value) return
+  busy.value = true
+  try {
+    await addSongToSetlist(setlist.id, songId, props.overrideKey ?? null)
+    open.value = false
+    songId = null
+    showSuccess(t('setlist.added', { title: sessionTitle(setlist.title) }), {
+      detail: formatSetlistDate(setlist.serviceDate),
+      life: 2500,
+    })
+  } catch (e) {
+    if (!open.value) songId = null
+    showError(e, 'common.addFailed')
+  } finally {
+    busy.value = false
+  }
 }
 
 function onCreate() {
-  if (props.busy || props.loading) return
-  emit('create')
+  if (busy.value) return
+  open.value = false
+  // После закрытия — в том же жесте клика держим soft KB через proxy.
+  createSheet.value?.open()
 }
+
+defineExpose({ open: openFor })
 </script>
 
 <template>
@@ -69,8 +97,7 @@ function onCreate() {
     :aria-label="t('songs.addToSetlistDialog')"
     expanded
   >
-    <AppLoading v-if="loading" />
-    <div v-else class="setlist-picker">
+    <div class="setlist-picker">
       <div
         v-if="setlists.length"
         class="setlist-picker__list"
@@ -85,7 +112,7 @@ function onCreate() {
           role="option"
           :autofocus="index === 0"
           :disabled="busy"
-          @click="onSelect(item)"
+          @click="addTo(item)"
         >
           <span class="setlist-picker__badge" aria-hidden="true">
             <AppIcon :name="icons.playlist" size="1rem" />
@@ -143,6 +170,8 @@ function onCreate() {
       </div>
     </div>
   </AppTopSheet>
+
+  <CreateSetlistSheet ref="createSheet" :navigate-on-create="false" @created="addTo" />
 </template>
 
 <style scoped>

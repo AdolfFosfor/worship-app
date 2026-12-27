@@ -12,7 +12,7 @@ export const SONG_THEMES = [
   'salvation',
   'faithfulness',
 ] as const
-export type SongThemeId = (typeof SONG_THEMES)[number]
+type SongThemeId = (typeof SONG_THEMES)[number]
 
 export const SONG_TEMPOS = ['slow', 'medium', 'fast'] as const
 export type SongTempo = (typeof SONG_TEMPOS)[number]
@@ -29,11 +29,9 @@ export const TEMPO_BPM: Record<SongTempo, { min: number; max: number }> = {
   fast: { min: 120, max: 300 },
 }
 
-export const SONG_ARTIST_MAX = 120
-export const SONG_TYPE_MAX = 40
-export const SONG_TYPE_LIMIT = 12
-export const SONG_THEME_MAX = 40
-export const SONG_THEME_LIMIT = 12
+const SONG_ARTIST_MAX = 120
+export const SONG_TAG_MAX = 40
+const SONG_TAG_LIMIT = 12
 
 const TIME_SIGNATURE = /^[1-9]\d?\/[1-9]\d?$/
 
@@ -105,20 +103,8 @@ export function isSongThemeId(value: string): value is SongThemeId {
   return (SONG_THEMES as readonly string[]).includes(value)
 }
 
-export function isSongTempo(value: string): value is SongTempo {
-  return (SONG_TEMPOS as readonly string[]).includes(value)
-}
-
-export function isSongActivity(value: string): value is SongActivity {
-  return (SONG_ACTIVITIES as readonly string[]).includes(value)
-}
-
-export function songTypeMessageKey(type: string): string | null {
-  return isSongType(type) ? `songs.type.${type}` : null
-}
-
-export function songThemeMessageKey(theme: string): string | null {
-  return isSongThemeId(theme) ? `songs.theme.${theme}` : null
+export function sameSongTag(a: string, b: string): boolean {
+  return a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0
 }
 
 export function normalizeArtist(value: string | null | undefined): string | null {
@@ -127,58 +113,37 @@ export function normalizeArtist(value: string | null | undefined): string | null
   return trimmed.slice(0, SONG_ARTIST_MAX)
 }
 
-export function normalizeTypes(value: readonly string[] | null | undefined): string[] {
+export function normalizeSongTags(value: readonly string[] | null | undefined): string[] {
   const out: string[] = []
   for (const item of value ?? []) {
-    const type = item.trim()
-    if (!type || type.length > SONG_TYPE_MAX) continue
-    const duplicate = out.some(
-      (existing) => existing.localeCompare(type, undefined, { sensitivity: 'accent' }) === 0,
-    )
-    if (duplicate) continue
-    out.push(type)
-    if (out.length >= SONG_TYPE_LIMIT) break
-  }
-  return out
-}
-
-export function normalizeThemes(value: readonly string[] | null | undefined): string[] {
-  const out: string[] = []
-  for (const item of value ?? []) {
-    const theme = item.trim()
-    if (!theme || theme.length > SONG_THEME_MAX) continue
-    const duplicate = out.some(
-      (existing) => existing.localeCompare(theme, undefined, { sensitivity: 'accent' }) === 0,
-    )
-    if (duplicate) continue
-    out.push(theme)
-    if (out.length >= SONG_THEME_LIMIT) break
+    const tag = item.trim()
+    if (!tag || tag.length > SONG_TAG_MAX) continue
+    if (out.some((existing) => sameSongTag(existing, tag))) continue
+    out.push(tag)
+    if (out.length >= SONG_TAG_LIMIT) break
   }
   return out
 }
 
 export function normalizeTimeSignature(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? ''
-  if (!TIME_SIGNATURE.test(trimmed)) return null
-  return trimmed
+  return TIME_SIGNATURE.test(trimmed) ? trimmed : null
 }
 
 export function normalizeLibraryFilters(
   filters: Partial<SongLibraryFilters> | null | undefined,
 ): SongLibraryFilters {
-  const keys: string[] = []
-  for (const key of filters?.keys ?? []) {
-    const trimmed = key.trim()
-    if (trimmed && !keys.includes(trimmed)) keys.push(trimmed)
-  }
-  const timeSignatures: string[] = []
-  for (const signature of filters?.timeSignatures ?? []) {
-    const normalized = normalizeTimeSignature(signature)
-    if (normalized && !timeSignatures.includes(normalized)) timeSignatures.push(normalized)
-  }
+  const keys = [...new Set((filters?.keys ?? []).map((key) => key.trim()).filter(Boolean))]
+  const timeSignatures = [
+    ...new Set(
+      (filters?.timeSignatures ?? [])
+        .map(normalizeTimeSignature)
+        .filter((signature): signature is string => Boolean(signature)),
+    ),
+  ]
   return {
-    types: normalizeTypes(filters?.types),
-    themes: normalizeThemes(filters?.themes),
+    types: normalizeSongTags(filters?.types),
+    themes: normalizeSongTags(filters?.themes),
     tempos: SONG_TEMPOS.filter((tempo) => filters?.tempos?.includes(tempo)),
     keys,
     timeSignatures,
@@ -186,13 +151,10 @@ export function normalizeLibraryFilters(
   }
 }
 
+export function libraryFiltersCount(filters: SongLibraryFilters): number {
+  return Object.values(filters).reduce((sum, list: string[]) => sum + list.length, 0)
+}
+
 export function libraryFiltersActive(filters: SongLibraryFilters): boolean {
-  return (
-    filters.types.length > 0 ||
-    filters.themes.length > 0 ||
-    filters.tempos.length > 0 ||
-    filters.keys.length > 0 ||
-    filters.timeSignatures.length > 0 ||
-    filters.activity.length > 0
-  )
+  return libraryFiltersCount(filters) > 0
 }

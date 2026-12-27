@@ -1,28 +1,18 @@
 <script setup lang="ts">
 import type { BarItem, ChartBar, SectionType } from '~~/shared/types'
 import { icons, type AppIconName } from '~/utils/icons'
-import { SECTION_ACCENT_VAR, SECTION_COLOR_VAR } from '~/utils/music/chart'
+import { sectionStyle } from '~/utils/music/chart'
 
 type DisplayChoice = 'familiar' | 'advanced'
-
-type DisplayPro = {
-  icon: AppIconName
-  title: string
-  detail: string
-}
 
 const workspace = useWorkspaceStore()
 const route = useRoute()
 const { t } = useAppLocale()
 
-const mounted = ref(false)
+const mounted = useMounted()
 const saving = ref(false)
 const failed = ref(false)
 const choice = ref<DisplayChoice>('advanced')
-
-onMounted(() => {
-  mounted.value = true
-})
 
 const manual = useDisplayModePrompt()
 
@@ -31,8 +21,7 @@ const firstRun = computed(() => workspace.membership?.displayModePromptSeen === 
 const open = computed(() => {
   if (!mounted.value || !workspace.hasWorkspace || !workspace.canEditWorkspace) return false
   if (!firstRun.value && !manual.value) return false
-  const meta = route.meta as { hideNav?: boolean }
-  return !meta.hideNav && !route.path.startsWith('/dev')
+  return !(route.meta as { hideNav?: boolean }).hideNav && !route.path.startsWith('/dev')
 })
 
 watch(
@@ -65,38 +54,20 @@ const advancedSample: Array<{ type: SectionType; bar: ChartBar }> = [
   { type: 'chorus', bar: sampleBar('sample-chorus', ['G', 'D', 'C G', 'Em D']) },
 ]
 
-const options = computed<Array<{ id: DisplayChoice; name: string; pros: DisplayPro[] }>>(() => [
+function makePro(icon: AppIconName, key: string) {
+  return { icon, title: t(`displayMode.${key}`), detail: t(`displayMode.${key}Detail`) }
+}
+
+const options = computed(() => [
   {
-    id: 'familiar',
+    id: 'familiar' as const,
     name: t('members.familiarDisplay'),
-    pros: [
-      {
-        icon: icons.notes,
-        title: t('displayMode.familiarPro2'),
-        detail: t('displayMode.familiarPro2Detail'),
-      },
-      {
-        icon: icons.documentText,
-        title: t('displayMode.familiarPro1'),
-        detail: t('displayMode.familiarPro1Detail'),
-      },
-    ],
+    pros: [makePro(icons.notes, 'familiarPro2'), makePro(icons.documentText, 'familiarPro1')],
   },
   {
-    id: 'advanced',
+    id: 'advanced' as const,
     name: t('displayMode.advanced'),
-    pros: [
-      {
-        icon: icons.extras,
-        title: t('displayMode.advancedPro1'),
-        detail: t('displayMode.advancedPro1Detail'),
-      },
-      {
-        icon: icons.users,
-        title: t('displayMode.advancedPro2'),
-        detail: t('displayMode.advancedPro2Detail'),
-      },
-    ],
+    pros: [makePro(icons.extras, 'advancedPro1'), makePro(icons.users, 'advancedPro2')],
   },
 ])
 
@@ -157,10 +128,7 @@ async function confirm() {
             v-for="section in advancedSample"
             :key="section.type"
             class="display-sample__section"
-            :style="{
-              '--section-wash': SECTION_COLOR_VAR[section.type],
-              '--section-accent': SECTION_ACCENT_VAR[section.type],
-            }"
+            :style="sectionStyle(section.type)"
           >
             <span class="display-sample__section-name">{{ t(`chart.section.${section.type}`) }} 1</span>
             <ChordStageBar :bar="section.bar" />
@@ -193,7 +161,8 @@ async function confirm() {
 </template>
 
 <style scoped>
-.display-prompt__lead {
+.display-prompt__lead,
+.display-prompt__note {
   margin: 0;
   font-size: var(--app-text-sm);
   line-height: 1.4;
@@ -383,14 +352,6 @@ async function confirm() {
   font-size: var(--app-text-xs);
   line-height: 1.3;
   color: var(--app-muted);
-}
-
-.display-prompt__note {
-  margin: 0;
-  font-size: var(--app-text-sm);
-  line-height: 1.4;
-  color: var(--app-muted);
-  text-align: center;
 }
 
 .display-prompt__confirm {

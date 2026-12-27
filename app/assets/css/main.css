@@ -10,6 +10,9 @@
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
     'Segoe UI', system-ui, Roboto, Helvetica, Arial, sans-serif;
 
+  --font-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
   /* Color — Telegram driven */
   --app-accent: var(--tg-theme-button-color, #3390ec);
   --app-accent-contrast: var(--tg-theme-button-text-color, #ffffff);
@@ -19,8 +22,6 @@
   --app-danger: #dc2626;
   --app-warn: #d97706;
   --app-success: #059669;
-  --app-income: #059669;
-  --app-expense: #dc2626;
   --app-info: var(--app-accent-text);
 
   --app-bg: var(--tg-theme-secondary-bg-color, #f2f2f7);
@@ -169,7 +170,6 @@
   --chart-pipe-ink: color-mix(in srgb, var(--app-ink) 48%, transparent);
   --chart-kb-inset: 0px;
   --app-keyboard-inset: 0px;
-  --app-composer-inset: 0px;
 }
 
 .app-dark {
@@ -181,8 +181,6 @@
   --app-danger: #f87171;
   --app-warn: #fbbf24;
   --app-success: #34d399;
-  --app-income: #34d399;
-  --app-expense: #f87171;
   --app-info: var(--app-accent-text);
 
   --app-bg: var(--tg-theme-secondary-bg-color, #000000);
@@ -269,13 +267,7 @@ body,
 .app-select-text,
 input,
 textarea,
-[contenteditable]:not([contenteditable='false']),
-.p-inputtext,
-.p-textarea,
-.p-datepicker-input,
-.p-inputnumber-input,
-.p-select-overlay .p-select-filter,
-.p-multiselect-overlay .p-multiselect-filter {
+[contenteditable]:not([contenteditable='false']) {
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
@@ -307,11 +299,7 @@ textarea,
 }
 
 /* iOS: font < 16px → auto-zoom on input focus */
-.p-inputtext,
-.p-textarea,
 .p-select .p-select-label,
-.p-datepicker-input,
-.p-inputnumber-input,
 input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
 textarea {
   font-size: 16px;
@@ -319,13 +307,8 @@ textarea {
 
 .p-inputtext,
 .p-select,
-.p-datepicker,
-.p-inputnumber-input {
+.p-datepicker {
   min-height: 2.875rem;
-}
-
-.p-select {
-  align-items: center;
 }
 
 .p-select .p-select-label {
@@ -335,10 +318,7 @@ textarea {
   line-height: 1.25;
 }
 
-.p-inputtext,
-.p-datepicker-input,
-.p-inputnumber-input,
-.p-textarea {
+.p-inputtext {
   border-radius: var(--app-radius) !important;
   border: 1px solid var(--app-border) !important;
   background: var(--app-surface) !important;
@@ -350,22 +330,17 @@ textarea {
     box-shadow var(--app-duration) var(--app-ease);
 }
 
-.p-inputtext:enabled:hover,
-.p-datepicker-input:enabled:hover,
-.p-inputnumber-input:enabled:hover,
-.p-textarea:enabled:hover {
+.p-inputtext:enabled:hover {
   border-color: var(--app-border-strong) !important;
 }
 
-.p-inputtext:enabled:focus,
-.p-datepicker-input:enabled:focus,
-.p-inputnumber-input:enabled:focus,
-.p-textarea:enabled:focus {
+.p-inputtext:enabled:focus {
   border-color: color-mix(in srgb, var(--app-accent) 55%, var(--app-border)) !important;
   box-shadow: var(--app-focus-ring) !important;
 }
 
 .p-select {
+  align-items: center;
   border-radius: var(--app-radius) !important;
   border: 1px solid var(--app-border) !important;
   background: var(--app-surface) !important;
@@ -384,18 +359,7 @@ textarea {
 }
 
 /* Внутри surface-панелей — inset fill, иначе поле сливается с панелью */
-.app-panel .p-inputtext,
-.app-panel .p-textarea,
-.app-panel .p-select,
-.app-panel .p-datepicker,
-.app-panel .p-datepicker-input,
-.app-panel .p-inputnumber-input,
-.settings-block .p-inputtext,
-.settings-block .p-textarea,
-.settings-block .p-select,
-.settings-block .p-datepicker,
-.settings-block .p-datepicker-input,
-.settings-block .p-inputnumber-input {
+.app-panel :is(.p-inputtext, .p-select, .p-datepicker) {
   background: var(--app-bg) !important;
 }
 
@@ -413,13 +377,10 @@ textarea {
   transform: scale(0.985);
 }
 
-.p-inputtext,
-.p-datepicker-input,
-.p-inputnumber-input {
+.p-inputtext {
   padding-block: 0.7rem;
 }
 
-.app-shell--modal-open .app-shell__content,
 .app-shell__content[data-overlay-scroll-lock='1'] {
   overflow: hidden !important;
   overscroll-behavior: none !important;
@@ -562,10 +523,7 @@ body {
   overflow: hidden;
 }
 
-/*
-  Списки с зазором: отдельные карточки вместо сплошной подложки.
-  Прямые дети — строки / swipe / article; служебные кнопки (.pulse-list__more) — без рамки.
-*/
+/* Списки с зазором: отдельные карточки вместо сплошной подложки. */
 .app-list-cards {
   display: flex;
   flex-direction: column;
@@ -575,39 +533,15 @@ body {
   background: transparent;
 }
 
-.app-list-cards > .swipe-delete {
-  overflow: hidden;
-  border-radius: var(--app-radius);
-  background: color-mix(in srgb, var(--app-bg) 72%, var(--app-surface));
-  box-shadow: inset 0 0 0 1px var(--app-border);
-}
-
-.app-list-cards > .app-list-row,
-.app-list-cards > .setlist-item,
-.app-list-cards > .member-row,
-.app-list-cards > .picker-row,
-.app-list-cards > .song-pulse__play,
-.app-list-cards > a.song-pulse__play {
+.app-list-cards > :is(.swipe-delete, .app-list-row, .setlist-item, .member-row, .picker-row, .setlist-row) {
   overflow: hidden;
   border-radius: var(--app-radius);
   background: var(--app-surface);
   box-shadow: inset 0 0 0 1px var(--app-border);
 }
 
-.app-list-cards > .app-list-row::after,
-.app-list-cards > .member-row::after,
-.app-list-cards > .setlist-item::after,
-.app-list-cards > .song-pulse__play::after {
-  display: none !important;
-}
-
-.app-list-cards > .pulse-list__more {
-  margin-top: 0.1rem;
-  border-radius: var(--app-radius);
-  border: 0;
-  border-top: 0;
-  background: transparent;
-  box-shadow: none;
+.app-list-cards > .swipe-delete {
+  background: color-mix(in srgb, var(--app-bg) 72%, var(--app-surface));
 }
 
 /* Оболочка с padding + radius: внутренние через --app-nest-inner (Daylo) */
@@ -643,7 +577,6 @@ body {
   overflow: hidden;
 }
 
-.app-top-sheet .app-h-scroll-fade,
 .app-panel .app-h-scroll-fade {
   --app-h-scroll-fade-solid: var(--app-surface);
 }
@@ -698,16 +631,10 @@ body {
 /* Вертикальный фейд — тот же паттерн, ось Y */
 .app-v-scroll-fade {
   --app-v-scroll-fade: 1.15rem;
-  --app-v-scroll-fade-solid: var(--app-bg);
+  --app-v-scroll-fade-solid: var(--app-surface);
 
   position: relative;
   overflow: hidden;
-}
-
-.app-top-sheet .app-v-scroll-fade,
-.app-panel .app-v-scroll-fade,
-.chord-kb .app-v-scroll-fade {
-  --app-v-scroll-fade-solid: var(--app-surface);
 }
 
 .app-v-scroll-fade::before,
@@ -742,7 +669,8 @@ body {
 }
 
 .app-v-scroll-fade__track {
-  height: 100%;
+  position: absolute;
+  inset: 0;
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -789,24 +717,47 @@ body {
   font-weight: 600;
 }
 
+.app-tone--type,
 .app-pill--type {
-  background: color-mix(in srgb, #8b5cf6 16%, transparent);
-  color: #8b5cf6;
+  --chip-tone: #8b5cf6;
 }
 
+.app-tone--theme,
 .app-pill--theme {
-  background: color-mix(in srgb, #ec4899 16%, transparent);
-  color: #ec4899;
+  --chip-tone: #ec4899;
 }
 
+.app-tone--tempo {
+  --chip-tone: var(--app-warn);
+}
+
+.app-tone--meter {
+  --chip-tone: #06b6d4;
+}
+
+html.app-dark .app-tone--type,
 html.app-dark .app-pill--type {
-  background: color-mix(in srgb, #a78bfa 20%, transparent);
-  color: #a78bfa;
+  --chip-tone: #a78bfa;
 }
 
+html.app-dark .app-tone--theme,
 html.app-dark .app-pill--theme {
-  background: color-mix(in srgb, #f472b6 20%, transparent);
-  color: #f472b6;
+  --chip-tone: #f472b6;
+}
+
+html.app-dark .app-tone--meter {
+  --chip-tone: #22d3ee;
+}
+
+.app-pill--type,
+.app-pill--theme {
+  background: color-mix(in srgb, var(--chip-tone) 16%, transparent);
+  color: var(--chip-tone);
+}
+
+html.app-dark .app-pill--type,
+html.app-dark .app-pill--theme {
+  background: color-mix(in srgb, var(--chip-tone) 20%, transparent);
 }
 
 /* BPM / meter fact chips (form + stage) */
@@ -953,10 +904,6 @@ html.app-dark .app-fact--meter {
     background: color-mix(in srgb, var(--app-accent-text) 12%, transparent);
     outline-color: var(--app-hover-outline);
   }
-
-  .app-header-action--danger:hover {
-    outline-color: color-mix(in srgb, var(--app-destructive) 50%, transparent);
-  }
 }
 
 /* Уже встроенный ring у .app-cta / .app-header-action — .app-ring-hover для остальных */
@@ -969,27 +916,6 @@ html.app-dark .app-fact--meter {
 .app-header-action .app-icon {
   width: 1.45rem !important;
   height: 1.45rem !important;
-}
-
-.app-header-action--danger {
-  color: var(--app-destructive);
-  background: color-mix(in srgb, var(--app-destructive) 12%, transparent);
-}
-
-.app-header-action--chip {
-  width: auto;
-  min-width: 2.5rem;
-  height: 2.5rem;
-  padding: 0 0.75rem;
-  gap: 0.35rem;
-  font: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 650;
-}
-
-.app-header-action--chip .app-icon {
-  width: 1.15rem !important;
-  height: 1.15rem !important;
 }
 
 .app-header__trailing-inner {
@@ -1079,79 +1005,6 @@ html.app-dark .app-fact--meter {
   }
 }
 
-/* Меню «Создать» / extras — карточки внутри AppMenuSheet */
-.app-create-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.app-create-menu__item {
-  --create-tone: var(--app-accent-text);
-
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 3.25rem;
-  margin: 0;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius);
-  background: var(--app-bg);
-  color: var(--app-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease;
-}
-
-.app-create-menu__item:hover {
-  border-color: color-mix(in srgb, var(--create-tone) 36%, var(--app-border));
-  background: color-mix(in srgb, var(--create-tone) 8%, var(--app-bg));
-}
-
-.app-create-menu__item:active {
-  border-color: color-mix(in srgb, var(--create-tone) 44%, var(--app-border));
-  background: color-mix(in srgb, var(--create-tone) 12%, var(--app-bg));
-}
-
-.app-create-menu__item--song {
-  --create-tone: var(--app-accent-text);
-}
-
-.app-create-menu__item--setlist {
-  --create-tone: var(--app-warn);
-}
-
-.app-create-menu__icon {
-  display: inline-flex;
-  width: 2rem;
-  height: 2rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--app-radius-sm);
-  background: color-mix(in srgb, var(--create-tone) 16%, var(--app-surface));
-  color: var(--create-tone);
-}
-
-.app-create-menu__label {
-  min-width: 0;
-  flex: 1;
-  font-size: var(--app-text-md);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-  color: var(--app-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Horizontal song/chip scroller */
 .app-chip-row {
   display: flex;
@@ -1184,4 +1037,75 @@ html.app-dark .app-fact--meter {
 .app-chip-row > .app-pill {
   flex-shrink: 0;
   max-width: 11.5rem;
+}
+
+/* Общий каркас top-sheet (AppTopSheet, AppMenuSheet, AppConfirmDialog) */
+.app-top-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.app-top-sheet__mask {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, #000 48%, transparent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.app-top-sheet__panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(88dvh, 40rem);
+  /* Absolute overlay ignores shell padding */
+  padding-top: var(--app-safe-top);
+  padding-left: var(--app-safe-left);
+  padding-right: var(--app-safe-right);
+  border-radius: 0 0 var(--app-radius-lg) var(--app-radius-lg);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
+  pointer-events: auto;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  will-change: transform;
+}
+
+.app-top-sheet-enter-active > :is(.app-top-sheet__mask, .app-top-sheet__below),
+.app-top-sheet-leave-active > :is(.app-top-sheet__mask, .app-top-sheet__below) {
+  transition: opacity 0.3s ease;
+}
+
+.app-top-sheet-enter-from > :is(.app-top-sheet__mask, .app-top-sheet__below),
+.app-top-sheet-leave-to > :is(.app-top-sheet__mask, .app-top-sheet__below) {
+  opacity: 0;
+}
+
+.app-top-sheet-enter-active > .app-top-sheet__panel,
+.app-top-sheet-leave-active > .app-top-sheet__panel {
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.app-top-sheet-enter-from > .app-top-sheet__panel,
+.app-top-sheet-leave-to > .app-top-sheet__panel {
+  transform: translateY(-100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-top-sheet-enter-active > *,
+  .app-top-sheet-leave-active > * {
+    transition: none !important;
+  }
 }

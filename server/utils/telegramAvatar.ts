@@ -13,7 +13,7 @@ interface TelegramApiResponse<T> {
  * Для обычного запуска тянем фото через Bot API и кладём в Storage
  * (без bot token в публичном URL).
  */
-export async function resolveTelegramProfileFileUrl(
+async function resolveTelegramProfileFileUrl(
   botToken: string,
   telegramId: number,
 ): Promise<string | null> {
@@ -55,10 +55,7 @@ export async function syncTelegramAvatar(
 ): Promise<string | null> {
   const { botToken, telegramId, userId, initPhotoUrl } = params
 
-  let sourceUrl = initPhotoUrl?.trim() || null
-  if (!sourceUrl) {
-    sourceUrl = await resolveTelegramProfileFileUrl(botToken, telegramId)
-  }
+  const sourceUrl = initPhotoUrl?.trim() || (await resolveTelegramProfileFileUrl(botToken, telegramId))
   if (!sourceUrl) return null
 
   let buffer: Buffer

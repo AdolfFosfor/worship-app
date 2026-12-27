@@ -8,6 +8,8 @@ import type {
   DbWorkspaceMember,
   Setlist,
   SetlistItem,
+  SetlistItemWithSong,
+  SetlistWithItems,
   SetlistRsvp,
   Song,
   SongInput,
@@ -17,9 +19,8 @@ import type {
 } from '~~/shared/types'
 import {
   normalizeArtist,
-  normalizeThemes,
+  normalizeSongTags,
   normalizeTimeSignature,
-  normalizeTypes,
 } from '~~/shared/songs/library'
 import { normalizeChordChart } from '~/utils/music/chart'
 import { normalizeLyricsDoc } from '~/utils/music/lyrics'
@@ -66,8 +67,8 @@ export function mapSong(row: DbSong): Song {
     key: row.key,
     capo: Number.isFinite(row.capo) ? Math.max(0, Math.min(11, row.capo)) : 0,
     bpm: normalizeBpm(row.bpm),
-    types: normalizeTypes(row.types),
-    themes: normalizeThemes(row.themes),
+    types: normalizeSongTags(row.types),
+    themes: normalizeSongTags(row.themes),
     timeSignature: normalizeTimeSignature(row.time_signature),
     chords: row.chords,
     chordChart: normalizeChordChart(row.chord_chart),
@@ -79,6 +80,24 @@ export function mapSong(row: DbSong): Song {
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  }
+}
+
+export function emptySongInput(): SongInput {
+  return {
+    title: '',
+    artist: null,
+    key: 'G',
+    capo: 0,
+    bpm: null,
+    types: [],
+    themes: [],
+    timeSignature: null,
+    chords: null,
+    chordChart: null,
+    lyrics: '',
+    lyricsDoc: null,
+    youtubeUrl: '',
   }
 }
 
@@ -134,6 +153,31 @@ export function mapSetlistItem(row: DbSetlistItem): SetlistItem {
     key: row.key,
     chordSheetKey: row.chord_sheet_key ?? null,
   }
+}
+
+export type SetlistItemJoinRow = DbSetlistItem & { songs: DbSong | null }
+export type SetlistJoinRow = DbSetlist & { setlist_items?: SetlistItemJoinRow[] | null }
+export const SETLIST_WITH_ITEMS_SELECT = '*, setlist_items(*, songs(*))'
+
+export function mapSetlistItemWithSong(row: SetlistItemJoinRow): SetlistItemWithSong | null {
+  return row.songs ? { ...mapSetlistItem(row), song: mapSong(row.songs) } : null
+}
+
+export function mapSetlistWithItems(row: SetlistJoinRow): SetlistWithItems {
+  const items = (row.setlist_items ?? [])
+    .flatMap((item) => mapSetlistItemWithSong(item) ?? [])
+    .sort((a, b) => a.position - b.position)
+  return { ...mapSetlist(row), items }
+}
+
+/** Ближайший опубликованный сет, начиная с today. */
+export function findUpcomingSetlist<T extends Setlist>(list: T[], today: string): T | null {
+  let next: T | null = null
+  for (const item of list) {
+    if (item.status !== 'published' || item.serviceDate < today) continue
+    if (!next || item.serviceDate < next.serviceDate) next = item
+  }
+  return next
 }
 
 export function mapSetlistRsvp(row: DbSetlistRsvp): SetlistRsvp {

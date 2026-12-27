@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  message?: string
+  message: string
 }>()
 
 defineEmits<{
@@ -12,7 +12,7 @@ const { t } = useAppLocale()
 
 <template>
   <div class="app-error" role="alert">
-    <p class="app-error__message">{{ message ?? t('common.genericError') }}</p>
+    <p class="app-error__message">{{ message }}</p>
     <Button
       :label="t('common.retry')"
       severity="secondary"

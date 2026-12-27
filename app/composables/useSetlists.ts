@@ -1,15 +1,16 @@
-import type {
-  DbSetlist,
-  DbSetlistItem,
-  DbSong,
-  Setlist,
-  SetlistInput,
-  SetlistItemWithSong,
-  SetlistWithItems,
-} from '~~/shared/types'
-import { mapSetlist, mapSetlistItem, mapSong } from '~/utils/mappers'
+import { appT, errorMessage, httpErrorStatus } from '~/utils/errors'
+import type { DbSetlist, Setlist, SetlistInput, SetlistWithItems } from '~~/shared/types'
+import {
+  SETLIST_WITH_ITEMS_SELECT,
+  findUpcomingSetlist,
+  mapSetlist,
+  mapSetlistItemWithSong,
+  mapSetlistWithItems,
+  type SetlistItemJoinRow,
+  type SetlistJoinRow,
+} from '~/utils/mappers'
 import { localTodayKey } from '~/utils/dates'
-import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSessionEmail'
+import { postWithSession } from '~/utils/auth/accessToken'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
@@ -19,64 +20,30 @@ import {
   hydrateOfflineSnapshot,
   scheduleOfflinePersist,
   assertWritable,
-  shouldServeLocalCache,
+  isLocalViewOnly,
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
 import { prefetchWorkspaceLibrary } from '~/utils/offline/prefetch'
 
-type SetlistItemJoinRow = DbSetlistItem & { songs: DbSong | null }
-type SetlistJoinRow = DbSetlist & { setlist_items?: SetlistItemJoinRow[] | null }
-
-function mapJoinedItems(rows: SetlistItemJoinRow[] | null | undefined): SetlistItemWithSong[] {
-  return (rows ?? [])
-    .map((row) => {
-      if (!row.songs) throw new Error('Песня в сет-листе не найдена')
-      return {
-        ...mapSetlistItem(row),
-        song: mapSong(row.songs),
-      }
-    })
-    .sort((a, b) => a.position - b.position)
-}
-
-/** KeepAlive-страницы подтягивают данные, когда revision изменился. */
-export function useSetlistsRevision() {
-  const revision = useState('setlists-data-revision', () => 0)
-  const { bumpRepertoirePulseRevision } = useRepertoirePulseRevision()
-
-  function bumpSetlistsRevision() {
-    revision.value += 1
-    bumpRepertoirePulseRevision()
-  }
-
-  function syncSetlistsOnActivate(reload: () => void | Promise<void>) {
-    const seen = ref(revision.value)
-
-    onActivated(() => {
-      if (seen.value === revision.value) return
-      seen.value = revision.value
-      void reload()
-    })
-
-    return {
-      markSetlistsSynced() {
-        seen.value = revision.value
-      },
-    }
-  }
-
-  return { setlistsRevision: revision, bumpSetlistsRevision, syncSetlistsOnActivate }
-}
+type PublishResult = { publishedAt: string; publishedBy: string }
 
 export function useSetlists() {
-  const { bumpSetlistsRevision } = useSetlistsRevision()
+  const auth = useAuthStore()
+  const workspace = useWorkspaceStore()
+  const offline = useOfflineMode()
+  const library = useOfflineLibraryState()
+  const { bump: bumpSetlistsRevision } = useSetlistsRevision()
   const { peekSetlist, forgetSetlist } = useSetlistCache()
-  const setlists = ref<Setlist[]>([...useOfflineLibraryState().setlists.value])
+  const setlists = ref<Setlist[]>([...library.setlists.value])
   const loading = ref(false)
   const error = ref<string | null>(null)
   /** Общий кэш ближайшего сета с песнями — без второй «вспышки» пиллов на главной/списке. */
-  const upcoming = useState<SetlistWithItems | null>('setlists-upcoming-cache', () => null)
+  const upcoming = useUpcomingSetlist()
+
+  function rehydrate() {
+    return auth.user ? hydrateOfflineSnapshot(auth.user.id) : Promise.resolve(null)
+  }
 
   function withCachedItemCounts(list: Setlist[]) {
     return list.map((item) => {
@@ -87,237 +54,152 @@ export function useSetlists() {
   }
 
   function upcomingFromCache(): SetlistWithItems | null | undefined {
-    const library = useOfflineLibraryState()
     const today = localTodayKey()
     if (upcoming.value && upcoming.value.serviceDate >= today) return upcoming.value
-    if (!library.setlistsComplete.value && !library.setlists.value.length) return undefined
-    const next = library.setlists.value
-      .filter((item) => item.status === 'published' && item.serviceDate >= today)
-      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))[0]
-    if (!next) return library.setlistsComplete.value ? null : undefined
+    const complete = library.setlistsComplete.value
+    if (!complete && !library.setlists.value.length) return undefined
+    const next = findUpcomingSetlist(library.setlists.value, today)
+    if (!next) return complete ? null : undefined
     return peekSetlist(next.id) ?? undefined
   }
 
-  async function fetchSetlists(opts?: { quiet?: boolean }) {
-    const workspace = useWorkspaceStore()
-    if (!workspace.workspace) {
+  function serveUpcoming(value: SetlistWithItems | null) {
+    upcoming.value = value
+    if (value) warmSetlistSession(value)
+    return value
+  }
+
+  async function fetchSetlists(opts?: { quiet?: boolean }): Promise<Setlist[]> {
+    const workspaceId = workspace.workspace?.id
+    if (!workspaceId) {
       setlists.value = []
-      return []
+      return setlists.value
     }
 
-    const showLoading = !opts?.quiet
-    if (showLoading) loading.value = true
+    const quiet = Boolean(opts?.quiet)
+    if (!quiet) loading.value = true
     error.value = null
-    await ensureOfflineCache()
-    const cachedList = withCachedItemCounts(useOfflineLibraryState().setlists.value)
-    if (cachedList.length && (isBrowserOffline() || !opts?.quiet)) {
-      setlists.value = cachedList
-      useOfflineLibraryState().setlists.value = cachedList
-      if (isBrowserOffline()) {
-        useOfflineMode().markServingLocal()
-        if (showLoading) loading.value = false
-        return setlists.value
-      }
-      if (!opts?.quiet) {
-        if (showLoading) loading.value = false
-        void fetchSetlists({ quiet: true })
-        return setlists.value
-      }
-    }
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase
+      await ensureOfflineCache()
+      const cachedList = withCachedItemCounts(library.setlists.value)
+      if (cachedList.length && (isBrowserOffline() || !quiet)) {
+        setlists.value = cachedList
+        library.setlists.value = cachedList
+        if (isBrowserOffline()) offline.markServingLocal()
+        else void fetchSetlists({ quiet: true }).catch(() => undefined)
+        return setlists.value
+      }
+
+      const { data, error: qError } = await getSupabaseBrowserClient()
         .from('setlists')
         .select('*, setlist_items(count)')
-        .eq('workspace_id', workspace.workspace.id)
+        .eq('workspace_id', workspaceId)
         .order('service_date', { ascending: false })
       if (qError) throw qError
       setlists.value = ((data ?? []) as DbSetlist[]).map(mapSetlist)
-      useOfflineLibraryState().setlists.value = setlists.value
-      useOfflineMode().markNetworkOk()
+      library.setlists.value = setlists.value
+      offline.markNetworkOk()
       scheduleOfflinePersist()
-      if (!useOfflineLibraryState().setlistsComplete.value) {
-        void prefetchWorkspaceLibrary()
-      }
+      if (!library.setlistsComplete.value) void prefetchWorkspaceLibrary()
       return setlists.value
     } catch (e) {
-      const cached = useOfflineLibraryState().setlists.value
-      if (isNetworkFailure(e) && cached.length) {
-        setlists.value = cached
-        useOfflineMode().markServingLocal()
-        error.value = null
-        return setlists.value
-      }
       if (isNetworkFailure(e)) {
-        const auth = useAuthStore()
-        const snapshot = auth.user ? await hydrateOfflineSnapshot(auth.user.id) : null
-        if (snapshot?.setlists.length) {
-          setlists.value = snapshot.setlists
-          useOfflineMode().markServingLocal()
-          error.value = null
+        const cached = library.setlists.value.length ? library.setlists.value : (await rehydrate())?.setlists
+        if (cached?.length) {
+          setlists.value = cached
+          offline.markServingLocal()
           return setlists.value
         }
       }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить сет-листы'
+      error.value = errorMessage(e, appT('setlists.loadFailed'))
       throw e
     } finally {
-      if (showLoading) loading.value = false
+      if (!quiet) loading.value = false
     }
   }
 
-  async function getUpcoming(opts?: { quiet?: boolean }): Promise<SetlistWithItems | null> {
-    const workspace = useWorkspaceStore()
-    if (!workspace.workspace) {
-      upcoming.value = null
-      return null
-    }
+  async function getUpcoming(quiet = false): Promise<SetlistWithItems | null> {
+    const workspaceId = workspace.workspace?.id
+    if (!workspaceId) return serveUpcoming(null)
     const today = localTodayKey()
     // Кэш мог пережить смену календарного дня (UTC ≠ локальная дата).
-    if (upcoming.value && upcoming.value.serviceDate < today) {
-      upcoming.value = null
-    }
+    if (upcoming.value && upcoming.value.serviceDate < today) upcoming.value = null
     await ensureOfflineCache()
     const cachedUpcoming = upcomingFromCache()
-    if (cachedUpcoming !== undefined && (isBrowserOffline() || !opts?.quiet)) {
-      upcoming.value = cachedUpcoming
-      if (cachedUpcoming) warmSetlistSession(cachedUpcoming)
-      if (isBrowserOffline()) {
-        useOfflineMode().markServingLocal()
-        return upcoming.value
-      }
-      if (!opts?.quiet) {
-        void getUpcoming({ quiet: true }).catch(() => undefined)
-        return upcoming.value
-      }
+    if (cachedUpcoming !== undefined && (isBrowserOffline() || !quiet)) {
+      if (isBrowserOffline()) offline.markServingLocal()
+      else void getUpcoming(true).catch(() => undefined)
+      return serveUpcoming(cachedUpcoming)
     }
     try {
-      const supabase = getSupabaseBrowserClient()
       // Один запрос: сет + песни — UI не мигает пустым hero.
-      const { data, error: qError } = await supabase
+      const { data, error: qError } = await getSupabaseBrowserClient()
         .from('setlists')
-        .select('*, setlist_items(*, songs(*))')
-        .eq('workspace_id', workspace.workspace.id)
+        .select(SETLIST_WITH_ITEMS_SELECT)
+        .eq('workspace_id', workspaceId)
         .eq('status', 'published')
         .gte('service_date', today)
         .order('service_date', { ascending: true })
         .limit(1)
         .maybeSingle()
       if (qError) throw qError
-      if (!data) {
-        upcoming.value = null
-        scheduleOfflinePersist()
-        return null
-      }
-
-      const row = data as SetlistJoinRow
-      const result: SetlistWithItems = {
-        ...mapSetlist(row),
-        items: mapJoinedItems(row.setlist_items),
-      }
-      upcoming.value = result
-      warmSetlistSession(result)
+      const result = serveUpcoming(data ? mapSetlistWithItems(data as SetlistJoinRow) : null)
       scheduleOfflinePersist()
       return result
     } catch (e) {
       if (!isNetworkFailure(e)) throw e
-      const auth = useAuthStore()
-      if (auth.user) await hydrateOfflineSnapshot(auth.user.id)
-      if (upcoming.value && upcoming.value.serviceDate >= today) {
-        useOfflineMode().markServingLocal()
-        warmSetlistSession(upcoming.value)
-        return upcoming.value
-      }
+      await rehydrate()
       const cached = upcomingFromCache()
-      if (cached) {
-        upcoming.value = cached
-        useOfflineMode().markServingLocal()
-        warmSetlistSession(cached)
-        return cached
-      }
-      if (cached === null) {
-        upcoming.value = null
-        useOfflineMode().markServingLocal()
-        return null
-      }
-      throw e
+      if (cached === undefined) throw e
+      offline.markServingLocal()
+      return serveUpcoming(cached)
     }
   }
 
-  async function getSetlist(
-    id: string,
-    opts?: { force?: boolean },
-  ): Promise<SetlistWithItems> {
+  async function getSetlist(id: string, opts?: { force?: boolean }): Promise<SetlistWithItems> {
     await ensureOfflineCache()
     const readCached = () => peekSetlist(id) ?? (upcoming.value?.id === id ? upcoming.value : null)
     let cachedNow = readCached()
     if (!cachedNow) {
-      const auth = useAuthStore()
-      if (auth.user) {
-        await hydrateOfflineSnapshot(auth.user.id)
-        cachedNow = readCached()
-      }
+      await rehydrate()
+      cachedNow = readCached()
     }
-    const serveLocal = shouldServeLocalCache()
+    const serveLocal = isLocalViewOnly()
     if (cachedNow && (!opts?.force || serveLocal)) {
-      if (serveLocal) useOfflineMode().markServingLocal()
-      else if (!opts?.force) void getSetlist(id, { force: true }).catch(() => undefined)
+      if (serveLocal) offline.markServingLocal()
+      else void getSetlist(id, { force: true }).catch(() => undefined)
       warmSetlistSession(cachedNow)
       return cachedNow
     }
 
     try {
-      const supabase = getSupabaseBrowserClient()
-      const query = supabase
-        .from('setlists')
-        .select('*, setlist_items(*, songs(*))')
-        .eq('id', id)
-        .single()
-      const { data, error: setlistError } = await withNetworkTimeout(
-        Promise.resolve(query),
-        cachedNow ? 3500 : 10000,
-      )
+      const query = getSupabaseBrowserClient().from('setlists').select(SETLIST_WITH_ITEMS_SELECT).eq('id', id).single()
+      const { data, error: setlistError } = await withNetworkTimeout(Promise.resolve(query), cachedNow ? 3500 : 10000)
       if (setlistError) throw setlistError
 
-      const row = data as SetlistJoinRow
-      const result: SetlistWithItems = {
-        ...mapSetlist(row),
-        items: mapJoinedItems(row.setlist_items),
-      }
-      if (upcoming.value?.id === result.id) {
-        upcoming.value = result
-      }
+      const result = mapSetlistWithItems(data as SetlistJoinRow)
+      if (upcoming.value?.id === result.id) upcoming.value = result
       warmSetlistSession(result)
       scheduleOfflinePersist()
       return result
     } catch (e) {
-      const cached = readCached()
-      if (cached && (isNetworkFailure(e) || shouldServeLocalCache())) {
-        useOfflineMode().markServingLocal()
-        warmSetlistSession(cached)
-        return cached
+      let cached = isNetworkFailure(e) || isLocalViewOnly() ? readCached() : null
+      if (!cached) {
+        await rehydrate()
+        cached = readCached()
       }
-      const auth = useAuthStore()
-      if (auth.user) {
-        await hydrateOfflineSnapshot(auth.user.id)
-        const hydrated = readCached()
-        if (hydrated) {
-          useOfflineMode().markServingLocal()
-          warmSetlistSession(hydrated)
-          return hydrated
-        }
-      }
-      throw e
+      if (!cached) throw e
+      offline.markServingLocal()
+      warmSetlistSession(cached)
+      return cached
     }
   }
 
   async function createSetlist(input: SetlistInput) {
     assertWritable()
-    const auth = useAuthStore()
-    const workspace = useWorkspaceStore()
-    if (!workspace.workspace || !auth.user) throw new Error('Нет активного workspace')
+    if (!workspace.workspace || !auth.user) throw new Error(appT('errors.noWorkspace'))
 
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase
+    const { data, error: qError } = await getSupabaseBrowserClient()
       .from('setlists')
       .insert({
         workspace_id: workspace.workspace.id,
@@ -337,13 +219,9 @@ export function useSetlists() {
 
   async function updateSetlist(id: string, input: SetlistInput) {
     assertWritable()
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase
+    const { data, error: qError } = await getSupabaseBrowserClient()
       .from('setlists')
-      .update({
-        title: input.title.trim(),
-        service_date: input.serviceDate,
-      })
+      .update({ title: input.title.trim(), service_date: input.serviceDate })
       .eq('id', id)
       .select('*')
       .single()
@@ -351,187 +229,70 @@ export function useSetlists() {
     const setlist = mapSetlist(data as DbSetlist)
     setlists.value = setlists.value.map((s) => (s.id === id ? setlist : s))
     bumpSetlistsRevision()
-    return setlist
   }
 
   async function deleteSetlist(id: string) {
     assertWritable()
-    const supabase = getSupabaseBrowserClient()
-    const { error: qError } = await supabase.from('setlists').delete().eq('id', id)
+    const { error: qError } = await getSupabaseBrowserClient().from('setlists').delete().eq('id', id)
     if (qError) throw qError
     setlists.value = setlists.value.filter((s) => s.id !== id)
     forgetSetlist(id)
     if (upcoming.value?.id === id) upcoming.value = null
-    const stageSetlist = useState<SetlistWithItems | null>('chord-stage-setlist', () => null)
+    const stageSetlist = useStageSetlist()
     if (stageSetlist.value?.id === id) stageSetlist.value = null
     bumpSetlistsRevision()
-  }
-
-  async function resolveAccessToken(): Promise<string> {
-    const auth = useAuthStore()
-    const supabase = getSupabaseBrowserClient()
-    // Never refreshSession here — a stale refresh_token deletes the Auth session.
-    const { data: current } = await supabase.auth.getSession()
-    if (current.session) auth.session = current.session
-    return current.session?.access_token || auth.session?.access_token || ''
-  }
-
-  async function reissueAccessToken(): Promise<string> {
-    const auth = useAuthStore()
-    const telegram = useTelegramApp()
-    if (telegram.isTelegramEnvironment.value) {
-      const initDataRaw = (await telegram.waitForInitDataRaw()) || telegram.getInitDataRaw()
-      if (!initDataRaw) return ''
-      await auth.signInWithTelegram(initDataRaw)
-      return auth.session?.access_token || ''
-    }
-
-    // Browser / Dev Login: remint from hardcoded/saved email (zombie JWT otherwise sticks).
-    const config = useRuntimeConfig()
-    if (!config.public.allowTelegramDevMock) return ''
-    const email = readDevSessionEmail()
-    if (!email) return ''
-    try {
-      await auth.signInWithDevSession(email)
-      rememberDevSessionEmail(email)
-      return auth.session?.access_token || ''
-    } catch {
-      return ''
-    }
   }
 
   /** Publish draft → team Telegram DMs (server). */
   async function publishSetlist(id: string) {
     assertWritable()
-    let accessToken = await resolveAccessToken()
-    if (!accessToken) {
-      accessToken = await reissueAccessToken()
-    }
-    if (!accessToken) throw new Error('Нет активной сессии')
-
-    type PublishResult = {
-      published: boolean
-      status: 'published'
-      publishedAt: string
-      publishedBy: string
-      notified: number
-      failed: number
-    }
-
-    async function postPublish(token: string) {
-      return $fetch<PublishResult>(`/api/setlists/${id}/publish`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-    }
-
     let result: PublishResult
     try {
-      result = await postPublish(accessToken)
-    } catch (err: unknown) {
-      const status =
-        typeof err === 'object' && err && 'statusCode' in err
-          ? Number((err as { statusCode?: number }).statusCode)
-          : typeof err === 'object' && err && 'status' in err
-            ? Number((err as { status?: number }).status)
-            : 0
-      if (status === 409) {
-        // Already published (e.g. previous attempt updated DB but failed on notify).
-        const nowIso = new Date().toISOString()
-        result = {
-          published: true,
-          status: 'published',
-          publishedAt: nowIso,
-          publishedBy: '',
-          notified: 0,
-          failed: 0,
-        }
-      } else if (status === 401) {
-        const fresh = await reissueAccessToken()
-        if (!fresh) throw err
-        result = await postPublish(fresh)
-      } else {
-        throw err
-      }
+      result = await postWithSession<PublishResult>(`/api/setlists/${id}/publish`)
+    } catch (err) {
+      if (httpErrorStatus(err) !== 409) throw err
+      // Already published (e.g. previous attempt updated DB but failed on notify).
+      result = { publishedAt: new Date().toISOString(), publishedBy: '' }
     }
 
     const patch = {
       status: 'published' as const,
       publishedAt: result.publishedAt,
-      publishedBy: result.publishedBy || undefined,
+      publishedBy: result.publishedBy || null,
     }
-    setlists.value = setlists.value.map((s) =>
-      s.id === id ? { ...s, ...patch } : s,
-    )
-    if (upcoming.value?.id === id) {
-      upcoming.value = { ...upcoming.value, ...patch }
-    }
+    setlists.value = setlists.value.map((s) => (s.id === id ? { ...s, ...patch } : s))
+    if (upcoming.value?.id === id) upcoming.value = { ...upcoming.value, ...patch }
     const cached = peekSetlist(id)
     if (cached) warmSetlistSession({ ...cached, ...patch })
     bumpSetlistsRevision()
-    return result
+    return patch
   }
 
   /** Dev-only: re-send publish Telegram DMs (no status change). */
   async function resendSetlistNotify(id: string) {
     assertWritable()
-    let accessToken = await resolveAccessToken()
-    if (!accessToken) {
-      accessToken = await reissueAccessToken()
-    }
-    if (!accessToken) throw new Error('Нет активной сессии')
-
-    type ResendResult = {
-      resent: boolean
-      notified: number
-      failed: number
-    }
-
-    async function postResend(token: string) {
-      return $fetch<ResendResult>(`/api/setlists/${id}/notify-resend`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-    }
-
-    try {
-      return await postResend(accessToken)
-    } catch (err: unknown) {
-      const status =
-        typeof err === 'object' && err && 'statusCode' in err
-          ? Number((err as { statusCode?: number }).statusCode)
-          : typeof err === 'object' && err && 'status' in err
-            ? Number((err as { status?: number }).status)
-            : 0
-      if (status !== 401) throw err
-      const fresh = await reissueAccessToken()
-      if (!fresh) throw err
-      return postResend(fresh)
-    }
+    return postWithSession<{ notified: number; failed: number }>(`/api/setlists/${id}/notify-resend`)
   }
 
-  async function songInSetlist(setlistId: string, songId: string) {
+  async function setlistIdsWithSong(ids: string[], songId: string): Promise<Set<string>> {
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase
+      const { data, error: qError } = await getSupabaseBrowserClient()
         .from('setlist_items')
-        .select('id')
-        .eq('setlist_id', setlistId)
+        .select('setlist_id')
+        .in('setlist_id', ids)
         .eq('song_id', songId)
-        .limit(1)
-        .maybeSingle()
       if (qError) throw qError
-      return Boolean(data)
+      return new Set((data ?? []).map((row: { setlist_id: string }) => row.setlist_id))
     } catch (e) {
       if (!isNetworkFailure(e)) throw e
-      const cached = peekSetlist(setlistId)
-      if (!cached) return false
-      useOfflineMode().markServingLocal()
-      return cached.items.some((item) => item.songId === songId || item.song.id === songId)
+      const found = new Set<string>()
+      for (const id of ids) {
+        const cached = peekSetlist(id)
+        if (!cached) continue
+        offline.markServingLocal()
+        if (cached.items.some((item) => item.songId === songId)) found.add(id)
+      }
+      return found
     }
   }
 
@@ -542,23 +303,18 @@ export function useSetlists() {
    */
   async function listUpcomingSetlistsForSong(songId: string) {
     const today = localTodayKey()
-    const all = await fetchSetlists()
-    const upcoming = all
+    const list = (await fetchSetlists())
       .filter((s) => s.serviceDate >= today)
-      .slice()
       .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))
-    if (!upcoming.length) return { available: [] as typeof upcoming, alreadyIn: [] as typeof upcoming }
-    const flags = await Promise.all(upcoming.map((s) => songInSetlist(s.id, songId)))
-    const available = upcoming.filter((_, i) => !flags[i])
-    const alreadyIn = upcoming.filter((_, i) => flags[i])
-    return { available, alreadyIn }
+    if (!list.length) return { available: [], alreadyIn: [] }
+    const used = await setlistIdsWithSong(list.map((s) => s.id), songId)
+    return {
+      available: list.filter((s) => !used.has(s.id)),
+      alreadyIn: list.filter((s) => used.has(s.id)),
+    }
   }
 
-  async function addSongToSetlist(
-    setlistId: string,
-    songId: string,
-    key: string | null = null,
-  ) {
+  async function addSongToSetlist(setlistId: string, songId: string, key: string | null = null) {
     assertWritable()
     const supabase = getSupabaseBrowserClient()
     const { data: existing, error: existingError } = await supabase
@@ -576,37 +332,21 @@ export function useSetlists() {
         setlist_id: setlistId,
         song_id: songId,
         position: nextPos,
-        ...(useWorkspaceStore().baktishtStyle ? { chord_sheet_key: key } : { key }),
+        ...(workspace.baktishtStyle ? { chord_sheet_key: key } : { key }),
       })
       .select('*, songs(*)')
       .single()
     if (qError) throw qError
 
-    const row = data as SetlistItemJoinRow
-    if (!row.songs) throw new Error('Песня не найдена')
-
+    const item = mapSetlistItemWithSong(data as SetlistItemJoinRow)
+    if (!item) throw new Error(appT('songs.notFound'))
     bumpSetlistsRevision()
-    return {
-      ...mapSetlistItem(row),
-      song: mapSong(row.songs),
-    } satisfies SetlistItemWithSong
-  }
-
-  async function updateItemKey(itemId: string, key: string | null) {
-    assertWritable()
-    const supabase = getSupabaseBrowserClient()
-    const { error: qError } = await supabase
-      .from('setlist_items')
-      .update(useWorkspaceStore().baktishtStyle ? { chord_sheet_key: key } : { key })
-      .eq('id', itemId)
-    if (qError) throw qError
-    bumpSetlistsRevision()
+    return item
   }
 
   async function removeItem(itemId: string) {
     assertWritable()
-    const supabase = getSupabaseBrowserClient()
-    const { error: qError } = await supabase.from('setlist_items').delete().eq('id', itemId)
+    const { error: qError } = await getSupabaseBrowserClient().from('setlist_items').delete().eq('id', itemId)
     if (qError) throw qError
     bumpSetlistsRevision()
   }
@@ -616,20 +356,15 @@ export function useSetlists() {
 
   async function reorderItems(setlistId: string, orderedIds: string[]) {
     assertWritable()
-    const run = async () => {
-      const supabase = getSupabaseBrowserClient()
-      const { error: rpcError } = await supabase.rpc('reorder_setlist_items', {
+    const next = reorderQueue.then(async () => {
+      const { error: rpcError } = await getSupabaseBrowserClient().rpc('reorder_setlist_items', {
         p_setlist_id: setlistId,
         p_ordered_ids: orderedIds,
       })
       if (rpcError) throw rpcError
       bumpSetlistsRevision()
-    }
-    const next = reorderQueue.then(run, run)
-    reorderQueue = next.then(
-      () => undefined,
-      () => undefined,
-    )
+    })
+    reorderQueue = next.catch(() => undefined)
     await next
   }
 
@@ -638,7 +373,6 @@ export function useSetlists() {
     loading,
     error,
     upcoming,
-    peekSetlist,
     fetchSetlists,
     getUpcoming,
     getSetlist,
@@ -647,10 +381,8 @@ export function useSetlists() {
     deleteSetlist,
     publishSetlist,
     resendSetlistNotify,
-    songInSetlist,
     listUpcomingSetlistsForSong,
     addSongToSetlist,
-    updateItemKey,
     removeItem,
     reorderItems,
   }

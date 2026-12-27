@@ -25,34 +25,6 @@ export interface WorkspaceMember {
   createdAt: IsoDateTime
 }
 
-export interface WorkspaceWithMembership {
-  workspace: Workspace
-  membership: WorkspaceMember
-}
-
-export const MEMBER_ROLE_LABELS: Record<MemberRole, string> = {
-  administrator: 'Администратор',
-  worship_leader: 'Лидер',
-  musician: 'Музыкант',
-}
-
-export function memberRoleLabel(member: {
-  role: MemberRole
-  roleTitle?: string | null
-}): string {
-  const title = member.roleTitle?.trim()
-  if (title) return title
-  return MEMBER_ROLE_LABELS[member.role]
-}
-
-export function canManageSongs(role: MemberRole | null | undefined): boolean {
-  return role === 'administrator' || role === 'worship_leader'
-}
-
 export function canManageSetlists(role: MemberRole | null | undefined): boolean {
   return role === 'administrator' || role === 'worship_leader'
-}
-
-export function canManageMembers(role: MemberRole | null | undefined): boolean {
-  return role === 'administrator'
 }

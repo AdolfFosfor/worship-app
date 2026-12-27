@@ -6,13 +6,9 @@ import {
   SONG_THEMES,
   SONG_TYPES,
   emptySongLibraryFilters,
-  isSongThemeId,
   libraryFiltersActive,
   normalizeTimeSignature,
-  songThemeMessageKey,
-  type SongActivity,
   type SongLibraryFilters,
-  type SongTempo,
 } from '~~/shared/songs/library'
 import { formatKeyDisplay, keysEqualPitch } from '~/utils/music/keys'
 
@@ -25,7 +21,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useAppLocale()
-
+const groups = useSongFilterGroups()
 const keyDraft = ref('C')
 
 const hasFilters = computed(() => libraryFiltersActive(filters.value))
@@ -34,86 +30,51 @@ const keyDraftSelected = computed(() =>
   filters.value.keys.some((key) => keysEqualPitch(key, keyDraft.value)),
 )
 
-const themeChoices = computed(() => {
-  const extras = new Set<string>()
-  for (const theme of [...props.extraThemes, ...filters.value.themes]) {
-    if (!isSongThemeId(theme)) extras.add(theme)
-  }
-  return [...SONG_THEMES, ...[...extras].sort((a, b) => a.localeCompare(b))]
-})
-
-const meterChoices = computed(() => {
-  const extras = new Set<string>()
-  for (const meter of [...props.extraMeters, ...filters.value.timeSignatures]) {
-    const normalized = normalizeTimeSignature(meter)
-    if (normalized && !(SONG_METERS as readonly string[]).includes(normalized)) extras.add(normalized)
-  }
-  return [...SONG_METERS, ...[...extras].sort((a, b) => a.localeCompare(b))]
-})
-
-function patch(partial: Partial<SongLibraryFilters>) {
-  filters.value = { ...filters.value, ...partial }
+function withExtras(base: readonly string[], extras: Iterable<string>): string[] {
+  const rest = [...new Set(extras)].filter((item) => !base.includes(item))
+  return [...base, ...rest.sort((a, b) => a.localeCompare(b))]
 }
 
-function toggleValue<T extends string>(list: T[], value: T): T[] {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
+const choices = computed<Record<keyof SongLibraryFilters, readonly string[]>>(() => ({
+  types: SONG_TYPES,
+  themes: withExtras(SONG_THEMES, [...props.extraThemes, ...filters.value.themes]),
+  tempos: SONG_TEMPOS,
+  keys: [],
+  timeSignatures: withExtras(
+    SONG_METERS,
+    [...props.extraMeters, ...filters.value.timeSignatures]
+      .map(normalizeTimeSignature)
+      .filter((meter): meter is string => Boolean(meter)),
+  ),
+  activity: SONG_ACTIVITIES,
+}))
+
+function selected(field: keyof SongLibraryFilters): string[] {
+  return filters.value[field]
 }
 
-function toggleType(type: string) {
-  patch({ types: toggleValue(filters.value.types, type) })
+function setField(field: keyof SongLibraryFilters, values: string[]) {
+  filters.value = { ...filters.value, [field]: values }
 }
 
-function toggleTheme(theme: string) {
-  patch({ themes: toggleValue(filters.value.themes, theme) })
-}
-
-function toggleTempo(tempo: SongTempo) {
-  patch({ tempos: toggleValue(filters.value.tempos, tempo) })
+function toggle(field: keyof SongLibraryFilters, value: string) {
+  const list = selected(field)
+  setField(field, list.includes(value) ? list.filter((item) => item !== value) : [...list, value])
 }
 
 function toggleKey(key: string) {
-  const existing = filters.value.keys.find((item) => keysEqualPitch(item, key))
-  if (existing) {
-    patch({ keys: filters.value.keys.filter((item) => !keysEqualPitch(item, key)) })
-    return
-  }
-  patch({ keys: [...filters.value.keys, key] })
-}
-
-function removeKeyFilter(key: string) {
-  patch({ keys: filters.value.keys.filter((item) => !keysEqualPitch(item, key)) })
-}
-
-function toggleMeter(meter: string) {
-  patch({ timeSignatures: toggleValue(filters.value.timeSignatures, meter) })
-}
-
-function toggleActivity(activity: SongActivity) {
-  patch({ activity: toggleValue(filters.value.activity, activity) })
-}
-
-function themeLabel(theme: string) {
-  const key = songThemeMessageKey(theme)
-  return key ? t(key) : theme
+  const rest = filters.value.keys.filter((item) => !keysEqualPitch(item, key))
+  setField('keys', rest.length < filters.value.keys.length ? rest : [...rest, key])
 }
 
 function reset() {
   filters.value = emptySongLibraryFilters()
   keyDraft.value = 'C'
 }
-
-function close() {
-  open.value = false
-}
 </script>
 
 <template>
-  <AppTopSheet
-    v-model:open="open"
-    expanded
-    :aria-label="t('songs.filtersTitle')"
-    @dismiss="close"
-  >
+  <AppTopSheet v-model:open="open" expanded :aria-label="t('songs.filtersTitle')">
     <button
       v-if="hasFilters"
       type="button"
@@ -123,111 +84,44 @@ function close() {
       {{ t('songs.reset') }}
     </button>
 
-    <section class="song-filters-sheet__section">
-      <h3>{{ t('songs.filter.types') }}</h3>
-      <div class="song-filters-sheet__chips">
+    <section v-for="group in groups" :key="group.field" class="song-filters-sheet__section">
+      <h3>{{ t(group.titleKey) }}</h3>
+      <template v-if="group.field === 'keys'">
+        <div v-if="filters.keys.length" class="song-filters-sheet__chips song-filters-sheet__chips--keys">
+          <button
+            v-for="key in filters.keys"
+            :key="key"
+            type="button"
+            class="song-filters-sheet__chip song-filters-sheet__chip--on"
+            :aria-label="t('common.remove')"
+            @click="toggleKey(key)"
+          >
+            {{ formatKeyDisplay(key) }}
+          </button>
+        </div>
+        <SongKeyPicker v-model="keyDraft" />
         <button
-          v-for="type in SONG_TYPES"
-          :key="type"
           type="button"
-          class="song-filters-sheet__chip song-filters-sheet__chip--types"
-          :class="{ 'song-filters-sheet__chip--on': filters.types.includes(type) }"
-          :aria-pressed="filters.types.includes(type)"
-          @click="toggleType(type)"
+          class="song-filters-sheet__key-add"
+          @click="toggleKey(keyDraft)"
         >
-          {{ t(`songs.type.${type}`) }}
+          {{ keyDraftSelected ? t('common.remove') : t('common.add') }}
         </button>
-      </div>
-    </section>
-
-    <section class="song-filters-sheet__section">
-      <h3>{{ t('songs.filter.themes') }}</h3>
-      <div class="song-filters-sheet__chips">
+      </template>
+      <div v-else class="song-filters-sheet__chips">
         <button
-          v-for="theme in themeChoices"
-          :key="theme"
-          type="button"
-          class="song-filters-sheet__chip song-filters-sheet__chip--themes"
-          :class="{ 'song-filters-sheet__chip--on': filters.themes.includes(theme) }"
-          :aria-pressed="filters.themes.includes(theme)"
-          @click="toggleTheme(theme)"
-        >
-          {{ themeLabel(theme) }}
-        </button>
-      </div>
-    </section>
-
-    <section class="song-filters-sheet__section">
-      <h3>{{ t('songs.filter.tempo') }}</h3>
-      <div class="song-filters-sheet__chips">
-        <button
-          v-for="tempo in SONG_TEMPOS"
-          :key="tempo"
-          type="button"
-          class="song-filters-sheet__chip song-filters-sheet__chip--tempo"
-          :class="{ 'song-filters-sheet__chip--on': filters.tempos.includes(tempo) }"
-          :aria-pressed="filters.tempos.includes(tempo)"
-          @click="toggleTempo(tempo)"
-        >
-          {{ t(`songs.tempo.${tempo}`) }}
-        </button>
-      </div>
-    </section>
-
-    <section class="song-filters-sheet__section">
-      <h3>{{ t('songs.filter.key') }}</h3>
-      <div v-if="filters.keys.length" class="song-filters-sheet__chips song-filters-sheet__chips--keys">
-        <button
-          v-for="key in filters.keys"
-          :key="key"
-          type="button"
-          class="song-filters-sheet__chip song-filters-sheet__chip--on"
-          :aria-label="t('common.remove')"
-          @click="removeKeyFilter(key)"
-        >
-          {{ formatKeyDisplay(key) }}
-        </button>
-      </div>
-      <SongKeyPicker v-model="keyDraft" />
-      <button
-        type="button"
-        class="song-filters-sheet__key-add"
-        @click="toggleKey(keyDraft)"
-      >
-        {{ keyDraftSelected ? t('common.remove') : t('common.add') }}
-      </button>
-    </section>
-
-    <section class="song-filters-sheet__section">
-      <h3>{{ t('songs.filter.meter') }}</h3>
-      <div class="song-filters-sheet__chips">
-        <button
-          v-for="meter in meterChoices"
-          :key="meter"
-          type="button"
-          class="song-filters-sheet__chip song-filters-sheet__chip--meter"
-          :class="{ 'song-filters-sheet__chip--on': filters.timeSignatures.includes(meter) }"
-          :aria-pressed="filters.timeSignatures.includes(meter)"
-          @click="toggleMeter(meter)"
-        >
-          {{ meter }}
-        </button>
-      </div>
-    </section>
-
-    <section class="song-filters-sheet__section">
-      <h3>{{ t('songs.filter.activity') }}</h3>
-      <div class="song-filters-sheet__chips">
-        <button
-          v-for="activity in SONG_ACTIVITIES"
-          :key="activity"
+          v-for="value in choices[group.field]"
+          :key="value"
           type="button"
           class="song-filters-sheet__chip"
-          :class="{ 'song-filters-sheet__chip--on': filters.activity.includes(activity) }"
-          :aria-pressed="filters.activity.includes(activity)"
-          @click="toggleActivity(activity)"
+          :class="[
+            `app-tone--${group.kind}`,
+            { 'song-filters-sheet__chip--on': selected(group.field).includes(value) },
+          ]"
+          :aria-pressed="selected(group.field).includes(value)"
+          @click="toggle(group.field, value)"
         >
-          {{ t(`songs.activity.${activity}`) }}
+          {{ group.label(value) }}
         </button>
       </div>
     </section>
@@ -297,52 +191,18 @@ function close() {
   cursor: pointer;
 }
 
-.song-filters-sheet__chip--types {
-  --chip-tone: #8b5cf6;
-}
-
-.song-filters-sheet__chip--themes {
-  --chip-tone: #ec4899;
-}
-
-.song-filters-sheet__chip--tempo {
-  --chip-tone: var(--app-warn);
-}
-
-.song-filters-sheet__chip--meter {
-  --chip-tone: #06b6d4;
-}
-
-:global(html.app-dark) .song-filters-sheet__chip--types {
-  --chip-tone: #a78bfa;
-}
-
-:global(html.app-dark) .song-filters-sheet__chip--themes {
-  --chip-tone: #f472b6;
-}
-
-:global(html.app-dark) .song-filters-sheet__chip--meter {
-  --chip-tone: #22d3ee;
-}
-
 .song-filters-sheet__chip--on {
   border-color: transparent;
   background: var(--app-accent);
   color: var(--app-accent-contrast);
 }
 
-.song-filters-sheet__chip--types.song-filters-sheet__chip--on,
-.song-filters-sheet__chip--themes.song-filters-sheet__chip--on,
-.song-filters-sheet__chip--tempo.song-filters-sheet__chip--on,
-.song-filters-sheet__chip--meter.song-filters-sheet__chip--on {
+.song-filters-sheet__chip--on:is(.app-tone--type, .app-tone--theme, .app-tone--tempo, .app-tone--meter) {
   background: color-mix(in srgb, var(--chip-tone) 16%, transparent);
   color: var(--chip-tone);
 }
 
-:global(html.app-dark) .song-filters-sheet__chip--types.song-filters-sheet__chip--on,
-:global(html.app-dark) .song-filters-sheet__chip--themes.song-filters-sheet__chip--on,
-:global(html.app-dark) .song-filters-sheet__chip--tempo.song-filters-sheet__chip--on,
-:global(html.app-dark) .song-filters-sheet__chip--meter.song-filters-sheet__chip--on {
+:global(html.app-dark) .song-filters-sheet__chip--on:is(.app-tone--type, .app-tone--theme, .app-tone--tempo, .app-tone--meter) {
   background: color-mix(in srgb, var(--chip-tone) 20%, transparent);
 }
 </style>

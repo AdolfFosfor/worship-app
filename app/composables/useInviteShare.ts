@@ -1,88 +1,51 @@
 import { initData, shareURL } from '@tma.js/sdk-vue'
-import { buildTelegramInviteLink, buildTelegramShareUrl } from '~/utils/telegramInvite'
+import { sessionStore } from '~/utils/storage'
 
 const PENDING_INVITE_KEY = 'worship-pending-invite'
 const CONSUMED_INVITE_KEY = 'worship-consumed-invite'
 
-/**
- * Native Telegram invite links (startapp) + one-shot start_param consumption.
- */
+/** Native Telegram invite links (startapp) + one-shot start_param consumption. */
 export function useInviteShare() {
   const config = useRuntimeConfig()
   const telegram = useTelegramApp()
   const { t } = useAppLocale()
 
-  const botUsername = computed(() =>
-    String(config.public.telegramBotUsername || '').replace(/^@/, '').trim(),
-  )
-
-  function inviteLinkFor(code: string): string {
-    return buildTelegramInviteLink(botUsername.value, code)
-  }
-
-  function shareMessage(teamName?: string | null): string {
-    const name = teamName?.trim()
-    return t('invite.shareText', { name: name || t('members.title') })
-  }
+  const botUsername = computed(() => String(config.public.telegramBotUsername || '').replace(/^@/, '').trim())
 
   /** Share via Telegram native sheet (Mini App) or t.me/share fallback. */
   function shareInvite(code: string, teamName?: string | null) {
-    const link = inviteLinkFor(code)
-    if (!link) {
-      throw new Error('Не задан username бота (NUXT_PUBLIC_TELEGRAM_BOT_USERNAME)')
-    }
-    const text = shareMessage(teamName)
+    const invite = code.trim().toUpperCase()
+    if (!botUsername.value || !invite) throw new Error(t('common.genericError'))
+    // Deep link into the bot Main Mini App with invite code as start_param.
+    const link = `https://t.me/${botUsername.value}?startapp=${invite}`
+    const text = t('invite.shareText', { name: teamName?.trim() || t('members.title') })
 
     if (telegram.isTelegramEnvironment.value && shareURL.isAvailable()) {
       shareURL(link, text)
       return
     }
-
-    if (!import.meta.client) return
-    window.open(buildTelegramShareUrl(link, text), '_blank', 'noopener,noreferrer')
-  }
-
-  function readStartParam(): string | undefined {
-    if (!import.meta.client) return undefined
-    try {
-      const code = initData.startParam()?.trim()
-      return code || undefined
-    } catch {
-      return undefined
-    }
+    const params = new URLSearchParams({ url: link, text })
+    window.open(`https://t.me/share/url?${params}`, '_blank', 'noopener,noreferrer')
   }
 
   /** Capture start_param once per session so invite is not reopened forever. */
   function capturePendingInviteFromStartParam() {
-    if (!import.meta.client) return
-    const code = readStartParam()
-    if (!code) return
+    let code: string | undefined
     try {
-      if (sessionStorage.getItem(CONSUMED_INVITE_KEY) === code) return
-      sessionStorage.setItem(PENDING_INVITE_KEY, code)
+      code = initData.startParam()?.trim()
     } catch {
-      // private mode / storage blocked
+      return
     }
+    if (code && sessionStore.get(CONSUMED_INVITE_KEY) !== code) sessionStore.set(PENDING_INVITE_KEY, code)
   }
 
   function takePendingInvite(): string | undefined {
-    if (!import.meta.client) return undefined
-    try {
-      const code = sessionStorage.getItem(PENDING_INVITE_KEY)?.trim()
-      if (!code) return undefined
-      sessionStorage.removeItem(PENDING_INVITE_KEY)
-      sessionStorage.setItem(CONSUMED_INVITE_KEY, code)
-      return code
-    } catch {
-      return undefined
-    }
+    const code = sessionStore.get(PENDING_INVITE_KEY)?.trim()
+    if (!code) return undefined
+    sessionStore.remove(PENDING_INVITE_KEY)
+    sessionStore.set(CONSUMED_INVITE_KEY, code)
+    return code
   }
 
-  return {
-    botUsername,
-    inviteLinkFor,
-    shareInvite,
-    capturePendingInviteFromStartParam,
-    takePendingInvite,
-  }
+  return { botUsername, shareInvite, capturePendingInviteFromStartParam, takePendingInvite }
 }

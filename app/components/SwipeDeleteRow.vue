@@ -3,76 +3,67 @@
 </script>
 
 <script setup lang="ts">
+import { wheelScale } from '~/utils/dom'
 import { icons, type AppIconName } from '~/utils/icons'
 const openSwipeClosers = new Set<() => void>()
 
-export type SwipeActionTone = 'danger' | 'accent' | 'neutral'
+const EDGE_GUARD = 22
+const AXIS_LOCK = 8
+const THRESHOLD = 64
+const WHEEL_START = 6
+const WHEEL_IDLE_MS = 90
+const OPEN_PX = 32
+const FLICK_VELOCITY = 0.38
+const CLOSE_DRAG_PX = 26
+const ACTION_BTN_WIDTH = 96
+const ACTION_GAP = 6
+const ACTION_PAD = 6
+/** Ширина видимой кнопки, пока модалка открыта (иконка + подпись + паддинг) */
+const PEEK_WIDTH = 108
+/** Force-commit mid-drag только на почти полном уводе. */
+const FORCE_COMMIT_RATIO = 0.9
+
+function railWidth(count: number) {
+  if (!count) return 0
+  return ACTION_PAD * 2 + count * ACTION_BTN_WIDTH + (count - 1) * ACTION_GAP
+}
 
 export type SwipeAction = {
   id: string
   label: string
-  icon?: AppIconName
-  tone?: SwipeActionTone
-  /** Полный свайп применяет это действие, как в Telegram. */
-  primary?: boolean
+  icon: AppIconName
+  tone: 'danger' | 'accent'
 }
 
 /**
  * Горизонтальный свайп:
- * - влево (end) → удаление (commit) или панель кнопок (endActions, как в Telegram)
- * - вправо (start) → доп. действие
+ * - влево (end) → удаление или панель кнопок (endActions, как в Telegram)
+ * - вправо (start) → добавить в сет-лист
  * ПК: wheel / Shift+колёсико над строкой.
  * Мобилка: non-passive touchmove, иначе браузер скроллит и рвёт жест.
  */
 const props = withDefaults(
   defineProps<{
     disabled?: boolean
-    threshold?: number
-    /** Свайп влево → commit (по умолчанию удаление). Игнор., если заданы endActions. */
+    /** Свайп влево → end (удаление). Игнор., если заданы endActions. */
     endEnabled?: boolean
     /** Свайп вправо → start */
     startEnabled?: boolean
-    endLabel?: string
-    startLabel?: string
-    endIcon?: AppIconName
-    startIcon?: AppIconName
-    /**
-     * Несколько кнопок справа (Telegram-style): свайп открывает панель,
-     * действие срабатывает по тапу. Отключает auto-commit влево.
-     */
+    /** Несколько кнопок справа: свайп открывает панель, действие по тапу. */
     endActions?: SwipeAction[]
-    /**
-     * Несколько кнопок слева: свайп вправо открывает панель,
-     * действие срабатывает по тапу. Отключает auto-commit вправо.
-     */
-    startActions?: SwipeAction[]
-    /** После свайпа вправо оставить peek. false — сразу вернуть строку. */
-    startPeek?: boolean
-    /**
-     * Держать peek (кнопка под карточкой), пока открыта модалка.
-     * false → плавно вернуть карточку.
-     */
+    /** Держать peek (кнопка под карточкой), пока открыта модалка. */
     held?: boolean
   }>(),
   {
     disabled: false,
-    threshold: 64,
     endEnabled: true,
     startEnabled: false,
-    endLabel: undefined,
-    startLabel: undefined,
-    endIcon: undefined,
-    startIcon: undefined,
-    endActions: undefined,
-    startActions: undefined,
-    startPeek: true,
+    endActions: () => [],
     held: false,
   },
 )
 
 const emit = defineEmits<{
-  /** @deprecated используй end — оставлен для совместимости */
-  commit: []
   end: []
   start: []
   action: [id: string]
@@ -86,14 +77,13 @@ const offset = ref(0)
 const dragging = ref(false)
 const open = ref(false)
 const startOpen = ref(false)
-/** Без transition: commit не ждёт пружину карточки */
-const snapInstant = ref(false)
-/** Пока жест горизонтальный/ещё определяется — PTR и edge-swipe на паузе */
-const trackingUi = ref(false)
+const startFullArmed = ref(false)
+const endFullArmed = ref(false)
 const contentEl = ref<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
-let suppressOutsideClick = false
-let outsideListening = false
+let settling = false
+let outsideAbort: AbortController | null = null
+let suppressAbort: AbortController | null = null
 let outsideTouchX = 0
 let outsideTouchY = 0
 
@@ -104,435 +94,226 @@ let lastMoveX = 0
 let lastMoveAt = 0
 let velocityX = 0
 let tracking = false
-let axis: 'h' | 'v' | null = null
+let axisLocked = false
 let armed: 'end' | 'start' | null = null
 let moved = false
 /** Уже сработали end/start в этом жесте (в т.ч. mid-drag force-commit) */
 let gestureLocked = false
 let activePointerId: number | null = null
 let wheelTracking = false
-let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null
-let snapInstantTimer: ReturnType<typeof setTimeout> | null = null
-const EDGE_GUARD = 22
-const AXIS_LOCK = 8
-const WHEEL_START = 6
-const WHEEL_IDLE_MS = 90
-const OPEN_PX = 32
-const FLICK_VELOCITY = 0.38
-const CLOSE_DRAG_PX = 26
-const ACTION_BTN_WIDTH = 96
-const ACTION_GAP = 6
-const ACTION_PAD = 6
-/** Ширина видимой кнопки, пока модалка открыта (иконка + подпись + паддинг) */
-const PEEK_WIDTH = 108
-/**
- * Force-commit mid-drag только на почти полном уводе.
- * На отпускании хватает обычного threshold (~64px).
- */
-const FORCE_COMMIT_RATIO = 0.9
+let wheelIdleTimer: ReturnType<typeof setTimeout> | undefined
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+let closeTimer: ReturnType<typeof setTimeout> | undefined
 
-const revealMode = computed(() => (props.endActions?.length ?? 0) > 0)
-const revealActions = computed(() => props.endActions ?? [])
-function railWidth(count: number) {
-  if (!count) return 0
-  return ACTION_PAD * 2 + count * ACTION_BTN_WIDTH + (count - 1) * ACTION_GAP
-}
-
-const revealWidth = computed(() => railWidth(revealActions.value.length))
-const startRevealMode = computed(() => (props.startActions?.length ?? 0) > 0)
-const startRevealActions = computed(() => props.startActions ?? [])
-const startRevealWidth = computed(() => railWidth(startRevealActions.value.length))
+const revealMode = computed(() => props.endActions.length > 0)
+const endSideEnabled = computed(() => revealMode.value || props.endEnabled)
 const endRailWidth = computed(() =>
-  revealMode.value ? revealWidth.value : railWidth(endSideEnabled.value ? 1 : 0),
+  railWidth(revealMode.value ? props.endActions.length : endSideEnabled.value ? 1 : 0),
 )
-const startRailWidth = computed(() =>
-  startRevealMode.value ? startRevealWidth.value : railWidth(startSideEnabled.value ? 1 : 0),
+const startRailWidth = computed(() => railWidth(props.startEnabled ? 1 : 0))
+const snapThreshold = computed(() =>
+  revealMode.value && offset.value >= 0 ? Math.min(THRESHOLD, endRailWidth.value * 0.45) : THRESHOLD,
 )
-const startPrimaryAction = computed(() =>
-  startRevealActions.value.find(action => action.primary) ?? null,
-)
-const startFullArmed = ref(false)
-const endFullArmed = ref(false)
-const settling = ref(false)
-let alive = true
-let settleTimer: ReturnType<typeof setTimeout> | null = null
-let closeTimer: ReturnType<typeof setTimeout> | null = null
-const endSideEnabled = computed(() =>
-  revealMode.value ? true : props.endEnabled,
-)
-const startSideEnabled = computed(() =>
-  startRevealMode.value ? true : props.startEnabled,
-)
-const snapThreshold = computed(() => {
-  if (revealMode.value && offset.value >= 0) {
-    return Math.min(props.threshold, revealWidth.value * 0.45)
-  }
-  if (startRevealMode.value && offset.value <= 0) {
-    return Math.min(props.threshold, startRevealWidth.value * 0.45)
-  }
-  return props.threshold
-})
-
-const endLabelText = computed(() => props.endLabel ?? t('common.delete'))
-const startLabelText = computed(() => props.startLabel ?? t('songs.addToSetShort'))
-const endIconName = computed(() => props.endIcon ?? icons.trash)
-const startIconName = computed(() => props.startIcon ?? icons.playlist)
 
 const contentStyle = computed(() => ({
   transform: offset.value ? `translate3d(${-offset.value}px, 0, 0)` : undefined,
-  transition:
-    dragging.value || snapInstant.value
-      ? 'none'
-      : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+  transition: dragging.value ? 'none' : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
 }))
 
 const swipeProgress = computed(() => {
   const span = offset.value < 0 ? startRailWidth.value : endRailWidth.value
-  if (!span) return 0
-  return Math.min(1, Math.abs(offset.value) / span)
+  return span ? Math.min(1, Math.abs(offset.value) / span) : 0
 })
 
-const rootStyle = computed(() => ({
-  '--swipe-progress': String(swipeProgress.value),
-  '--swipe-reveal': `${Math.abs(offset.value)}px`,
-  '--swipe-chip-width': `${ACTION_BTN_WIDTH}px`,
-}))
-
-const showEndAction = computed(
-  () =>
-    !revealMode.value
-    && (offset.value > 0.5 || (dragging.value && offset.value >= 0)),
-)
-const showStartAction = computed(
-  () =>
-    !startRevealMode.value
-    && (offset.value < -0.5 || (dragging.value && offset.value <= 0)),
-)
-const showStartRevealPanel = computed(
-  () =>
-    startRevealMode.value
-    && (offset.value < -0.5 || startOpen.value || (dragging.value && offset.value <= 0)),
-)
-const showRevealPanel = computed(
-  () =>
-    revealMode.value
-    && (offset.value > 0.5 || open.value || (dragging.value && offset.value >= 0)),
-)
-
-function clearWheelIdle() {
-  if (wheelIdleTimer !== null) {
-    clearTimeout(wheelIdleTimer)
-    wheelIdleTimer = null
-  }
+function rowWidth() {
+  return contentEl.value?.offsetWidth ?? 320
 }
 
-function clearSnapInstantTimer() {
-  if (snapInstantTimer !== null) {
-    clearTimeout(snapInstantTimer)
-    snapInstantTimer = null
-  }
-}
-
-function forceCommitPx() {
-  const width = contentEl.value?.offsetWidth ?? 320
-  return Math.round(width * FORCE_COMMIT_RATIO)
-}
-
-/** Полный увод вправо применяет основное действие панели. */
-function startFullPx() {
-  const width = contentEl.value?.offsetWidth ?? 320
-  return Math.max(startRevealWidth.value + 36, Math.round(width * 0.52))
-}
-
-function startForcePx() {
-  const width = contentEl.value?.offsetWidth ?? 320
-  return Math.round(width * 0.72)
+function longSwipePx(rail: number, width = rowWidth()) {
+  return Math.max(rail + 40, Math.round(width * 0.55))
 }
 
 function clearMotionTimers() {
-  if (settleTimer !== null) {
-    clearTimeout(settleTimer)
-    settleTimer = null
-  }
-  if (closeTimer !== null) {
-    clearTimeout(closeTimer)
-    closeTimer = null
-  }
+  clearTimeout(settleTimer)
+  clearTimeout(closeTimer)
+}
+
+function clearFullArmed() {
+  startFullArmed.value = false
+  endFullArmed.value = false
+}
+
+function finishSettling(delay: number) {
+  closeTimer = setTimeout(() => {
+    settling = false
+    clearFullArmed()
+    gestureLocked = false
+  }, delay)
 }
 
 function afterCommitMotion(run: () => void) {
-  settling.value = true
+  settling = true
   dragging.value = false
   settleTimer = setTimeout(() => {
-    settleTimer = null
-    if (!alive) return
     run()
-    closeTimer = setTimeout(() => {
-      closeTimer = null
-      if (!alive) return
-      settling.value = false
-      startFullArmed.value = false
-      endFullArmed.value = false
-      gestureLocked = false
-    }, 360)
+    finishSettling(360)
   }, 200)
-}
-
-function fireStartPrimary() {
-  const action = startPrimaryAction.value
-  if (!action || gestureLocked || props.disabled) return
-  gestureLocked = true
-  startFullArmed.value = true
-  const width = contentEl.value?.offsetWidth ?? 320
-  offset.value = -Math.round(width * 0.86)
-  haptics.impact('medium')
-  afterCommitMotion(() => {
-    emit('action', action.id)
-    offset.value = 0
-    startOpen.value = false
-  })
 }
 
 function stopGesture() {
   tracking = false
-  trackingUi.value = false
-  axis = null
+  axisLocked = false
   armed = null
   activePointerId = null
   wheelTracking = false
-  clearWheelIdle()
+  clearTimeout(wheelIdleTimer)
   dragging.value = false
-}
-
-/** Плавный возврат после закрытия модалки */
-function releasePeek() {
-  clearSnapInstantTimer()
-  stopGesture()
-  gestureLocked = false
-  snapInstant.value = false
-  open.value = false
-  startOpen.value = false
-  startFullArmed.value = false
-  endFullArmed.value = false
-  offset.value = 0
-  stopOutsideListen()
-}
-
-function reset() {
-  clearSnapInstantTimer()
-  clearMotionTimers()
-  stopGesture()
-  moved = false
-  gestureLocked = false
-  snapInstant.value = false
-  settling.value = false
-  open.value = false
-  startOpen.value = false
-  offset.value = 0
-  stopOutsideListen()
-  closeTimer = setTimeout(() => {
-    closeTimer = null
-    startFullArmed.value = false
-    endFullArmed.value = false
-  }, 340)
-}
-
-function closeFromOutside() {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  reset()
-}
-
-function closeOtherSwipes() {
-  for (const close of [...openSwipeClosers]) {
-    if (close !== closeFromOutside) close()
-  }
-}
-
-function isInsideOpenRow(target: EventTarget | null) {
-  const root = rootEl.value
-  return Boolean(root && target instanceof Node && root.contains(target))
-}
-
-function armOutsideClickSuppress() {
-  suppressOutsideClick = true
-  document.addEventListener('click', onDocClickCapture, true)
-  queueMicrotask(() => {
-    if (!suppressOutsideClick) return
-    document.addEventListener('pointerdown', onSuppressPointerDown, true)
-  })
-}
-
-function stopOutsideListen() {
-  if (!outsideListening || !import.meta.client) return
-  outsideListening = false
-  document.removeEventListener('pointerdown', onDocPointerDown, true)
-  document.removeEventListener('touchstart', onDocTouchStart, true)
-  document.removeEventListener('touchmove', onDocTouchMove, true)
-  document.removeEventListener('wheel', onDocWheel, true)
-  document.removeEventListener('scroll', onDocScroll, true)
-  document.removeEventListener('focusin', onDocFocusIn, true)
-  document.removeEventListener('keydown', onDocKeyDown, true)
-  openSwipeClosers.delete(closeFromOutside)
-}
-
-function startOutsideListen() {
-  if (!import.meta.client) return
-  closeOtherSwipes()
-  openSwipeClosers.add(closeFromOutside)
-  if (outsideListening) return
-  outsideListening = true
-  document.addEventListener('pointerdown', onDocPointerDown, true)
-  document.addEventListener('touchstart', onDocTouchStart, true)
-  document.addEventListener('touchmove', onDocTouchMove, true)
-  document.addEventListener('wheel', onDocWheel, { capture: true, passive: true })
-  document.addEventListener('scroll', onDocScroll, true)
-  document.addEventListener('focusin', onDocFocusIn, true)
-  document.addEventListener('keydown', onDocKeyDown, true)
-}
-
-function clearOutsideClickSuppress() {
-  suppressOutsideClick = false
-  if (!import.meta.client) return
-  document.removeEventListener('click', onDocClickCapture, true)
-  document.removeEventListener('pointerdown', onSuppressPointerDown, true)
-}
-
-function onSuppressPointerDown() {
-  clearOutsideClickSuppress()
-}
-
-function onDocClickCapture(e: MouseEvent) {
-  if (!suppressOutsideClick) return
-  clearOutsideClickSuppress()
-  e.preventDefault()
-  e.stopPropagation()
-}
-
-function onDocPointerDown(e: PointerEvent) {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  if (isInsideOpenRow(e.target)) return
-  closeFromOutside()
-  armOutsideClickSuppress()
-}
-
-function onDocTouchStart(e: TouchEvent) {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  const touch = e.touches[0]
-  if (touch) {
-    outsideTouchX = touch.clientX
-    outsideTouchY = touch.clientY
-  }
-  if (isInsideOpenRow(e.target)) return
-  closeFromOutside()
-  armOutsideClickSuppress()
-}
-
-function onDocTouchMove(e: TouchEvent) {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  if (!isInsideOpenRow(e.target)) {
-    closeFromOutside()
-    return
-  }
-  const touch = e.touches[0]
-  if (!touch) return
-  const dx = touch.clientX - outsideTouchX
-  const dy = touch.clientY - outsideTouchY
-  if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
-    closeFromOutside()
-  }
-}
-
-function onDocWheel(e: WheelEvent) {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  if (isInsideOpenRow(e.target)) {
-    const absX = Math.abs(e.deltaX)
-    const absY = Math.abs(e.deltaY)
-    const horizontal = e.shiftKey || absX >= absY
-    if (horizontal) return
-  }
-  closeFromOutside()
-}
-
-function onDocScroll() {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  closeFromOutside()
-}
-
-function onDocFocusIn(e: FocusEvent) {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  if (isInsideOpenRow(e.target)) return
-  closeFromOutside()
-}
-
-function onDocKeyDown(e: KeyboardEvent) {
-  if (props.held) return
-  if (!open.value && !startOpen.value) return
-  if (e.key === 'Tab' || e.key === 'Escape' || !isInsideOpenRow(e.target)) {
-    closeFromOutside()
-  }
-}
-
-function snapOpen() {
-  stopGesture()
-  open.value = true
-  startOpen.value = false
-  endFullArmed.value = false
-  offset.value = revealMode.value ? revealWidth.value : endRailWidth.value
-  haptics.tick()
-  startOutsideListen()
-}
-
-function snapOpenStart() {
-  stopGesture()
-  startOpen.value = true
-  open.value = false
-  startFullArmed.value = false
-  offset.value = -(startRevealMode.value ? startRevealWidth.value : startRailWidth.value)
-  haptics.tick()
-  startOutsideListen()
 }
 
 function closePanels() {
   open.value = false
   startOpen.value = false
-  startFullArmed.value = false
-  endFullArmed.value = false
+  clearFullArmed()
   offset.value = 0
   stopOutsideListen()
 }
 
-function settleAfterAction() {
-  void nextTick(() => {
-    if (!alive || props.held) return
-    releasePeek()
+/** Плавный возврат после закрытия модалки */
+function releasePeek() {
+  stopGesture()
+  gestureLocked = false
+  closePanels()
+}
+
+function reset() {
+  clearMotionTimers()
+  stopGesture()
+  moved = false
+  gestureLocked = false
+  settling = false
+  open.value = false
+  startOpen.value = false
+  offset.value = 0
+  stopOutsideListen()
+  closeTimer = setTimeout(clearFullArmed, 340)
+}
+
+function canDismiss() {
+  return !props.held && (open.value || startOpen.value)
+}
+
+function closeFromOutside() {
+  if (canDismiss()) reset()
+}
+
+function isInsideOpenRow(target: EventTarget | null) {
+  return target instanceof Node && Boolean(rootEl.value?.contains(target))
+}
+
+function clearOutsideClickSuppress() {
+  suppressAbort?.abort()
+  suppressAbort = null
+}
+
+function armOutsideClickSuppress() {
+  clearOutsideClickSuppress()
+  const abort = new AbortController()
+  suppressAbort = abort
+  const opts = { capture: true, signal: abort.signal }
+  document.addEventListener(
+    'click',
+    (e) => {
+      clearOutsideClickSuppress()
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    opts,
+  )
+  queueMicrotask(() => {
+    if (!abort.signal.aborted) document.addEventListener('pointerdown', clearOutsideClickSuppress, opts)
   })
 }
 
-function clampSigned(next: number) {
-  let v = next
-  if (!endSideEnabled.value) v = Math.min(0, v)
-  if (!startSideEnabled.value) v = Math.max(0, v)
-  return v
+function stopOutsideListen() {
+  if (!outsideAbort) return
+  outsideAbort.abort()
+  outsideAbort = null
+  openSwipeClosers.delete(closeFromOutside)
+}
+
+function startOutsideListen() {
+  for (const close of [...openSwipeClosers]) {
+    if (close !== closeFromOutside) close()
+  }
+  openSwipeClosers.add(closeFromOutside)
+  if (outsideAbort) return
+  outsideAbort = new AbortController()
+  const opts = { capture: true, signal: outsideAbort.signal }
+  const on = <K extends keyof DocumentEventMap>(type: K, fn: (e: DocumentEventMap[K]) => void) => {
+    document.addEventListener(
+      type,
+      (e) => {
+        if (canDismiss()) fn(e)
+      },
+      opts,
+    )
+  }
+
+  const dismissOutside = (target: EventTarget | null) => {
+    if (isInsideOpenRow(target)) return
+    closeFromOutside()
+    armOutsideClickSuppress()
+  }
+
+  on('pointerdown', (e) => dismissOutside(e.target))
+  on('touchstart', (e) => {
+    const touch = e.touches[0]
+    if (touch) {
+      outsideTouchX = touch.clientX
+      outsideTouchY = touch.clientY
+    }
+    dismissOutside(e.target)
+  })
+  on('touchmove', (e) => {
+    if (!isInsideOpenRow(e.target)) return closeFromOutside()
+    const touch = e.touches[0]
+    if (!touch) return
+    const dx = touch.clientX - outsideTouchX
+    const dy = touch.clientY - outsideTouchY
+    if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) closeFromOutside()
+  })
+  on('wheel', (e) => {
+    const horizontal = e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)
+    if (!(isInsideOpenRow(e.target) && horizontal)) closeFromOutside()
+  })
+  on('scroll', closeFromOutside)
+  on('focusin', (e) => {
+    if (!isInsideOpenRow(e.target)) closeFromOutside()
+  })
+  on('keydown', (e) => {
+    if (e.key === 'Tab' || e.key === 'Escape' || !isInsideOpenRow(e.target)) closeFromOutside()
+  })
+}
+
+function snapOpen(side: 'end' | 'start') {
+  stopGesture()
+  open.value = side === 'end'
+  startOpen.value = side === 'start'
+  if (side === 'end') endFullArmed.value = false
+  else startFullArmed.value = false
+  offset.value = side === 'end' ? endRailWidth.value : -startRailWidth.value
+  haptics.tick()
+  startOutsideListen()
 }
 
 function fireEnd() {
   if (gestureLocked || props.disabled) return
   gestureLocked = true
   endFullArmed.value = true
-  dragging.value = false
-  const width = contentEl.value?.offsetWidth ?? 320
-  offset.value = Math.max(railWidth(1) + 28, Math.round(width * 0.5))
+  offset.value = Math.max(railWidth(1) + 28, Math.round(rowWidth() * 0.5))
   haptics.warning()
   afterCommitMotion(() => {
     emit('end')
-    emit('commit')
     endFullArmed.value = false
     offset.value = PEEK_WIDTH
   })
@@ -542,180 +323,94 @@ function fireStart() {
   if (gestureLocked || props.disabled) return
   gestureLocked = true
   startFullArmed.value = true
-  dragging.value = false
-  const width = contentEl.value?.offsetWidth ?? 320
-  offset.value = -Math.max(railWidth(1) + 24, Math.round(width * 0.46))
+  offset.value = -Math.max(railWidth(1) + 24, Math.round(rowWidth() * 0.46))
   haptics.impact('medium')
   afterCommitMotion(() => {
     emit('start')
     startFullArmed.value = false
-    offset.value = props.startPeek ? -PEEK_WIDTH : 0
+    offset.value = -PEEK_WIDTH
   })
 }
 
 watch(
   () => props.held,
   (held, wasHeld) => {
-    if (wasHeld && !held) {
-      releasePeek()
-    }
+    if (wasHeld && !held) releasePeek()
   },
 )
 
 /** Без rubber-cap: свободный улёт; сильный увод → commit ещё в жесте. */
 function applyOffset(next: number) {
   if (gestureLocked) return
-  offset.value = clampSigned(next)
-  if (offset.value > 0) startOpen.value = false
-  if (offset.value < 0) open.value = false
-  const abs = Math.abs(offset.value)
+  let v = next
+  if (!endSideEnabled.value) v = Math.min(0, v)
+  if (!props.startEnabled) v = Math.max(0, v)
+  offset.value = v
+  if (v > 0) startOpen.value = false
+  if (v < 0) open.value = false
+
   const thr = snapThreshold.value
-  if (offset.value >= thr) {
-    if (armed !== 'end') {
-      armed = 'end'
+  const side = v >= thr ? 'end' : v <= -thr ? 'start' : null
+  if (side) {
+    if (armed !== side) {
+      armed = side
       haptics.tick()
     }
-  } else if (offset.value <= -thr) {
-    if (armed !== 'start') {
-      armed = 'start'
-      haptics.tick()
-    }
-  } else if (armed && abs < thr * 0.75) {
+  } else if (armed && Math.abs(v) < thr * 0.75) {
     armed = null
   }
 
-  if (offset.value > 0) {
-    const width = contentEl.value?.offsetWidth ?? 320
-    endFullArmed.value = offset.value >= Math.max(endRailWidth.value + 40, Math.round(width * 0.55))
-  } else if (!settling.value) {
-    endFullArmed.value = false
-  }
-
-  if (revealMode.value && offset.value > 0) return
-  if (startRevealMode.value && offset.value < 0) {
-    const full = startPrimaryAction.value && offset.value <= -startFullPx()
-    if (full && !startFullArmed.value) {
-      startFullArmed.value = true
-      haptics.tick()
-    } else if (!full && startFullArmed.value) {
-      startFullArmed.value = false
-    }
-    if (
-      startPrimaryAction.value
-      && offset.value <= -startForcePx()
-    ) {
-      fireStartPrimary()
-    }
+  const width = rowWidth()
+  const force = Math.round(width * FORCE_COMMIT_RATIO)
+  if (v > 0) {
+    const longEnd = longSwipePx(endRailWidth.value, width)
+    endFullArmed.value = v >= longEnd
+    if (!revealMode.value && v >= Math.max(longEnd, force)) fireEnd()
     return
   }
-
-  const width = contentEl.value?.offsetWidth ?? 320
-  const longEnd = Math.max(endRailWidth.value + 40, Math.round(width * 0.55))
-  const longStart = Math.max(startRailWidth.value + 40, Math.round(width * 0.55))
-  if (endSideEnabled.value && !revealMode.value && offset.value >= Math.max(longEnd, forceCommitPx())) {
-    fireEnd()
-    return
-  }
-  if (
-    startSideEnabled.value
-    && !startRevealMode.value
-    && offset.value <= -Math.max(longStart, forceCommitPx())
-  ) {
-    fireStart()
-    return
-  }
-
-  if (startSideEnabled.value && !startRevealMode.value && offset.value < 0) {
-    startFullArmed.value = offset.value <= -longStart
+  if (!settling) endFullArmed.value = false
+  if (v < 0) {
+    const longStart = longSwipePx(startRailWidth.value, width)
+    if (v <= -Math.max(longStart, force)) fireStart()
+    else startFullArmed.value = v <= -longStart
   }
 }
 
 function commitIfArmed() {
   // Уже сработали mid-drag — touchend только отпускает трекинг
-  if (gestureLocked) {
-    return
-  }
+  if (gestureLocked) return
+  stopGesture()
 
-  wheelTracking = false
-  tracking = false
-  trackingUi.value = false
-  axis = null
-  activePointerId = null
-  armed = null
-  dragging.value = false
-
-  const width = contentEl.value?.offsetWidth ?? 320
-  const longEnd = Math.max(endRailWidth.value + 40, Math.round(width * 0.55))
-  const longStart = Math.max(startRailWidth.value + 40, Math.round(width * 0.55))
-  const flickedEnd = velocityX < -FLICK_VELOCITY && offset.value > 18
-  const flickedStart = velocityX > FLICK_VELOCITY && offset.value < -18
-
-  if (offset.value > 0 && endSideEnabled.value) {
-    if (!revealMode.value && offset.value >= longEnd) {
-      fireEnd()
-      return
+  const v = offset.value
+  if (v > 0 && endSideEnabled.value) {
+    if (!revealMode.value && v >= longSwipePx(endRailWidth.value)) return fireEnd()
+    const closing = open.value && (gestureOriginOffset - v > CLOSE_DRAG_PX || velocityX > FLICK_VELOCITY)
+    const flicked = velocityX < -FLICK_VELOCITY && v > 18
+    if (!closing && (v >= OPEN_PX || flicked || (open.value && v > endRailWidth.value * 0.35))) {
+      return snapOpen('end')
     }
-    const closing = open.value && (
-      gestureOriginOffset - offset.value > CLOSE_DRAG_PX
-      || velocityX > FLICK_VELOCITY
-    )
-    const shouldOpen = !closing && (
-      offset.value >= OPEN_PX
-      || flickedEnd
-      || (open.value && offset.value > endRailWidth.value * 0.35)
-    )
-    if (shouldOpen) {
-      snapOpen()
-      return
+  } else if (v < 0 && props.startEnabled) {
+    if (v <= -longSwipePx(startRailWidth.value)) return fireStart()
+    const closing = startOpen.value && (v - gestureOriginOffset > CLOSE_DRAG_PX || velocityX < -FLICK_VELOCITY)
+    const flicked = velocityX > FLICK_VELOCITY && v < -18
+    if (!closing && (v <= -OPEN_PX || flicked || (startOpen.value && v < -startRailWidth.value * 0.35))) {
+      return snapOpen('start')
     }
-    closePanels()
-    return
-  }
-
-  if (offset.value < 0 && startSideEnabled.value) {
-    if (startRevealMode.value && startPrimaryAction.value && offset.value <= -startFullPx()) {
-      fireStartPrimary()
-      return
-    }
-    if (!startRevealMode.value && offset.value <= -longStart) {
-      fireStart()
-      return
-    }
-    const closing = startOpen.value && (
-      offset.value - gestureOriginOffset > CLOSE_DRAG_PX
-      || velocityX < -FLICK_VELOCITY
-    )
-    const openWidth = startRevealMode.value ? startRevealWidth.value : startRailWidth.value
-    const shouldOpen = !closing && (
-      offset.value <= -OPEN_PX
-      || flickedStart
-      || (startOpen.value && offset.value < -openWidth * 0.35)
-    )
-    if (shouldOpen) {
-      snapOpenStart()
-      return
-    }
-    closePanels()
-    return
-  }
-
-  if (startOpen.value && offset.value >= 0) {
-    closePanels()
-    return
-  }
-  if (open.value && offset.value <= 0) {
-    closePanels()
-    return
   }
   closePanels()
+}
+
+function canPull(pull: number) {
+  if (pull > 0) return endSideEnabled.value || open.value
+  if (pull < 0) return props.startEnabled || startOpen.value
+  return true
 }
 
 function beginTrack(clientX: number, clientY: number) {
   // Пока модалка держит peek — жест не начинаем
   if (props.held || gestureLocked) return
   tracking = true
-  trackingUi.value = true
-  axis = null
+  axisLocked = false
   armed = null
   moved = false
   // Учитываем текущий сдвиг (открытая панель), чтобы жест продолжался от неё
@@ -732,33 +427,19 @@ function moveTrack(clientX: number, clientY: number): boolean {
   const dx = clientX - startX
   const dy = clientY - startY
 
-  if (!axis) {
+  if (!axisLocked) {
     if (Math.abs(dx) < AXIS_LOCK && Math.abs(dy) < AXIS_LOCK) return false
-    axis = Math.abs(dx) > Math.abs(dy) * 0.85 ? 'h' : 'v'
-    if (axis === 'v') {
+    if (Math.abs(dx) <= Math.abs(dy) * 0.85 || !canPull(-dx)) {
       tracking = false
-      trackingUi.value = false
       return false
     }
-    if (dx < 0 && !endSideEnabled.value && !open.value) {
-      tracking = false
-      trackingUi.value = false
-      return false
-    }
-    if (dx > 0 && !startSideEnabled.value && !startOpen.value) {
-      tracking = false
-      trackingUi.value = false
-      return false
-    }
+    axisLocked = true
     dragging.value = true
   }
 
-  if (axis !== 'h') return false
   const now = performance.now()
   const dt = now - lastMoveAt
-  if (lastMoveAt && dt > 0 && dt < 90) {
-    velocityX = (clientX - lastMoveX) / dt
-  }
+  if (dt > 0 && dt < 90) velocityX = (clientX - lastMoveX) / dt
   lastMoveX = clientX
   lastMoveAt = now
   moved = true
@@ -767,39 +448,38 @@ function moveTrack(clientX: number, clientY: number): boolean {
 }
 
 function endTrack() {
-  if (!tracking && !dragging.value) return
-  if (wheelTracking) return
+  if ((!tracking && !dragging.value) || wheelTracking) return
   tracking = false
-  trackingUi.value = false
-  axis = null
+  axisLocked = false
   commitIfArmed()
 }
 
+function cancelTrack() {
+  if (!open.value && !startOpen.value) return reset()
+  stopGesture()
+  offset.value = open.value ? endRailWidth.value : -startRailWidth.value
+}
+
 function onPointerDown(e: PointerEvent) {
-  if (props.disabled || e.button !== 0) return
-  if (e.clientX < EDGE_GUARD && !open.value) return
-  if (wheelTracking) return
   // Touch ведём через touch* (passive: false) — иначе iOS скроллит и шлёт pointercancel
-  if (e.pointerType === 'touch') return
+  if (props.disabled || e.button !== 0 || wheelTracking || e.pointerType === 'touch') return
+  if (e.clientX < EDGE_GUARD && !open.value) return
   const origin = e.target
-  if (
-    origin instanceof HTMLElement
-    && origin.closest('textarea, input, [contenteditable="true"]')
-  ) {
-    return
-  }
+  if (origin instanceof HTMLElement && origin.closest('textarea, input, [contenteditable="true"]')) return
   activePointerId = e.pointerId
   beginTrack(e.clientX, e.clientY)
 }
 
+function isForeignPointer(e: PointerEvent) {
+  return e.pointerType === 'touch' || (activePointerId != null && e.pointerId !== activePointerId)
+}
+
 function onPointerMove(e: PointerEvent) {
-  if (e.pointerType === 'touch') return
-  if (activePointerId != null && e.pointerId !== activePointerId) return
-  if (!moveTrack(e.clientX, e.clientY)) return
+  if (isForeignPointer(e) || !moveTrack(e.clientX, e.clientY)) return
   e.preventDefault()
-  if (dragging.value && contentEl.value) {
+  if (dragging.value) {
     try {
-      contentEl.value.setPointerCapture(e.pointerId)
+      contentEl.value?.setPointerCapture(e.pointerId)
     } catch {
       /* ignore */
     }
@@ -807,112 +487,65 @@ function onPointerMove(e: PointerEvent) {
 }
 
 function onPointerUp(e: PointerEvent) {
-  if (e.pointerType === 'touch') return
-  if (activePointerId != null && e.pointerId !== activePointerId) return
-  if (contentEl.value) {
-    try {
-      contentEl.value.releasePointerCapture(e.pointerId)
-    } catch {
-      /* ignore */
-    }
+  if (isForeignPointer(e)) return
+  try {
+    contentEl.value?.releasePointerCapture(e.pointerId)
+  } catch {
+    /* ignore */
   }
   endTrack()
 }
 
 function onPointerCancel(e: PointerEvent) {
-  if (e.pointerType === 'touch') return
-  reset()
+  if (e.pointerType !== 'touch') reset()
 }
 
 function onTouchStart(e: TouchEvent) {
-  if (props.disabled || wheelTracking) return
-  if (e.touches.length !== 1) return
-  const touch = e.touches[0]
-  if (!touch) return
+  if (props.disabled || wheelTracking || e.touches.length !== 1) return
+  const touch = e.touches[0]!
   if (touch.clientX < EDGE_GUARD && !open.value) return
   beginTrack(touch.clientX, touch.clientY)
 }
 
 function onTouchMove(e: TouchEvent) {
   if (!tracking || props.disabled || wheelTracking) return
-  if (e.touches.length !== 1) {
-    reset()
-    return
-  }
-  const touch = e.touches[0]
-  if (!touch) return
-  if (moveTrack(touch.clientX, touch.clientY)) {
-    e.preventDefault()
-  }
-}
-
-function onTouchEnd() {
-  endTrack()
+  if (e.touches.length !== 1) return reset()
+  const touch = e.touches[0]!
+  if (moveTrack(touch.clientX, touch.clientY)) e.preventDefault()
 }
 
 function onTouchCancel() {
   // Браузер перехватил жест — просто откат, без ложного commit
-  if (dragging.value || tracking) {
-    if (open.value) {
-      tracking = false
-      trackingUi.value = false
-      axis = null
-      dragging.value = false
-      offset.value = revealWidth.value
-    } else if (startOpen.value) {
-      tracking = false
-      trackingUi.value = false
-      axis = null
-      dragging.value = false
-      offset.value = -startRevealWidth.value
-    } else {
-      reset()
-    }
-  }
+  if (dragging.value || tracking) cancelTrack()
 }
 
 function onClickCapture(e: MouseEvent) {
-  if (moved) {
-    e.preventDefault()
-    e.stopPropagation()
-    moved = false
-    return
-  }
-  if (open.value || startOpen.value) {
-    e.preventDefault()
-    e.stopPropagation()
-    reset()
-  }
+  if (!moved && !open.value && !startOpen.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (moved) moved = false
+  else reset()
 }
 
-function onEndActionClick() {
-  if (props.disabled || gestureLocked || !open.value) return
+function onSideClick(side: 'end' | 'start') {
+  const isOpen = side === 'end' ? open : startOpen
+  if (props.disabled || gestureLocked || !isOpen.value) return
   gestureLocked = true
-  haptics.warning()
-  emit('end')
-  emit('commit')
-  endFullArmed.value = false
-  open.value = false
-  offset.value = PEEK_WIDTH
-  stopOutsideListen()
-  settleAfterAction()
-}
-
-function onStartActionClick() {
-  if (props.disabled || gestureLocked || !startOpen.value) return
-  gestureLocked = true
-  haptics.impact('medium')
-  emit('start')
-  startFullArmed.value = false
-  startOpen.value = false
-  stopOutsideListen()
-  if (!props.startPeek) {
-    offset.value = 0
-    gestureLocked = false
-    return
+  if (side === 'end') {
+    haptics.warning()
+    emit('end')
+    endFullArmed.value = false
+  } else {
+    haptics.impact('medium')
+    emit('start')
+    startFullArmed.value = false
   }
-  offset.value = -PEEK_WIDTH
-  settleAfterAction()
+  isOpen.value = false
+  offset.value = side === 'end' ? PEEK_WIDTH : -PEEK_WIDTH
+  stopOutsideListen()
+  void nextTick(() => {
+    if (!props.held) releasePeek()
+  })
 }
 
 function onActionClick(id: string) {
@@ -921,69 +554,32 @@ function onActionClick(id: string) {
   haptics.impact('medium')
   emit('action', id)
   dragging.value = false
-  settling.value = true
+  settling = true
   open.value = false
   startOpen.value = false
   offset.value = 0
   stopOutsideListen()
   clearMotionTimers()
-  closeTimer = setTimeout(() => {
-    closeTimer = null
-    if (!alive) return
-    settling.value = false
-    startFullArmed.value = false
-    endFullArmed.value = false
-    gestureLocked = false
-  }, 340)
+  finishSettling(340)
 }
 
 function onWheel(e: WheelEvent) {
   if (props.disabled || e.ctrlKey || tracking) return
 
-  const scale =
-    e.deltaMode === WheelEvent.DOM_DELTA_LINE
-      ? 16
-      : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
-        ? 400
-        : 1
+  const scale = wheelScale(e, 400)
   const rawX = e.deltaX * scale
   const rawY = e.deltaY * scale
-
-  let pull: number
-  let absX: number
-  let absY: number
-  if (e.shiftKey) {
-    const horizontal = Math.abs(rawX) >= Math.abs(rawY) ? rawX : rawY
-    pull = -horizontal
-    absX = Math.abs(horizontal)
-    absY = 0
-  } else {
-    pull = rawX
-    absX = Math.abs(rawX)
-    absY = Math.abs(rawY)
-  }
+  const pull = e.shiftKey ? -(Math.abs(rawX) >= Math.abs(rawY) ? rawX : rawY) : rawX
+  const absX = Math.abs(pull)
+  const absY = e.shiftKey ? 0 : Math.abs(rawY)
 
   if (!wheelTracking) {
-    if (absX < WHEEL_START || absY > absX * 1.25) return
-    if (pull > 0 && !endSideEnabled.value && !open.value) return
-    if (pull < 0 && !startSideEnabled.value && !startOpen.value) return
-    if (pull === 0) return
+    if (absX < WHEEL_START || absY > absX * 1.25 || !canPull(pull)) return
     wheelTracking = true
     dragging.value = true
     armed = null
-  } else if (!e.shiftKey && absY > absX * 1.6 && Math.abs(offset.value) < snapThreshold.value * 0.35) {
-    if (open.value) {
-      wheelTracking = false
-      dragging.value = false
-      offset.value = revealWidth.value
-    } else if (startOpen.value) {
-      wheelTracking = false
-      dragging.value = false
-      offset.value = -startRevealWidth.value
-    } else {
-      reset()
-    }
-    return
+  } else if (absY > absX * 1.6 && Math.abs(offset.value) < snapThreshold.value * 0.35) {
+    return cancelTrack()
   }
 
   e.preventDefault()
@@ -991,11 +587,9 @@ function onWheel(e: WheelEvent) {
 
   applyOffset(offset.value + pull)
 
-  clearWheelIdle()
+  clearTimeout(wheelIdleTimer)
   wheelIdleTimer = setTimeout(() => {
-    wheelIdleTimer = null
-    if (!wheelTracking) return
-    commitIfArmed()
+    if (wheelTracking) commitIfArmed()
   }, WHEEL_IDLE_MS)
 }
 
@@ -1003,42 +597,26 @@ watch(
   () => props.disabled,
   (next) => {
     // Не сбрасывать peek, пока модалка держит held
-    if (next && !props.held && !gestureLocked) {
-      reset()
-    }
+    if (next && !props.held && !gestureLocked) reset()
   },
 )
-
-onMounted(() => {
-  const el = contentEl.value
-  if (!el) return
-  el.addEventListener('touchstart', onTouchStart, { passive: true })
-  el.addEventListener('touchmove', onTouchMove, { passive: false })
-  el.addEventListener('touchend', onTouchEnd)
-  el.addEventListener('touchcancel', onTouchCancel)
-})
 
 watch([open, startOpen], ([isOpen, isStartOpen]) => {
   if (isOpen || isStartOpen) startOutsideListen()
   else stopOutsideListen()
 })
 
+useEventListener(contentEl, 'touchstart', onTouchStart, { passive: true })
+useEventListener(contentEl, 'touchmove', onTouchMove, { passive: false })
+useEventListener(contentEl, 'touchend', endTrack)
+useEventListener(contentEl, 'touchcancel', onTouchCancel)
+
 onBeforeUnmount(() => {
-  alive = false
   stopOutsideListen()
   clearOutsideClickSuppress()
   clearMotionTimers()
-  clearWheelIdle()
-  clearSnapInstantTimer()
-  const el = contentEl.value
-  if (!el) return
-  el.removeEventListener('touchstart', onTouchStart)
-  el.removeEventListener('touchmove', onTouchMove)
-  el.removeEventListener('touchend', onTouchEnd)
-  el.removeEventListener('touchcancel', onTouchCancel)
+  clearTimeout(wheelIdleTimer)
 })
-
-defineExpose({ reset })
 </script>
 
 <template>
@@ -1047,104 +625,62 @@ defineExpose({ reset })
     class="swipe-delete"
     :class="{
       'swipe-delete--disabled': disabled,
-      'swipe-delete--tracking': trackingUi,
       'swipe-delete--dragging': dragging,
-      'swipe-delete--settling': settling,
       'swipe-delete--open': open,
       'swipe-delete--start-open': startOpen,
-      'swipe-delete--reveal': revealMode || startRevealMode,
-      'swipe-delete--armed-end': offset >= snapThreshold,
-      'swipe-delete--armed-start': offset <= -snapThreshold,
       'swipe-delete--dir-end': offset > 0,
       'swipe-delete--dir-start': offset < 0,
       'swipe-delete--start-full': startFullArmed,
       'swipe-delete--end-full': endFullArmed,
     }"
-    :style="rootStyle"
+    :style="{ '--swipe-progress': swipeProgress }"
     @wheel.capture="onWheel"
   >
     <div
-      v-if="revealMode"
+      v-if="endSideEnabled"
       class="swipe-delete__panel swipe-delete__panel--end"
-      :class="{ 'swipe-delete__panel--on': showRevealPanel }"
-      :style="{ width: `${Math.max(revealWidth, offset > 0 ? offset : 0)}px` }"
+      :class="{ 'swipe-delete__panel--full': !revealMode && endFullArmed }"
+      :style="{ width: `${Math.max(endRailWidth, offset)}px` }"
     >
+      <template v-if="revealMode">
+        <button
+          v-for="action in endActions"
+          :key="action.id"
+          type="button"
+          class="swipe-delete__btn"
+          :class="`swipe-delete__btn--${action.tone}`"
+          :aria-label="action.label"
+          @click.stop="onActionClick(action.id)"
+        >
+          <AppIcon :name="action.icon" size="1.15rem" />
+          <span>{{ action.label }}</span>
+        </button>
+      </template>
       <button
-        v-for="action in revealActions"
-        :key="action.id"
+        v-else
         type="button"
-        class="swipe-delete__btn"
-        :class="`swipe-delete__btn--${action.tone ?? 'neutral'}`"
-        :aria-label="action.label"
-        @click.stop="onActionClick(action.id)"
+        class="swipe-delete__btn swipe-delete__btn--danger"
+        :aria-label="t('common.delete')"
+        @click.stop="onSideClick('end')"
       >
-        <AppIcon :name="action.icon ?? icons.copy" size="1.15rem" />
-        <span>{{ action.label }}</span>
+        <AppIcon :name="icons.trash" size="1.15rem" />
+        <span>{{ t('common.delete') }}</span>
       </button>
     </div>
     <div
-      v-else-if="endEnabled"
-      class="swipe-delete__panel swipe-delete__panel--end"
-      :class="{
-        'swipe-delete__panel--on': showEndAction || endFullArmed || open,
-        'swipe-delete__panel--full': endFullArmed,
-      }"
-      :style="{ width: `${Math.max(endRailWidth, offset > 0 ? offset : 0)}px` }"
-    >
-      <button
-        type="button"
-        class="swipe-delete__btn swipe-delete__btn--danger swipe-delete__btn--primary"
-        :aria-label="endLabelText"
-        @click.stop="onEndActionClick"
-      >
-        <AppIcon :name="endIconName" size="1.15rem" />
-        <span>{{ endLabelText }}</span>
-      </button>
-    </div>
-    <div
-      v-if="startRevealMode"
+      v-if="startEnabled"
       class="swipe-delete__panel swipe-delete__panel--start"
-      :class="{
-        'swipe-delete__panel--on': showStartRevealPanel,
-        'swipe-delete__panel--full': startFullArmed,
-      }"
-      :style="{
-        width: `${Math.max(startRevealWidth, offset < 0 ? Math.abs(offset) : 0)}px`,
-      }"
-    >
-      <button
-        v-for="action in startRevealActions"
-        :key="action.id"
-        type="button"
-        class="swipe-delete__btn"
-        :class="[
-          `swipe-delete__btn--${action.tone ?? 'neutral'}`,
-          { 'swipe-delete__btn--primary': action.primary },
-        ]"
-        :aria-label="action.label"
-        @click.stop="onActionClick(action.id)"
-      >
-        <AppIcon :name="action.icon ?? icons.copy" size="1.15rem" />
-        <span>{{ action.label }}</span>
-      </button>
-    </div>
-    <div
-      v-else-if="startEnabled"
-      class="swipe-delete__panel swipe-delete__panel--start"
-      :class="{
-        'swipe-delete__panel--on': showStartAction || startFullArmed || startOpen,
-        'swipe-delete__panel--full': startFullArmed,
-      }"
-      :style="{ width: `${Math.max(startRailWidth, offset < 0 ? Math.abs(offset) : 0)}px` }"
+      :class="{ 'swipe-delete__panel--full': startFullArmed }"
+      :style="{ width: `${Math.max(startRailWidth, -offset)}px` }"
     >
       <button
         type="button"
-        class="swipe-delete__btn swipe-delete__btn--accent swipe-delete__btn--primary"
-        :aria-label="startLabelText"
-        @click.stop="onStartActionClick"
+        class="swipe-delete__btn swipe-delete__btn--accent"
+        :aria-label="t('songs.addToSetShort')"
+        @click.stop="onSideClick('start')"
       >
-        <AppIcon :name="startIconName" size="1.15rem" />
-        <span>{{ startLabelText }}</span>
+        <AppIcon :name="icons.playlist" size="1.15rem" />
+        <span>{{ t('songs.addToSetShort') }}</span>
       </button>
     </div>
     <div
@@ -1164,7 +700,7 @@ defineExpose({ reset })
 
 <style scoped>
 .swipe-delete {
-  --swipe-chip-radius: max(var(--app-radius-sm), calc(var(--swipe-nest-radius, var(--app-radius)) - 6px));
+  --swipe-chip-radius: max(var(--app-radius-sm), calc(var(--app-radius) - 6px));
   position: relative;
   overflow: hidden;
   /* Не inherit — у родителя часто radius 0, и подложка торчит квадратом.
@@ -1231,14 +767,14 @@ defineExpose({ reset })
 }
 
 .swipe-delete__btn {
-  flex: 0 0 var(--swipe-chip-width, 96px);
+  flex: 0 0 96px;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0.2rem;
   box-sizing: border-box;
-  width: var(--swipe-chip-width, 96px);
+  width: 96px;
   min-width: 0;
   margin: 0;
   padding: 0.35rem 0.3rem;
@@ -1262,10 +798,7 @@ defineExpose({ reset })
     opacity 240ms ease,
     flex-basis 320ms cubic-bezier(0.22, 1, 0.36, 1),
     width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 220ms ease,
-    border-radius 220ms ease;
+    background-color 220ms ease;
 }
 
 .swipe-delete--dragging .swipe-delete__btn {
@@ -1273,8 +806,6 @@ defineExpose({ reset })
     background-color 180ms ease,
     flex-basis 280ms cubic-bezier(0.22, 1, 0.36, 1),
     width 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease,
     transform 180ms ease;
 }
@@ -1309,39 +840,18 @@ defineExpose({ reset })
   color: var(--app-accent-contrast);
 }
 
-.swipe-delete__btn--neutral {
-  background: color-mix(in srgb, var(--app-muted) 42%, #5b6472);
-  color: #fff;
-}
-
 .swipe-delete__panel--full {
   gap: 0;
 }
 
-.swipe-delete__panel--full .swipe-delete__btn:not(.swipe-delete__btn--primary) {
-  flex-basis: 0;
-  width: 0;
-  padding-right: 0;
-  padding-left: 0;
-  opacity: 0;
-  transform: scale(0.72);
-  pointer-events: none;
-  transition:
-    opacity 140ms ease,
-    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    flex-basis 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 180ms ease,
-    padding 200ms ease;
-}
-
-.swipe-delete__panel--full .swipe-delete__btn--primary {
+.swipe-delete__panel--full .swipe-delete__btn {
   flex: 1 1 auto;
   width: auto;
   transform: scale(1);
   opacity: 1;
 }
 
-.swipe-delete__panel--start.swipe-delete__panel--full .swipe-delete__btn--primary {
+.swipe-delete__panel--start.swipe-delete__panel--full .swipe-delete__btn {
   background: var(--app-success);
   color: #fff;
 }

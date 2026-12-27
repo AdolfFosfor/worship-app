@@ -1,9 +1,11 @@
+import { localStore } from '~/utils/storage'
+
 /** Уровень размера сцены: 1 (мин) … 5 (макс). Глобально на пользователя, не на песню. */
 export type StageChordSize = number
 
 export const STAGE_SIZE_MIN = 1
 export const STAGE_SIZE_MAX = 5
-export const STAGE_SIZE_DEFAULT = 3
+const STAGE_SIZE_DEFAULT = 3
 
 /** Один ключ на устройство/браузер — общий для всех песен. */
 const KEY = 'worship-user-stage-size'
@@ -30,31 +32,19 @@ function parseStored(raw: string | null): StageChordSize | null {
 }
 
 export function readStageChordSize(): StageChordSize {
-  if (!import.meta.client) return STAGE_SIZE_DEFAULT
-  try {
-    const current = parseStored(localStorage.getItem(KEY))
-    if (current != null) return current
+  const current = parseStored(localStore.get(KEY))
+  if (current != null) return current
 
-    // Миграция со старого ключа / S-M-L
-    const legacy = parseStored(localStorage.getItem(LEGACY_KEY))
-    if (legacy != null) {
-      localStorage.setItem(KEY, String(legacy))
-      localStorage.removeItem(LEGACY_KEY)
-      return legacy
-    }
-  } catch {
-    // ignore
-  }
-  return STAGE_SIZE_DEFAULT
+  // Миграция со старого ключа / S-M-L
+  const legacy = parseStored(localStore.get(LEGACY_KEY))
+  if (legacy == null) return STAGE_SIZE_DEFAULT
+  localStore.set(KEY, String(legacy))
+  localStore.remove(LEGACY_KEY)
+  return legacy
 }
 
 export function writeStageChordSize(size: StageChordSize) {
-  if (!import.meta.client) return
-  try {
-    localStorage.setItem(KEY, String(clampStageChordSize(size)))
-  } catch {
-    // ignore
-  }
+  localStore.set(KEY, String(clampStageChordSize(size)))
 }
 
 export type StageSizeMode = 'chart' | 'lyrics'

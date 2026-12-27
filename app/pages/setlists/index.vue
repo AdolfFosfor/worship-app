@@ -1,16 +1,11 @@
 <script setup lang="ts">
 import type { Setlist } from '~~/shared/types'
-import { isDefaultSessionTitle } from '~~/shared/i18n/messages'
-import {
-  formatListDayParts,
-  formatMonthYearHeading,
-  monthKeyFromIso,
-} from '~/utils/dates'
+import { groupByMonth, type MonthGroup } from '~/utils/dates'
 import { icons } from '~/utils/icons'
 
 const route = useRoute()
 const workspace = useWorkspaceStore()
-const { t, sessionTitle, locale } = useAppLocale()
+const { t, tCount, locale } = useAppLocale()
 const {
   setlists,
   loading,
@@ -20,8 +15,8 @@ const {
   upcoming,
   deleteSetlist,
 } = useSetlists()
-const { syncSetlistsOnActivate } = useSetlistsRevision()
-const toast = useToast()
+const { syncOnActivate: syncSetlistsOnActivate } = useSetlistsRevision()
+const { showError } = useAppToast()
 const { requireDanger } = useAppConfirm()
 const swipeHoldId = ref<string | null>(null)
 
@@ -40,63 +35,28 @@ function consumeCreateQuery() {
   void navigateTo({ path: '/setlists', query: {} }, { replace: true })
 }
 
-interface SetlistMonthGroup {
-  key: string
-  label: string
-  items: Setlist[]
-}
-
-const monthGroups = computed((): SetlistMonthGroup[] => {
-  const sorted = setlists.value
-    .slice()
-    .sort((a, b) => b.serviceDate.localeCompare(a.serviceDate))
-
-  const groups: SetlistMonthGroup[] = []
-  const indexByKey = new Map<string, number>()
-
-  for (const item of sorted) {
-    const key = monthKeyFromIso(item.serviceDate)
-    let idx = indexByKey.get(key)
-    if (idx == null) {
-      idx = groups.length
-      indexByKey.set(key, idx)
-      groups.push({
-        key,
-        label: formatMonthYearHeading(item.serviceDate, locale.value),
-        items: [],
-      })
-    }
-    groups[idx]!.items.push(item)
-  }
-
-  return groups
-})
+const monthGroups = computed(() =>
+  groupByMonth(
+    setlists.value.slice().sort((a, b) => b.serviceDate.localeCompare(a.serviceDate)),
+    locale.value,
+  ),
+)
 
 const {
   limit: setlistsRevealLimit,
   hasMore: setlistsHasMore,
   sentinel: setlistsRevealSentinel,
-} = useShellRevealWindow(() => setlists.value.length, {
-  initial: 20,
-  step: 20,
-  estimateRowPx: 60,
-})
+} = useShellRevealWindow(() => setlists.value.length, 60)
 
 /** Показываем месяцы/строки порциями — панель месяца остаётся целой. */
-const visibleMonthGroups = computed((): SetlistMonthGroup[] => {
+const visibleMonthGroups = computed(() => {
   let left = setlistsRevealLimit.value
-  const out: SetlistMonthGroup[] = []
+  const out: MonthGroup<Setlist>[] = []
   for (const group of monthGroups.value) {
     if (left <= 0) break
     const items = group.items.slice(0, left)
     left -= items.length
-    if (items.length) {
-      out.push({
-        key: group.key,
-        label: group.label,
-        items,
-      })
-    }
+    out.push({ ...group, items })
   }
   return out
 })
@@ -118,7 +78,7 @@ async function load(opts?: { quiet?: boolean }) {
   }
 }
 
-const { markSetlistsSynced } = syncSetlistsOnActivate(() => load({ quiet: true }))
+const markSetlistsSynced = syncSetlistsOnActivate(() => load({ quiet: true }))
 useAppPullRefresh(() => load({ quiet: true }))
 
 onMounted(() => {
@@ -126,33 +86,7 @@ onMounted(() => {
   consumeCreateQuery()
 })
 
-watch(
-  () => route.query.create,
-  () => consumeCreateQuery(),
-)
-
-function dayParts(iso: string) {
-  return formatListDayParts(iso, locale.value)
-}
-
-function isEvent(item: Setlist) {
-  return !isDefaultSessionTitle(item.title)
-}
-
-function songsCountLabel(count: number) {
-  const n = Math.max(0, count)
-  const mod10 = n % 10
-  const mod100 = n % 100
-  let form: 'one' | 'few' | 'many' = 'many'
-  if (locale.value === 'en' || locale.value === 'ro') {
-    form = n === 1 ? 'one' : 'many'
-  } else if (mod10 === 1 && mod100 !== 11) {
-    form = 'one'
-  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) {
-    form = 'few'
-  }
-  return t(`setlists.songsCount_${form}`, { count: n })
-}
+watch(() => route.query.create, consumeCreateQuery)
 
 function confirmDeleteSetlist(item: Setlist) {
   if (!workspace.canEditSetlists) return
@@ -160,7 +94,6 @@ function confirmDeleteSetlist(item: Setlist) {
   requireDanger({
     title: t('setlist.deleteConfirmTitle'),
     message: t('setlist.deleteConfirmMessage'),
-    acceptLabel: t('common.delete'),
     accept: async () => {
       try {
         await deleteSetlist(item.id)
@@ -168,12 +101,7 @@ function confirmDeleteSetlist(item: Setlist) {
           await getUpcoming()
         }
       } catch (e) {
-        toast.add({
-          severity: 'error',
-          summary: t('common.error'),
-          detail: e instanceof Error ? e.message : t('common.deleteFailed'),
-          life: 4000,
-        })
+        showError(e, 'common.deleteFailed')
       }
     },
     onHide: () => {
@@ -235,42 +163,17 @@ useAppHeader(() => ({
           <SwipeDeleteRow
             v-for="item in group.items"
             :key="item.id"
-            class="setlists-row-swipe"
             :disabled="!workspace.canEditSetlists"
             :held="swipeHoldId === item.id"
-            @commit="confirmDeleteSetlist(item)"
+            @end="confirmDeleteSetlist(item)"
           >
-            <NuxtLink
+            <SetlistRow
               :to="`/setlists/${item.id}`"
-              class="setlists-row app-press"
-            >
-              <div class="setlists-row__date" aria-hidden="true">
-                <span class="setlists-row__weekday">{{ dayParts(item.serviceDate).weekday }}</span>
-                <span class="setlists-row__day">{{ dayParts(item.serviceDate).day }}</span>
-              </div>
-              <div class="setlists-row__main">
-                <div class="setlists-row__title-line">
-                  <span class="setlists-row__title">{{ sessionTitle(item.title) }}</span>
-                  <span
-                    v-if="item.status === 'draft'"
-                    class="setlists-row__event setlists-row__event--draft"
-                  >
-                    {{ t('setlists.draftBadge') }}
-                  </span>
-                  <span v-else-if="isEvent(item)" class="setlists-row__event">
-                    {{ t('setlists.eventBadge') }}
-                  </span>
-                </div>
-                <span class="setlists-row__meta">
-                  {{ songsCountLabel(item.itemCount ?? 0) }}
-                </span>
-              </div>
-              <AppIcon
-                :name="icons.chevronRight"
-                class="setlists-row__chevron"
-                size="1.05rem"
-              />
-            </NuxtLink>
+              :title="item.title"
+              :service-date="item.serviceDate"
+              :draft="item.status === 'draft'"
+              :meta="tCount('setlists.songsCount', Math.max(0, item.itemCount ?? 0))"
+            />
           </SwipeDeleteRow>
         </div>
       </section>
@@ -317,98 +220,5 @@ useAppHeader(() => ({
 
 .setlists-sk-label {
   margin-inline: var(--app-space-1);
-}
-
-.setlists-row {
-  display: grid;
-  grid-template-columns: 2.15rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.7rem;
-  min-height: 3.35rem;
-  padding: 0.55rem var(--app-page-inline) 0.55rem 0.55rem;
-  text-decoration: none;
-  color: inherit;
-}
-
-.setlists-row__date {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.05rem;
-  min-width: 0;
-  line-height: 1.05;
-}
-
-.setlists-row__weekday {
-  font-size: var(--app-text-2xs);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  text-transform: lowercase;
-  color: var(--app-muted);
-}
-
-.setlists-row__day {
-  font-size: var(--app-text-lg);
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-  color: var(--app-ink);
-}
-
-.setlists-row__main {
-  display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
-  min-width: 0;
-}
-
-.setlists-row__title-line {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-}
-
-.setlists-row__title {
-  min-width: 0;
-  font-size: var(--app-text-md);
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  color: var(--app-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.setlists-row__event {
-  flex-shrink: 0;
-  padding: 0.12rem 0.4rem;
-  border-radius: var(--app-control-radius);
-  background: var(--app-accent-muted);
-  color: var(--app-accent-text);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-}
-
-.setlists-row__event--draft {
-  background: color-mix(in srgb, var(--app-muted) 18%, transparent);
-  color: var(--app-muted);
-}
-
-.setlists-row__meta {
-  font-size: var(--app-text-xs);
-  font-weight: 550;
-  color: var(--app-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.setlists-row__chevron {
-  flex-shrink: 0;
-  color: var(--app-muted);
-  opacity: 0.45;
 }
 </style>

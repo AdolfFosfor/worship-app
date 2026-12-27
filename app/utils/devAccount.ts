@@ -1,73 +1,46 @@
-import {
-  DEV_PARTNER_TELEGRAM_USER_ID,
-  DEV_SANDBOX_MOCK_USER,
-} from '~~/shared/devMock'
+import { DEV_PARTNER_MOCK_USER } from '~~/shared/devMock'
+import { telegramEmail } from '~~/shared/types/auth'
+import { localStore, sessionStore } from '~/utils/storage'
 
 /** Второй дев-аккаунт: `?devAccount=fkidway`. Сброс: `?devAccount=owner`. */
-export const DEV_ACCOUNT_STORAGE_KEY = 'worship-dev-account'
-export const DEV_SANDBOX_STORAGE_KEY = 'worship-dev-sandbox'
+const DEV_ACCOUNT_STORAGE_KEY = 'worship-dev-account'
+const DEV_SANDBOX_STORAGE_KEY = 'worship-dev-sandbox'
 
-export const DEV_FKIDWAY_EMAIL = `tg_${DEV_PARTNER_TELEGRAM_USER_ID}@telegram.local`
+export const DEV_FKIDWAY_EMAIL = telegramEmail(DEV_PARTNER_MOCK_USER.id)
 
-export type DevAccount = 'owner' | 'fkidway' | 'sandbox'
+type DevAccount = 'owner' | 'fkidway' | 'sandbox'
 
-function readQueryAccount(): string | null {
-  if (!import.meta.client) return null
-  try {
-    return new URLSearchParams(window.location.search).get('devAccount')
-  } catch {
-    return null
-  }
-}
-
-function readQueryFlag(key: string): string | null {
-  if (!import.meta.client) return null
-  try {
-    return new URLSearchParams(window.location.search).get(key)
-  } catch {
-    return null
-  }
+function readQuery(key: string): string | null {
+  return new URLSearchParams(window.location.search).get(key)
 }
 
 /** Песочница 10001: `?devSandbox=1` / `?devSandbox=0`. */
-export function isDevSandboxMock(): boolean {
-  if (!import.meta.client) return false
-  try {
-    const flag = readQueryFlag('devSandbox')
-    if (flag === '1' || flag === 'true') {
-      sessionStorage.setItem(DEV_SANDBOX_STORAGE_KEY, '1')
-      sessionStorage.removeItem(DEV_ACCOUNT_STORAGE_KEY)
-      return true
-    }
-    if (flag === '0' || flag === 'false') {
-      sessionStorage.removeItem(DEV_SANDBOX_STORAGE_KEY)
-      return false
-    }
-    return sessionStorage.getItem(DEV_SANDBOX_STORAGE_KEY) === '1'
-  } catch {
+function isDevSandboxMock(): boolean {
+  const flag = readQuery('devSandbox')
+  if (flag === '1' || flag === 'true') {
+    sessionStore.set(DEV_SANDBOX_STORAGE_KEY, '1')
+    sessionStore.remove(DEV_ACCOUNT_STORAGE_KEY)
+    return true
+  }
+  if (flag === '0' || flag === 'false') {
+    sessionStore.remove(DEV_SANDBOX_STORAGE_KEY)
     return false
   }
+  return sessionStore.get(DEV_SANDBOX_STORAGE_KEY) === '1'
 }
 
 export function resolveDevAccount(): DevAccount {
-  if (!import.meta.client) return 'owner'
   if (isDevSandboxMock()) return 'sandbox'
-  const query = readQueryAccount()
-  try {
-    if (query === 'fkidway') {
-      sessionStorage.setItem(DEV_ACCOUNT_STORAGE_KEY, 'fkidway')
-      return 'fkidway'
-    }
-    if (query === 'owner' || query === '0') {
-      sessionStorage.removeItem(DEV_ACCOUNT_STORAGE_KEY)
-      return 'owner'
-    }
-    return sessionStorage.getItem(DEV_ACCOUNT_STORAGE_KEY) === 'fkidway'
-      ? 'fkidway'
-      : 'owner'
-  } catch {
-    return query === 'fkidway' ? 'fkidway' : 'owner'
+  const query = readQuery('devAccount')
+  if (query === 'fkidway') {
+    sessionStore.set(DEV_ACCOUNT_STORAGE_KEY, 'fkidway')
+    return 'fkidway'
   }
+  if (query === 'owner' || query === '0') {
+    sessionStore.remove(DEV_ACCOUNT_STORAGE_KEY)
+    return 'owner'
+  }
+  return sessionStore.get(DEV_ACCOUNT_STORAGE_KEY) === 'fkidway' ? 'fkidway' : 'owner'
 }
 
 export function isFkidwayDevAccount(): boolean {
@@ -76,11 +49,26 @@ export function isFkidwayDevAccount(): boolean {
 
 /** Переключить mock-аккаунт этой вкладки и перелогиниться. */
 export function switchDevMockAccount(account: 'owner' | 'fkidway') {
-  if (!import.meta.client) return
   const url = new URL(window.location.href)
   url.searchParams.set('devSandbox', '0')
   url.searchParams.set('devAccount', account)
   window.location.assign(url.toString())
 }
 
-export { DEV_SANDBOX_MOCK_USER }
+/** LocalStorage key for last successful Dev Login email. */
+const DEV_EMAIL_KEY = 'worship-dev-email'
+
+/**
+ * Основной аккаунт для локального Dev Login (без Magic Link).
+ * Используется только при `allowTelegramDevMock` вне Telegram.
+ */
+export const DEV_SESSION_EMAIL = 'adolffosfor@gmail.com'
+
+export function readDevSessionEmail(): string {
+  return localStore.get(DEV_EMAIL_KEY)?.trim() || DEV_SESSION_EMAIL
+}
+
+export function rememberDevSessionEmail(email: string) {
+  const trimmed = email.trim().toLowerCase()
+  if (trimmed) localStore.set(DEV_EMAIL_KEY, trimmed)
+}

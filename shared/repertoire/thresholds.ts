@@ -4,7 +4,7 @@
  * Play = distinct (setlist_id, song_id), service_date < today.
  * Frequent = сортировка по execution_count за период (без порога «хит»).
  * New = first_date ∈ [period_from, today).
- * Stale = total_all ≥ 2, first_date старше medium, last_date по tiers ниже.
+ * Stale = total_all ≥ 2, first_date старше 90 дней, last_date по tiers ниже.
  * Frequent и stale не взаимоисключающие.
  */
 export const REPERTOIRE_THRESHOLDS = {
@@ -19,20 +19,11 @@ export const REPERTOIRE_THRESHOLDS = {
   } as const,
 
   /**
-   * Вспомогательные окна активности (не самостоятельные статусы «фаворит/ротация»).
-   * medium = минимальный возраст first_date для попадания в stale.
-   */
-  windowDays: {
-    short: 30,
-    medium: 90,
-    long: 365,
-  },
-
-  /**
    * Песня может попасть в stale только если уже была в ротации:
-   * ≥2 исполнений за всё время и first_date старше medium-окна.
+   * ≥2 исполнений за всё время и first_date старше 90 дней.
    */
   minPerformancesForStale: 2,
+  minAgeDaysForStale: 90,
 
   /** Дней без исполнения → интервалы stale (приоритет: dormant > stale > cooling). */
   staleTiers: {
@@ -41,9 +32,8 @@ export const REPERTOIRE_THRESHOLDS = {
     dormant: 180,
   } as const,
 
-  /** Главная: топ frequent и индикатор stale из RPC-подсказки. */
+  /** Главная: топ frequent из RPC-подсказки. */
   homeFrequentHintLimit: 3,
-  homeStaleHintLimit: 3,
 
   /** Превью списков на hub до «показать все». */
   sectionPreviewLimit: 8,
@@ -52,5 +42,3 @@ export const REPERTOIRE_THRESHOLDS = {
 export type RepertoirePeriodKey = '3m' | '6m' | '12m' | 'all'
 
 export type RepertoireStaleTier = 'cooling' | 'stale' | 'dormant'
-
-export type RepertoireThresholds = typeof REPERTOIRE_THRESHOLDS

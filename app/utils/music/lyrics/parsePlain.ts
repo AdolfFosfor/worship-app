@@ -1,20 +1,12 @@
-import type { ChordChart, LyricBlock, LyricLine, SectionType, SongLyricsDoc } from '~~/shared/types'
+import type { ChordChart, LyricBlock, SectionType, SongLyricsDoc } from '~~/shared/types'
 import { matchSectionHeader, splitSectionHeaderPrefix } from '~/utils/music/sectionHeaders'
-import { lyricUid } from './ids'
-import { englishSectionTitle, lyricsBlockDisplayTitle } from './sectionTitle'
+import { uid } from '../uid'
+import { createLyricLine } from './normalize'
+import { nextChartSectionId } from './rematch'
+import { englishSectionTitle, lyricsBlockDisplayTitle, refreshLyricTitles } from './sectionTitle'
 
-function nextChartSectionId(
-  chart: ChordChart | null | undefined,
-  type: SectionType,
-  used: Set<string>,
-): string | null {
-  const match = chart?.sections.find((s) => s.type === type && !used.has(s.id))
-  if (match) used.add(match.id)
-  return match?.id ?? null
-}
-
-function emptyLine(): LyricLine {
-  return { id: lyricUid('line'), text: '', anchors: [] }
+function isHeaderLine(line: string): boolean {
+  return Boolean(matchSectionHeader(line) || splitSectionHeaderPrefix(line))
 }
 
 function hasLyricText(block: LyricBlock): boolean {
@@ -43,10 +35,7 @@ function stripLeadingTitle(lines: string[]): string[] {
   let j = i + 1
   while (j < lines.length && !cleanLyricLine(lines[j]!)) j++
   if (j >= lines.length) return lines
-  if (!matchSectionHeader(lines[j]!) && !splitSectionHeaderPrefix(lines[j]!)) return lines
-
-  const hasHeader = lines.some((line) => Boolean(matchSectionHeader(line) || splitSectionHeaderPrefix(line)))
-  if (!hasHeader) return lines
+  if (!isHeaderLine(lines[j]!)) return lines
   return lines.slice(j)
 }
 
@@ -81,57 +70,46 @@ export function parsePlainLyrics(
   const blocks: LyricBlock[] = []
   let current: LyricBlock | null = null
   const usedSections = new Set<string>()
-  const hasAnyHeader = sourceLines.some((line) =>
-    Boolean(matchSectionHeader(line) || splitSectionHeaderPrefix(line)),
-  )
+  const hasAnyHeader = sourceLines.some(isHeaderLine)
 
-  function startBlock(type: SectionType, title: string) {
+  function startBlock(type: SectionType, title: string): LyricBlock {
     current = {
-      id: lyricUid('blk'),
+      id: uid('blk'),
       type,
       title,
       chartSectionId: nextChartSectionId(chart, type, usedSections),
       lines: [],
     }
     blocks.push(current)
+    return current
   }
 
   if (!hasAnyHeader) {
-    const chunks = stanzaChunks(sourceLines)
-    for (const chunk of chunks) {
-      startBlock('verse', englishSectionTitle('verse', null))
-      for (const text of chunk) {
-        current!.lines.push({ id: lyricUid('line'), text, anchors: [] })
-      }
+    for (const chunk of stanzaChunks(sourceLines)) {
+      startBlock('verse', englishSectionTitle('verse')).lines.push(...chunk.map((text) => createLyricLine(text)))
     }
   } else {
     for (const raw of sourceLines) {
       const split = splitSectionHeaderPrefix(raw)
       if (split) {
-        startBlock(split.header.type, englishSectionTitle(split.header.type, split.header.number))
-        if (split.rest) {
-          current!.lines.push({ id: lyricUid('line'), text: cleanLyricLine(split.rest), anchors: [] })
-        }
+        const block = startBlock(split.header.type, englishSectionTitle(split.header.type, split.header.number))
+        if (split.rest) block.lines.push(createLyricLine(cleanLyricLine(split.rest)))
         continue
       }
       const text = cleanLyricLine(raw)
       if (!text) continue
-      if (!current) startBlock('verse', englishSectionTitle('verse', null))
-      current.lines.push({ id: lyricUid('line'), text, anchors: [] })
+      const block = current ?? startBlock('verse', englishSectionTitle('verse'))
+      block.lines.push(createLyricLine(text))
     }
   }
 
   const kept = blocks.filter((b) => b.type !== 'custom' || hasLyricText(b))
 
-  for (const block of kept) {
-    if (block.lines.length === 0) block.lines.push(emptyLine())
-  }
-
   if (!kept.length) return null
-
   for (const block of kept) {
-    block.title = lyricsBlockDisplayTitle(kept, block.id)
+    if (block.lines.length === 0) block.lines.push(createLyricLine())
   }
+  refreshLyricTitles(kept)
 
   if (previous?.blocks.length) reuseAnchors(kept, previous)
 
@@ -165,7 +143,7 @@ export function serializeLyricsDoc(doc: SongLyricsDoc | null | undefined): strin
   if (!doc?.blocks.length) return ''
   const parts: string[] = []
   for (const block of doc.blocks) {
-    if (block.type === 'custom' && !block.lines.some((l) => l.text.trim())) continue
+    if (block.type === 'custom' && !hasLyricText(block)) continue
     const header = lyricsBlockDisplayTitle(doc.blocks, block.id)
     parts.push(`${header}:`)
     for (const line of block.lines) {

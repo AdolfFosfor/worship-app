@@ -18,7 +18,6 @@ export const icons = {
   /** Добавить песню в сет-лист */
   listPlus: 'list-plus-linear',
   users: 'users-group-rounded-bold',
-  usersLinear: 'users-group-rounded-linear',
   add: 'add-circle-bold',
   search: 'magnifier-linear',
   filter: 'filters-bold',
@@ -53,7 +52,6 @@ export const icons = {
   fullscreenExit: 'quit-full-screen-bold',
   link: 'link-round-linear',
   youtube: 'play-circle-bold',
-  up: 'alt-arrow-up-linear',
   down: 'alt-arrow-down-linear',
   grip: 'hamburger-menu-linear',
   /** Выйти / меню аккаунта */
@@ -66,7 +64,6 @@ export const icons = {
   buildChord: 'widget-add-linear',
   /** Backspace перед кареткой в chord-kb */
   backspace: 'backspace-linear',
-  capo: 'tuning-2-bold',
   /** Нет капо / отсутствие значения */
   none: 'forbidden-circle-linear',
   undo: 'undo-left-linear',

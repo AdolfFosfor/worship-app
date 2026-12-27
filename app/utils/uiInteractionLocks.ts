@@ -6,13 +6,8 @@
  * на следующем touchmove (класс вешает layout при старте жеста).
  */
 const BLOCKING_SELECTOR = [
-  '.app-sheet',
   '.app-top-sheet',
-  '.app-confirm-sheet',
-  '.app-menu-sheet',
-  '.member-sheet-mask',
-  '.p-dialog-mask',
-  '.chord-stage--fullscreen',
+  '.app-bottom-sheet-mask',
   /* Горизонтальный свайп уже захвачен / панель открыта */
   '.swipe-delete--dragging',
   '.swipe-delete--open',
@@ -26,28 +21,17 @@ const BLOCKING_SELECTOR = [
   '.setlist-item--drag',
   '.setlist-item--chosen',
   '.setlist-item--fallback',
-  '.sortable-drag',
-  '.sortable-chosen',
-  '.sortable-ghost',
   '.chart-editor--dragging',
-  '.lyric-chord--dragging',
-  '[data-app-dragging]',
 ].join(', ')
 
-const HTML_LOCK_CLASSES = ['setlist-drag-freeze', 'app-drag-active'] as const
-
 export function hasUiInteractionLock(): boolean {
-  if (!import.meta.client) return false
-  const root = document.documentElement
-  for (const cls of HTML_LOCK_CLASSES) {
-    if (root.classList.contains(cls)) return true
-  }
-  return Boolean(document.querySelector(BLOCKING_SELECTOR))
+  const { classList } = document.documentElement
+  return classList.contains('setlist-drag-freeze')
+    || classList.contains('app-drag-active')
+    || Boolean(document.querySelector(BLOCKING_SELECTOR))
 }
 
 /** PTR: блокируем и на время edge-swipe назад. */
 export function hasShellGestureLock(): boolean {
-  if (hasUiInteractionLock()) return true
-  if (!import.meta.client) return false
-  return Boolean(document.querySelector('.app-shell--swiping'))
+  return hasUiInteractionLock() || Boolean(document.querySelector('.app-shell--swiping'))
 }

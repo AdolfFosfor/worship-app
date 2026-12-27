@@ -28,12 +28,3 @@ export async function syncTelegramMenuButtonForChat(params: {
     return { ok: false, reason }
   }
 }
-
-export function resolveTelegramMiniAppUrl(
-  configured: string | undefined | null,
-  fallbackOrigin: string,
-): string {
-  const fromEnv = (configured || '').trim().replace(/\/$/, '')
-  if (fromEnv) return fromEnv
-  return fallbackOrigin.replace(/\/$/, '')
-}

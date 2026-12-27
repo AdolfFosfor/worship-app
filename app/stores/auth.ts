@@ -1,28 +1,22 @@
+import { appT } from '~/utils/errors'
 import { defineStore } from 'pinia'
 import type { Session, User } from '@supabase/supabase-js'
-import type { AuthUser as AppAuthUser } from '~~/shared/types'
+import { isSyntheticTelegramEmail, type AuthUser as AppAuthUser } from '~~/shared/types'
 import { getSupabaseBrowserClient, readPersistedAuthSession } from '~/utils/supabase/client'
 import { isBrowserOffline } from '~/utils/offline/network'
 import { assertWritable, clearOfflineLibrary } from '~/composables/useOfflineMode'
 
-const TELEGRAM_EMAIL_SUFFIX = '@telegram.local'
+type SessionTokens = { access_token: string; refresh_token: string }
 
-function isSyntheticTelegramEmail(email: string | null | undefined): boolean {
-  return Boolean(email?.toLowerCase().endsWith(TELEGRAM_EMAIL_SUFFIX))
-}
-
-function mapUser(user: User | null): AppAuthUser | null {
+function mapUser(user: User | null | undefined): AppAuthUser | null {
   if (!user) return null
   const meta = user.user_metadata ?? {}
   const email = user.email ?? null
-  const pendingEmail = user.new_email ?? null
-  const displayName =
-    typeof meta.display_name === 'string' ? meta.display_name.trim() || null : null
   return {
     id: user.id,
     email,
-    pendingEmail,
-    displayName,
+    pendingEmail: user.new_email ?? null,
+    displayName: typeof meta.display_name === 'string' ? meta.display_name.trim() || null : null,
     firstName: (meta.first_name as string | undefined) ?? null,
     lastName: (meta.last_name as string | undefined) ?? null,
     username: (meta.username as string | undefined) ?? null,
@@ -37,173 +31,119 @@ function mapUser(user: User | null): AppAuthUser | null {
 export function resolveAuthDisplayName(user: AppAuthUser | null | undefined): string {
   // Fallback is intentional English key-neutral label; UI should prefer t('members.guestName')
   if (!user) return 'Member'
-  if (user.displayName?.trim()) return user.displayName.trim()
-  const fromTelegram = [user.firstName, user.lastName].filter(Boolean).join(' ').trim()
-  if (fromTelegram) return fromTelegram
-  if (user.username?.trim()) return user.username.trim()
-  if (user.hasRealEmail && user.email) return user.email
-  return 'Member'
+  return (
+    user.displayName?.trim() ||
+    [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||
+    user.username?.trim() ||
+    (user.hasRealEmail && user.email) ||
+    'Member'
+  )
 }
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AppAuthUser | null>(null)
   const session = ref<Session | null>(null)
   const ready = ref(false)
-  const loading = ref(false)
-  const error = ref<string | null>(null)
-
-  let unsubscribe: (() => void) | null = null
-
   let initPromise: Promise<void> | null = null
 
-  async function init() {
-    if (!import.meta.client) return
-    if (ready.value) return
-    if (initPromise) return initPromise
+  function applySession(next: Session | null) {
+    session.value = next
+    user.value = mapUser(next?.user)
+  }
 
-    initPromise = (async () => {
-      loading.value = true
-      error.value = null
-      try {
-        const config = useRuntimeConfig()
-        if (!config.public.supabaseUrl || !config.public.supabaseAnonKey) {
-          error.value = 'Supabase не настроен (.env)'
-          return
-        }
-        const supabase = getSupabaseBrowserClient()
-        const persisted = readPersistedAuthSession()
-        // Сохранённая сессия поднимает экран сразу, refresh догоняет следом.
-        if (persisted) {
-          session.value = persisted as typeof session.value
-          user.value = mapUser(persisted.user as Parameters<typeof mapUser>[0])
-        }
-        if (!persisted || !isBrowserOffline()) {
-          const sessionRead = supabase.auth.getSession()
-          const timed = persisted
-            ? await Promise.race([
-                sessionRead,
-                new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
-              ])
-            : await sessionRead
-          if (timed?.data.session) {
-            session.value = timed.data.session
-            user.value = mapUser(timed.data.session.user ?? null)
-          } else if (!session.value && persisted) {
-            session.value = persisted as typeof session.value
-            user.value = mapUser(persisted.user as Parameters<typeof mapUser>[0])
-          }
-          if (persisted && !timed) {
-            void sessionRead.then(({ data }) => {
-              if (!data.session) return
-              session.value = data.session
-              user.value = mapUser(data.session.user ?? null)
-            }).catch(() => undefined)
-          }
-        }
+  function restorePersistedSession() {
+    const persisted = readPersistedAuthSession()
+    if (!persisted) return false
+    applySession(persisted)
+    return true
+  }
 
-        if (unsubscribe) unsubscribe()
-        const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
-          // Refresh без сети не должен закрывать локальный просмотр.
-          if (!next && restorePersistedSession()) return
-          session.value = next
-          user.value = mapUser(next?.user ?? null)
-        })
-        unsubscribe = () => sub.subscription.unsubscribe()
-      } catch (e) {
-        error.value = e instanceof Error ? e.message : 'Auth init failed'
-      } finally {
-        ready.value = true
-        loading.value = false
+  async function bootstrap() {
+    try {
+      const config = useRuntimeConfig()
+      if (!config.public.supabaseUrl || !config.public.supabaseAnonKey) return
+      const supabase = getSupabaseBrowserClient()
+      // Сохранённая сессия поднимает экран сразу, refresh догоняет следом.
+      const restored = restorePersistedSession()
+      if (!restored || !isBrowserOffline()) {
+        const sessionRead = supabase.auth.getSession()
+        const timed = restored
+          ? await Promise.race([
+              sessionRead,
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+            ])
+          : await sessionRead
+        if (timed?.data.session) applySession(timed.data.session)
+        if (!timed) {
+          void sessionRead
+            .then(({ data }) => {
+              if (data.session) applySession(data.session)
+            })
+            .catch(() => undefined)
+        }
       }
-    })()
 
+      supabase.auth.onAuthStateChange((_event, next) => {
+        // Refresh без сети не должен закрывать локальный просмотр.
+        if (!next && restorePersistedSession()) return
+        applySession(next)
+      })
+    } catch (e) {
+      console.error('[auth] init failed', e)
+    } finally {
+      ready.value = true
+    }
+  }
+
+  function init() {
+    if (ready.value) return Promise.resolve()
+    initPromise ??= bootstrap()
     return initPromise
   }
 
   async function refreshUser() {
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: getError } = await supabase.auth.getUser()
-    if (getError) throw getError
+    const { data, error } = await getSupabaseBrowserClient().auth.getUser()
+    if (error) throw error
     user.value = mapUser(data.user)
     return user.value
   }
 
-  async function signInWithTelegram(initDataRaw: string) {
-    loading.value = true
-    error.value = null
-    try {
-      const result = await $fetch<{
-        access_token: string
-        refresh_token: string
-      }>('/api/auth/telegram', {
-        method: 'POST',
-        body: { initData: initDataRaw },
-      })
+  async function setSessionFromTokens({ access_token, refresh_token }: SessionTokens) {
+    const { data, error } = await getSupabaseBrowserClient().auth.setSession({ access_token, refresh_token })
+    if (error) throw error
+    applySession(data.session)
+    return user.value
+  }
 
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: setError } = await supabase.auth.setSession({
-        access_token: result.access_token,
-        refresh_token: result.refresh_token,
-      })
-      if (setError) throw setError
-      session.value = data.session
-      user.value = mapUser(data.session?.user ?? null)
-      return user.value
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось войти через Telegram'
-      throw e
-    } finally {
-      loading.value = false
-    }
+  function authHeaders() {
+    const token = session.value?.access_token
+    if (!token) throw new Error(appT('errors.noSession'))
+    return { Authorization: `Bearer ${token}` }
+  }
+
+  async function signInWithTelegram(initDataRaw: string) {
+    const tokens = await $fetch<SessionTokens>('/api/auth/telegram', {
+      method: 'POST',
+      body: { initData: initDataRaw },
+    })
+    return setSessionFromTokens(tokens)
   }
 
   async function signInWithEmail(email: string) {
-    loading.value = true
-    error.value = null
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const redirectTo = import.meta.client ? `${window.location.origin}/auth/callback` : undefined
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: redirectTo },
-      })
-      if (otpError) throw otpError
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось отправить ссылку'
-      throw e
-    } finally {
-      loading.value = false
-    }
+    const { error } = await getSupabaseBrowserClient().auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+    })
+    if (error) throw error
   }
 
   /** Local/dev login without Magic Link email (needs ALLOW_TELEGRAM_DEV_MOCK). */
   async function signInWithDevSession(email: string) {
-    loading.value = true
-    error.value = null
-    try {
-      const result = await $fetch<{
-        access_token: string
-        refresh_token: string
-      }>('/api/auth/dev-session', {
-        method: 'POST',
-        body: { email: email.trim().toLowerCase() },
-      })
-
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: setError } = await supabase.auth.setSession({
-        access_token: result.access_token,
-        refresh_token: result.refresh_token,
-      })
-      if (setError) throw setError
-      session.value = data.session
-      user.value = mapUser(data.session?.user ?? null)
-      return user.value
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось войти'
-      throw e
-    } finally {
-      loading.value = false
-    }
+    const tokens = await $fetch<SessionTokens>('/api/auth/dev-session', {
+      method: 'POST',
+      body: { email: email.trim().toLowerCase() },
+    })
+    return setSessionFromTokens(tokens)
   }
 
   /**
@@ -212,86 +152,37 @@ export const useAuthStore = defineStore('auth', () => {
    */
   async function linkEmail(email: string) {
     assertWritable()
-    loading.value = true
-    error.value = null
-    try {
-      const trimmed = email.trim().toLowerCase()
-      if (!trimmed || !trimmed.includes('@')) {
-        throw new Error('Укажите корректный email')
-      }
-      if (isSyntheticTelegramEmail(trimmed)) {
-        throw new Error('Укажите настоящий email, не Telegram')
-      }
-      if (!session.value?.access_token) {
-        throw new Error('Нет активной сессии')
-      }
-
-      const result = await $fetch<{
-        ok: boolean
-        email?: string | null
-        access_token: string | null
-        refresh_token: string | null
-      }>('/api/account/link-email', {
-        method: 'POST',
-        body: { email: trimmed },
-        headers: {
-          Authorization: `Bearer ${session.value.access_token}`,
-        },
-      })
-
-      const supabase = getSupabaseBrowserClient()
-      if (result.access_token && result.refresh_token) {
-        const { data, error: setError } = await supabase.auth.setSession({
-          access_token: result.access_token,
-          refresh_token: result.refresh_token,
-        })
-        if (setError) throw setError
-        session.value = data.session
-        user.value = mapUser(data.session?.user ?? null)
-      } else {
-        await refreshUser()
-      }
-      return user.value
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось привязать email'
-      throw e
-    } finally {
-      loading.value = false
+    const trimmed = email.trim().toLowerCase()
+    if (!trimmed.includes('@') || isSyntheticTelegramEmail(trimmed)) {
+      throw new Error(appT('errors.invalidEmail'))
     }
+
+    const result = await $fetch<{ access_token: string | null; refresh_token: string | null }>(
+      '/api/account/link-email',
+      { method: 'POST', body: { email: trimmed }, headers: authHeaders() },
+    )
+
+    if (result.access_token && result.refresh_token) {
+      return setSessionFromTokens({ access_token: result.access_token, refresh_token: result.refresh_token })
+    }
+    return refreshUser()
   }
 
   /** Stamp Telegram identity onto the current (usually email) account. */
   async function linkTelegram(initDataRaw: string) {
     assertWritable()
-    loading.value = true
-    error.value = null
-    try {
-      if (!session.value?.access_token) {
-        throw new Error('Нет активной сессии')
-      }
-      await $fetch('/api/account/link-telegram', {
-        method: 'POST',
-        body: { initData: initDataRaw },
-        headers: {
-          Authorization: `Bearer ${session.value.access_token}`,
-        },
-      })
-      await refreshUser()
-      return user.value
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось привязать Telegram'
-      throw e
-    } finally {
-      loading.value = false
-    }
+    await $fetch('/api/account/link-telegram', {
+      method: 'POST',
+      body: { initData: initDataRaw },
+      headers: authHeaders(),
+    })
+    return refreshUser()
   }
 
   async function signOut() {
     const userId = user.value?.id
-    const supabase = getSupabaseBrowserClient()
-    await supabase.auth.signOut()
-    session.value = null
-    user.value = null
+    await getSupabaseBrowserClient().auth.signOut()
+    applySession(null)
     useSongCache().clearSongs()
     useSetlistCache().clearSetlists()
     await clearOfflineLibrary(userId)
@@ -300,57 +191,28 @@ export const useAuthStore = defineStore('auth', () => {
   async function updateDisplayName(name: string) {
     assertWritable()
     const trimmed = name.trim()
-    if (!trimmed) throw new Error('Введите имя')
-    if (trimmed.length > 80) throw new Error('Слишком длинное имя')
+    if (!trimmed) throw new Error(appT('errors.nameRequired'))
+    if (trimmed.length > 80) throw new Error(appT('errors.nameTooLong'))
 
-    loading.value = true
-    error.value = null
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: updateError } = await supabase.auth.updateUser({
-        data: { display_name: trimmed },
-      })
-      if (updateError) throw updateError
+    const supabase = getSupabaseBrowserClient()
+    const { data, error } = await supabase.auth.updateUser({ data: { display_name: trimmed } })
+    if (error) throw error
 
-      const { error: rpcError } = await supabase.rpc('update_my_display_name', {
-        p_name: trimmed,
-      })
-      if (rpcError) throw rpcError
+    const { error: rpcError } = await supabase.rpc('update_my_display_name', { p_name: trimmed })
+    if (rpcError) throw rpcError
 
-      user.value = mapUser(data.user)
-      session.value = session.value
-        ? { ...session.value, user: data.user }
-        : session.value
-
-      return trimmed
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось сохранить имя'
-      throw e
-    } finally {
-      loading.value = false
-    }
-  }
-
-  function restorePersistedSession() {
-    const persisted = readPersistedAuthSession()
-    if (!persisted?.access_token || !persisted.user?.id) return false
-    session.value = persisted as Session
-    user.value = mapUser(persisted.user as User)
-    return Boolean(session.value && user.value)
+    user.value = mapUser(data.user)
+    if (session.value) session.value = { ...session.value, user: data.user }
+    return trimmed
   }
 
   const isAuthenticated = computed(() => Boolean(session.value && user.value))
-  const displayLabel = computed(() => {
-    if (!user.value) return ''
-    return resolveAuthDisplayName(user.value)
-  })
+  const displayLabel = computed(() => (user.value ? resolveAuthDisplayName(user.value) : ''))
 
   return {
     user,
     session,
     ready,
-    loading,
-    error,
     isAuthenticated,
     displayLabel,
     init,

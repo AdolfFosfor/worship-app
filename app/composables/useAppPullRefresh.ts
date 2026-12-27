@@ -26,21 +26,7 @@ export async function runAppPullRefresh() {
   const list = [...handlers]
   if (!list.length) {
     // Нет активной страницы с хендлером — хотя бы поднимем ревизии для KeepAlive
-    try {
-      useSetlistsRevision().bumpSetlistsRevision()
-    } catch {
-      // ignore
-    }
-    try {
-      useSongsRevision().bumpSongsRevision()
-    } catch {
-      // ignore
-    }
-    try {
-      useRepertoirePulseRevision().bumpRepertoirePulseRevision()
-    } catch {
-      // ignore
-    }
+    bumpAllRevisions()
     return
   }
   await Promise.allSettled(list.map((handler) => Promise.resolve(handler())))

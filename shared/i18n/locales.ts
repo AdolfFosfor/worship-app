@@ -32,3 +32,14 @@ export function normalizeAppLocale(raw: string | null | undefined): AppLocale | 
   if (base === 'rum' || base === 'ron') return 'ro'
   return null
 }
+
+const LOCALE_TAG: Record<AppLocale, string> = {
+  ru: 'ru-RU',
+  ro: 'ro-RO',
+  en: 'en-GB',
+}
+
+/** BCP 47 тег для Intl-форматирования. */
+export function localeTag(locale: string | null | undefined): string {
+  return isAppLocale(locale) ? LOCALE_TAG[locale] : (locale || LOCALE_TAG.en)
+}

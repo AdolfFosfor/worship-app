@@ -1,7 +1,9 @@
+import { appT, errorMessage } from '~/utils/errors'
 import type { DbWorkspaceMember, MemberRole, WorkspaceMember } from '~~/shared/types'
 import { mapMember } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { useAuthStore } from '~/stores/auth'
 import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
 import {
   ensureOfflineCache,
@@ -11,112 +13,82 @@ import {
   useOfflineLibraryState,
   useOfflineMode,
 } from '~/composables/useOfflineMode'
-import { useAuthStore } from '~/stores/auth'
 
 export function useMembers() {
-  const cachedMembers = useOfflineLibraryState().members
+  const auth = useAuthStore()
+  const workspace = useWorkspaceStore()
+  const offline = useOfflineMode()
+  const { members: cachedMembers } = useOfflineLibraryState()
   const members = ref<WorkspaceMember[]>([...cachedMembers.value])
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  async function fetchMembers(opts?: { quiet?: boolean }) {
-    const workspace = useWorkspaceStore()
-    if (!workspace.workspace) {
+  async function fetchMembers(opts?: { quiet?: boolean }): Promise<void> {
+    const workspaceId = workspace.workspace?.id
+    if (!workspaceId) {
       members.value = []
-      return []
-    }
-    if (!members.value.length && cachedMembers.value.length) {
-      members.value = [...cachedMembers.value]
+      return
     }
 
-    if (!opts?.quiet) loading.value = true
+    const quiet = Boolean(opts?.quiet)
+    if (!quiet) loading.value = true
     error.value = null
-    await ensureOfflineCache()
-    if (!members.value.length && cachedMembers.value.length) {
-      members.value = [...cachedMembers.value]
-    }
-    if (cachedMembers.value.length && (isBrowserOffline() || !opts?.quiet)) {
-      members.value = [...cachedMembers.value]
-      if (isBrowserOffline()) {
-        useOfflineMode().markServingLocal()
-        if (!opts?.quiet) loading.value = false
-        return members.value
-      }
-      if (!opts?.quiet) {
-        loading.value = false
-        void fetchMembers({ quiet: true })
-        return members.value
-      }
-    }
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase
+      await ensureOfflineCache()
+      const cached = cachedMembers.value
+      if (cached.length && (isBrowserOffline() || !quiet)) {
+        members.value = [...cached]
+        if (isBrowserOffline()) offline.markServingLocal()
+        else void fetchMembers({ quiet: true }).catch(() => undefined)
+        return
+      }
+      if (!members.value.length) members.value = [...cached]
+
+      const { data, error: qError } = await getSupabaseBrowserClient()
         .from('workspace_members')
         .select('*')
-        .eq('workspace_id', workspace.workspace.id)
+        .eq('workspace_id', workspaceId)
         .order('created_at', { ascending: true })
       if (qError) throw qError
       members.value = ((data ?? []) as DbWorkspaceMember[]).map(mapMember)
-      useOfflineLibraryState().members.value = members.value
+      cachedMembers.value = members.value
       scheduleOfflinePersist()
-      return members.value
     } catch (e) {
-      let cached = useOfflineLibraryState().members.value
-      if (!cached.length && isNetworkFailure(e)) {
-        const auth = useAuthStore()
-        const snapshot = auth.user ? await hydrateOfflineSnapshot(auth.user.id) : null
-        cached = snapshot?.members ?? []
+      if (isNetworkFailure(e)) {
+        let cached = cachedMembers.value
+        if (!cached.length && auth.user) cached = (await hydrateOfflineSnapshot(auth.user.id))?.members ?? []
+        if (cached.length) {
+          members.value = cached
+          offline.markServingLocal()
+          return
+        }
       }
-      if (isNetworkFailure(e) && cached.length) {
-        members.value = cached
-        useOfflineMode().markServingLocal()
-        error.value = null
-        return members.value
-      }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить участников'
+      error.value = errorMessage(e, appT('members.loadFailed'))
       throw e
     } finally {
-      if (!opts?.quiet) loading.value = false
+      if (!quiet) loading.value = false
     }
   }
 
-  async function updateRole(
-    memberId: string,
-    role: MemberRole,
-    roleTitle: string | null = null,
-  ) {
+  async function updateRole(memberId: string, role: MemberRole, roleTitle: string) {
     assertWritable()
-    const supabase = getSupabaseBrowserClient()
-    const title = roleTitle?.trim() || null
-    const { data, error: qError } = await supabase
+    const { data, error: qError } = await getSupabaseBrowserClient()
       .from('workspace_members')
-      .update({ role, role_title: title })
+      .update({ role, role_title: roleTitle.trim() || null })
       .eq('id', memberId)
       .select('*')
       .single()
     if (qError) throw qError
     const member = mapMember(data as DbWorkspaceMember)
     members.value = members.value.map((m) => (m.id === memberId ? member : m))
-    return member
   }
 
   async function removeMember(memberId: string) {
     assertWritable()
-    const supabase = getSupabaseBrowserClient()
-    const { error: qError } = await supabase
-      .from('workspace_members')
-      .delete()
-      .eq('id', memberId)
+    const { error: qError } = await getSupabaseBrowserClient().from('workspace_members').delete().eq('id', memberId)
     if (qError) throw qError
     members.value = members.value.filter((m) => m.id !== memberId)
   }
 
-  return {
-    members,
-    loading,
-    error,
-    fetchMembers,
-    updateRole,
-    removeMember,
-  }
+  return { members, loading, error, fetchMembers, updateRole, removeMember }
 }

@@ -29,7 +29,7 @@ export default defineNuxtPlugin({
         return
       }
       if (to.fullPath === from.fullPath) return
-      trackAppNavForward(to.fullPath, from.fullPath, isAppNavRootPath)
+      trackAppNavForward(to.fullPath, from.fullPath)
     })
   },
 })

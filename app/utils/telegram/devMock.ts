@@ -1,27 +1,20 @@
 import { emitEvent, mockTelegramEnv } from '@tma.js/sdk-vue'
 import type { ThemeParamsType } from '@tma.js/sdk-vue'
 import {
+  DEV_MOCK_HASH,
   DEV_PARTNER_MOCK_USER,
   DEV_SANDBOX_MOCK_USER,
   OWNER_DEV_MOCK_USER,
 } from '~~/shared/devMock'
 import { resolveDevAccount } from '~/utils/devAccount'
-import { readTelegramThemeFromLocation } from '~/utils/telegram/readLaunchTheme'
+import { readTelegramThemeFromLocation } from '~/utils/telegram/launchParams'
 
-/** @deprecated use resolveDevMockUser() — default is owner, not sandbox */
-export const DEV_MOCK_USER = DEV_SANDBOX_MOCK_USER
-
-export function resolveDevMockUser() {
-  const account = resolveDevAccount()
-  if (account === 'sandbox') return DEV_SANDBOX_MOCK_USER
-  if (account === 'fkidway') return DEV_PARTNER_MOCK_USER
-  return OWNER_DEV_MOCK_USER
-}
+const MOCK_USERS = { sandbox: DEV_SANDBOX_MOCK_USER, fkidway: DEV_PARTNER_MOCK_USER, owner: OWNER_DEV_MOCK_USER }
 
 const noInsets = { left: 0, top: 0, bottom: 0, right: 0 }
 
 /** Light palette close to Telegram iOS / Android defaults. */
-export const MOCK_THEME_LIGHT = {
+const MOCK_THEME_LIGHT = {
   accent_text_color: '#007aff',
   bg_color: '#ffffff',
   bottom_bar_bg_color: '#ffffff',
@@ -40,7 +33,7 @@ export const MOCK_THEME_LIGHT = {
 } satisfies ThemeParamsType
 
 /** Dark palette close to Telegram Night defaults. */
-export const MOCK_THEME_DARK = {
+const MOCK_THEME_DARK = {
   accent_text_color: '#6ab2f2',
   bg_color: '#17212b',
   bottom_bar_bg_color: '#17212b',
@@ -58,46 +51,25 @@ export const MOCK_THEME_DARK = {
   text_color: '#f5f5f5',
 } satisfies ThemeParamsType
 
-function prefersDark(): boolean {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches
-}
-
-function currentMockTheme(): ThemeParamsType {
-  return prefersDark() ? MOCK_THEME_DARK : MOCK_THEME_LIGHT
-}
-
-function resolveTheme(): ThemeParamsType {
-  return readTelegramThemeFromLocation() ?? currentMockTheme()
-}
+const darkScheme = () => window.matchMedia('(prefers-color-scheme: dark)')
+const currentMockTheme = (): ThemeParamsType => (darkScheme().matches ? MOCK_THEME_DARK : MOCK_THEME_LIGHT)
+const resolveTheme = (): ThemeParamsType => readTelegramThemeFromLocation() ?? currentMockTheme()
 
 function createMockInitDataRaw(): string {
   return new URLSearchParams([
-    ['user', JSON.stringify(resolveDevMockUser())],
+    ['user', JSON.stringify(MOCK_USERS[resolveDevAccount()])],
     ['auth_date', String(Math.floor(Date.now() / 1000))],
-    ['hash', 'dev_mock_hash'],
+    ['hash', DEV_MOCK_HASH],
     ['signature', 'dev_mock_signature'],
   ]).toString()
-}
-
-export interface ApplyTelegramDevMockOptions {
-  /**
-   * Only stub postEvent transport. Keeps launch params / theme from the URL
-   * (real Telegram open where WebView proxy detection failed, or hash preview).
-   */
-  transportOnly?: boolean
 }
 
 /**
  * Imitates Telegram Mini Apps outside the real client (browser / local preview).
  * Must be called before `init()`.
- * Follows system light/dark and re-emits `theme_changed` on preference change.
+ * `transportOnly` stubs only postEvent and keeps launch params / theme from the URL.
  */
-export function applyTelegramDevMock(
-  options: ApplyTelegramDevMockOptions = {},
-): () => void {
-  const { transportOnly = false } = options
-  const launchTheme = resolveTheme()
-
+export function applyTelegramDevMock(transportOnly: boolean): () => void {
   mockTelegramEnv({
     // Omitting launchParams preserves tgWebAppThemeParams from the URL / session.
     ...(transportOnly
@@ -107,7 +79,7 @@ export function applyTelegramDevMock(
             tgWebAppPlatform: 'tdesktop',
             tgWebAppVersion: '9.1',
             tgWebAppStartParam: 'dev',
-            tgWebAppThemeParams: launchTheme,
+            tgWebAppThemeParams: resolveTheme(),
             // Raw init-data query string is required for retrieveRawInitData / auth headers.
             tgWebAppData: createMockInitDataRaw(),
           },
@@ -135,22 +107,13 @@ export function applyTelegramDevMock(
     },
   })
 
-  if (transportOnly) {
-    return () => undefined
-  }
+  if (transportOnly) return () => undefined
 
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
+  const media = darkScheme()
   const onSchemeChange = () => {
     // Don't override an explicit Telegram theme from the URL on OS scheme changes.
-    if (readTelegramThemeFromLocation()) {
-      return
-    }
-    emitEvent('theme_changed', { theme_params: currentMockTheme() })
+    if (!readTelegramThemeFromLocation()) emitEvent('theme_changed', { theme_params: currentMockTheme() })
   }
-
   media.addEventListener('change', onSchemeChange)
-
-  return () => {
-    media.removeEventListener('change', onSchemeChange)
-  }
+  return () => media.removeEventListener('change', onSchemeChange)
 }

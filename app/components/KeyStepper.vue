@@ -5,33 +5,22 @@ import { formatKeyDisplay, transposeKeyLabel } from '~/utils/music/keys'
 const { t } = useAppLocale()
 const haptics = useHaptics()
 
+const model = defineModel<string>({ required: true })
+
 const props = defineProps<{
-  modelValue: string
   /** Оригинал песни — клик по значению сбрасывает к нему */
   original?: string | null
 }>()
 
-const emit = defineEmits<{
-  'update:modelValue': [value: string]
-}>()
+const originalKey = computed(() => props.original?.trim() ?? '')
+const canReset = computed(() => Boolean(originalKey.value) && model.value !== originalKey.value)
+const resetLabel = computed(() =>
+  canReset.value ? t('keyStepper.ariaReset', { key: formatKeyDisplay(originalKey.value) }) : undefined,
+)
 
-const canReset = computed(() => {
-  const orig = props.original?.trim()
-  if (!orig) return false
-  return props.modelValue !== orig
-})
-
-function shift(delta: number) {
-  const next = transposeKeyLabel(props.modelValue, delta)
-  if (next === props.modelValue) return
-  emit('update:modelValue', next)
-  haptics.tick()
-}
-
-function resetToOriginal() {
-  const orig = props.original?.trim()
-  if (!orig || orig === props.modelValue) return
-  emit('update:modelValue', orig)
+function apply(next: string) {
+  if (next === model.value) return
+  model.value = next
   haptics.tick()
 }
 </script>
@@ -42,7 +31,7 @@ function resetToOriginal() {
       type="button"
       class="key-stepper__btn"
       :aria-label="t('keyStepper.ariaDown')"
-      @click="shift(-1)"
+      @click="apply(transposeKeyLabel(model, -1))"
     >
       <AppIcon :name="icons.minus" size="1.25rem" />
     </button>
@@ -51,17 +40,17 @@ function resetToOriginal() {
       class="key-stepper__value"
       :class="{ 'key-stepper__value--reset': canReset }"
       :disabled="!canReset"
-      :aria-label="canReset ? t('keyStepper.ariaReset', { key: formatKeyDisplay(original || '') }) : undefined"
-      :title="canReset ? t('keyStepper.ariaReset', { key: formatKeyDisplay(original || '') }) : undefined"
-      @click="resetToOriginal"
+      :aria-label="resetLabel"
+      :title="resetLabel"
+      @click="apply(originalKey)"
     >
-      {{ formatKeyDisplay(modelValue) }}
+      {{ formatKeyDisplay(model) }}
     </button>
     <button
       type="button"
       class="key-stepper__btn"
       :aria-label="t('keyStepper.ariaUp')"
-      @click="shift(1)"
+      @click="apply(transposeKeyLabel(model, 1))"
     >
       <AppIcon :name="icons.plus" size="1.25rem" />
     </button>
@@ -120,10 +109,6 @@ function resetToOriginal() {
   color: var(--app-ink);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
-  cursor: default;
-}
-
-.key-stepper__value:disabled {
   cursor: default;
 }
 

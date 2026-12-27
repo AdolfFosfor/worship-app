@@ -1,65 +1,45 @@
 <script setup lang="ts">
-import { daysFromLocalToday, formatServiceDatePill } from '~/utils/dates'
-import { pluralForm } from '~/utils/i18n/plural'
-import { icons, type AppIconName } from '~/utils/icons'
+import { errorMessage } from '~/utils/errors'
+import { daysFromLocalToday, formatIsoDate } from '~/utils/dates'
+import { icons } from '~/utils/icons'
+import type { AppActionMenuItem } from '~/components/AppActionMenu.vue'
 import { setlistItemDisplayKey } from '~/utils/music/displayMode'
 
 const workspace = useWorkspaceStore()
-const { t, sessionTitle, locale } = useAppLocale()
+const { t, tCount, sessionTitle, locale } = useAppLocale()
 const { getUpcoming, upcoming } = useSetlists()
-const { syncSetlistsOnActivate } = useSetlistsRevision()
+const { syncOnActivate: syncSetlistsOnActivate } = useSetlistsRevision()
 const { summary: pulseSummary, fetchSummary } = useRepertoirePulse()
-const { syncRepertoireOnActivate } = useRepertoirePulseRevision()
+const { syncOnActivate: syncRepertoireOnActivate } = useRepertoirePulseRevision()
 
 const loading = ref(!upcoming.value)
 const error = ref<string | null>(null)
 const pulseLoading = ref(!pulseSummary.value)
 
 const createMenuOpen = ref(false)
-const createSetlistOpen = ref(false)
 const createSetlistSheet = ref<{ open: () => void } | null>(null)
 
-const canCreate = computed(
-  () => workspace.canEditSongs || workspace.canEditSetlists,
-)
-
 const createOptions = computed(() => {
-  const options: {
-    to?: string
-    label: string
-    icon: AppIconName
-    kind: 'song' | 'setlist'
-  }[] = []
+  const options: AppActionMenuItem[] = []
   if (workspace.canEditSongs) {
     options.push({
-      to: '/songs/new',
+      id: 'song',
       label: t('home.createSong'),
       icon: icons.music,
-      kind: 'song',
+      run: () => navigateTo('/songs/new'),
     })
   }
   if (workspace.canEditSetlists) {
     options.push({
+      id: 'setlist',
       label: t('home.createSetlist'),
       icon: icons.playlist,
-      kind: 'setlist',
+      tone: 'var(--app-warn)',
+      run: () => createSetlistSheet.value?.open(),
     })
   }
   return options
 })
-
-function toggleCreateMenu() {
-  createMenuOpen.value = !createMenuOpen.value
-}
-
-async function onCreatePick(option: (typeof createOptions.value)[number]) {
-  createMenuOpen.value = false
-  if (option.kind === 'setlist') {
-    createSetlistSheet.value?.open()
-    return
-  }
-  if (option.to) await navigateTo(option.to)
-}
 
 async function loadPulse(opts?: { quiet?: boolean }) {
   if (!opts?.quiet && !pulseSummary.value) pulseLoading.value = true
@@ -80,14 +60,14 @@ async function load(opts?: { quiet?: boolean }) {
     await getUpcoming()
     markSetlistsSynced()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : t('home.loadError')
+    error.value = errorMessage(e, t('home.loadError'))
   } finally {
     loading.value = false
   }
 }
 
-const { markSetlistsSynced } = syncSetlistsOnActivate(() => load({ quiet: true }))
-const { markRepertoireSynced } = syncRepertoireOnActivate(() => loadPulse({ quiet: true }))
+const markSetlistsSynced = syncSetlistsOnActivate(() => load({ quiet: true }))
+const markRepertoireSynced = syncRepertoireOnActivate(() => loadPulse({ quiet: true }))
 useAppPullRefresh(async () => {
   await Promise.all([load({ quiet: true }), loadPulse({ quiet: true })])
 })
@@ -96,227 +76,51 @@ onMounted(() => {
   void loadPulse()
 })
 
-function formatDatePill(iso: string) {
-  // Дата всегда с днём недели; «сегодня» выносим в соседний relative-pill
-  return formatServiceDatePill(iso, {
-    locale: locale.value,
-    preferWeekday: true,
-  })
-}
-
 function relativeServiceLabel(iso: string): string | null {
   const days = daysFromLocalToday(iso)
   if (days == null || days < 0) return null
   if (days === 0) return t('dates.relative.today')
   if (days === 1) return t('dates.relative.tomorrow')
   if (days === 2) return t('dates.relative.dayAfterTomorrow')
-  const form = pluralForm(days, locale.value)
-  return t(`dates.relative.inDays_${form}`, { count: days })
+  return tCount('dates.relative.inDays', days)
 }
 
 const upcomingRelative = computed(() =>
   upcoming.value ? relativeServiceLabel(upcoming.value.serviceDate) : null,
 )
 
-const workspaceTitle = computed(() => workspace.workspace?.name ?? 'Worship')
-const canEditWorkspaceName = computed(() => workspace.canEditWorkspace)
-const TITLE_MAX_LEN = 48
-const titleEl = ref<HTMLElement | null>(null)
-const titleFocused = ref(false)
-const titleBusy = ref(false)
-const toast = useToast()
-const haptics = useHaptics()
-
 const { revealEditable } = useHeaderEditableTitle({
-  title: workspaceTitle,
-  canEdit: canEditWorkspaceName,
+  title: () => workspace.workspace?.name ?? 'Worship',
+  canEdit: () => workspace.canEditWorkspace,
   entityKey: () => workspace.workspace?.id ?? null,
 })
 
-async function syncTitleEl(raw?: string | null) {
-  await nextTick()
-  if (!titleEl.value || titleFocused.value) return
-  const value = raw ?? workspace.workspace?.name
-  if (value == null) return
-  if (titleEl.value.textContent !== value) {
-    titleEl.value.textContent = value
-  }
-}
-
-watch(
-  () => workspace.workspace?.name,
-  (next) => {
-    void syncTitleEl(next)
-  },
-)
-
-watch(titleEl, () => {
-  void syncTitleEl()
-})
-
-function readTitleText() {
-  return (titleEl.value?.innerText ?? '').replace(/\s+/g, ' ').trim()
-}
-
-function placeTitleCaretAtEnd() {
-  const el = titleEl.value
-  if (!el) return
-  const range = document.createRange()
-  range.selectNodeContents(el)
-  range.collapse(false)
-  const sel = window.getSelection()
-  sel?.removeAllRanges()
-  sel?.addRange(range)
-}
-
-function onTitlePointerDown(event: PointerEvent) {
-  event.preventDefault()
-  const el = titleEl.value
-  if (!el || !workspace.workspace) return
-  if (!titleFocused.value) {
-    titleFocused.value = true
-    haptics.tap()
-  }
-  el.focus({ preventScroll: true })
-  placeTitleCaretAtEnd()
-}
-
-function onTitleFocus() {
-  if (!workspace.workspace) return
-  titleFocused.value = true
-  placeTitleCaretAtEnd()
-}
-
-function onTitleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    titleEl.value?.blur()
-    return
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    if (workspace.workspace && titleEl.value) {
-      titleEl.value.textContent = workspace.workspace.name
-    }
-    titleEl.value?.blur()
-  }
-}
-
-function onTitleBeforeInput(event: Event) {
-  const e = event as InputEvent
-  if (!e.inputType.startsWith('insert')) return
-  const el = titleEl.value
-  if (!el) return
-  const sel = window.getSelection()
-  const selected = sel?.toString().length ?? 0
-  const len = (el.innerText || '').length - selected
-  const incoming = e.data?.length ?? 1
-  if (len + incoming > TITLE_MAX_LEN) {
-    e.preventDefault()
-  }
-}
-
-function onTitlePaste(event: ClipboardEvent) {
-  event.preventDefault()
-  const el = titleEl.value
-  if (!el) return
-  const paste = event.clipboardData?.getData('text/plain') ?? ''
-  const sel = window.getSelection()
-  const selected = sel?.toString().length ?? 0
-  const current = el.innerText || ''
-  const room = TITLE_MAX_LEN - (current.length - selected)
-  if (room <= 0) return
-  document.execCommand('insertText', false, paste.slice(0, room))
-}
-
-async function commitTitle() {
-  titleFocused.value = false
-  if (!workspace.workspace || titleBusy.value) return
-  const next = readTitleText().slice(0, TITLE_MAX_LEN)
-  if (!next) {
-    if (titleEl.value) titleEl.value.textContent = workspace.workspace.name
-    return
-  }
-  if (titleEl.value) titleEl.value.textContent = next
-  if (next === workspace.workspace.name) return
-
-  titleBusy.value = true
-  const prev = workspace.workspace.name
-  try {
-    await workspace.updateWorkspaceName(next)
-  } catch (e) {
-    if (titleEl.value) titleEl.value.textContent = prev
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.saveFailed'),
-      life: 4000,
-    })
-  } finally {
-    titleBusy.value = false
-  }
-}
 </script>
 
 <template>
   <div class="app-page">
-    <AppHeaderPortal
+    <AppEditableHeaderTitle
+      :value="workspace.workspace?.name"
       :active="revealEditable"
-      to="[data-app-header-title]"
-    >
-      <h1
-        v-show="revealEditable"
-        ref="titleEl"
-        class="app-header-editable-title app-header-editable-title--editable"
-        :class="{ 'is-editing': titleFocused }"
-        contenteditable="true"
-        spellcheck="false"
-        :aria-label="t('home.editWorkspaceNameAria')"
-        @pointerdown="onTitlePointerDown"
-        @focus="onTitleFocus"
-        @blur="commitTitle"
-        @keydown="onTitleKeydown"
-        @beforeinput="onTitleBeforeInput"
-        @paste="onTitlePaste"
-      />
-    </AppHeaderPortal>
+      :label="t('home.editWorkspaceNameAria')"
+      :save="workspace.updateWorkspaceName"
+    />
     <AppHeaderTrailing>
       <button
-        v-if="canCreate"
-        key="create"
+        v-if="createOptions.length"
         type="button"
         class="app-header-action"
         :aria-label="t('common.create')"
         aria-haspopup="menu"
-        @click="toggleCreateMenu"
+        @click="createMenuOpen = !createMenuOpen"
       >
         <AppIcon :name="icons.add" />
       </button>
     </AppHeaderTrailing>
 
-    <AppMenuSheet
-      v-model:open="createMenuOpen"
-      :label="t('common.create')"
-    >
-      <div class="app-create-menu" role="menu" :aria-label="t('common.create')">
-        <button
-          v-for="option in createOptions"
-          :key="option.kind"
-          type="button"
-          class="app-create-menu__item"
-          :class="`app-create-menu__item--${option.kind}`"
-          role="menuitem"
-          @click="onCreatePick(option)"
-        >
-          <span class="app-create-menu__icon" aria-hidden="true">
-            <AppIcon :name="option.icon" :size="16" />
-          </span>
-          <span class="app-create-menu__label">{{ option.label }}</span>
-        </button>
-      </div>
-    </AppMenuSheet>
+    <AppActionMenu v-model:open="createMenuOpen" :label="t('common.create')" :items="createOptions" />
 
-    <CreateSetlistSheet ref="createSetlistSheet" v-model:open="createSetlistOpen" />
+    <CreateSetlistSheet ref="createSetlistSheet" />
 
     <AppSection :title="t('home.sectionUpcoming')">
       <SkeletonHomeHero v-if="loading && !upcoming && !error" />
@@ -325,7 +129,7 @@ async function commitTitle() {
         <template v-if="upcoming">
           <NuxtLink :to="`/setlists/${upcoming.id}`" class="home-hero__link app-press">
             <div class="home-hero__when">
-              <AppPill>{{ formatDatePill(upcoming.serviceDate) }}</AppPill>
+              <AppPill>{{ formatIsoDate(upcoming.serviceDate, locale, 'short') }}</AppPill>
               <AppPill v-if="upcomingRelative" tone="soft">{{ upcomingRelative }}</AppPill>
             </div>
             <h3 class="home-hero__title">{{ sessionTitle(upcoming.title) }}</h3>

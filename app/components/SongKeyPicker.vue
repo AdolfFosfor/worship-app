@@ -1,29 +1,25 @@
 <script setup lang="ts">
-import { KEY_LETTERS, type KeyAccidental, type KeyLetter } from '~~/shared/types'
-import {
-  composeKey,
-  parseKeyParts,
-  relativeKey,
-  type KeyParts,
-} from '~/utils/music/keys'
+import { KEY_LETTERS, type KeyAccidental } from '~~/shared/types'
+import { composeKey, parseKeyParts, relativeKey, type KeyParts } from '~/utils/music/keys'
 import { icons } from '~/utils/icons'
 
+const ACCIDENTALS: { value: KeyAccidental, glyph: string }[] = [
+  { value: '', glyph: '' },
+  { value: '#', glyph: '♯' },
+  { value: 'b', glyph: '♭' },
+]
+
 const { t } = useAppLocale()
+const model = defineModel<string>({ required: true })
 
-const props = defineProps<{ modelValue: string }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
-
-const parts = computed<KeyParts>(() => parseKeyParts(props.modelValue || 'C'))
+const parts = computed<KeyParts>(() => parseKeyParts(model.value || 'C'))
 
 const mode = computed({
   get: () => (parts.value.minor ? 'minor' : 'major'),
   set: (value: 'major' | 'minor') => {
-    const wantMinor = value === 'minor'
-    if (wantMinor === parts.value.minor) return
+    if ((value === 'minor') === parts.value.minor) return
     // Мажор↔минор → параллельная тональность (C↔Am), не одноимённая (C↔Cm)
-    const next = relativeKey(props.modelValue || 'C')
-    if (next === props.modelValue) return
-    emit('update:modelValue', next)
+    model.value = relativeKey(model.value || 'C')
   },
 })
 
@@ -33,74 +29,44 @@ const modeOptions = computed(() => [
 ])
 
 function patch(partial: Partial<KeyParts>) {
-  const next = composeKey({ ...parts.value, ...partial })
-  if (next === props.modelValue) return
-  emit('update:modelValue', next)
-}
-
-function setLetter(letter: KeyLetter) {
-  patch({ letter })
-}
-
-function setAccidental(accidental: KeyAccidental) {
-  patch({ accidental })
+  model.value = composeKey({ ...parts.value, ...partial })
 }
 </script>
 
 <template>
   <div class="song-key-picker">
     <div class="song-key-picker__block">
-      <div class="song-key-picker__letters">
+      <div class="song-key-picker__row">
         <button
           v-for="letter in KEY_LETTERS"
           :key="letter"
           type="button"
-          class="song-key-picker__chip song-key-picker__chip--round"
+          class="song-key-picker__chip"
           :class="{ 'song-key-picker__chip--on': parts.letter === letter }"
           :aria-pressed="parts.letter === letter"
-          @click="setLetter(letter)"
+          @click="patch({ letter })"
         >
           {{ letter }}
         </button>
       </div>
-      <div class="song-key-picker__accidentals">
+      <div class="song-key-picker__row">
         <button
+          v-for="acc in ACCIDENTALS"
+          :key="acc.value"
           type="button"
-          class="song-key-picker__chip song-key-picker__chip--round"
-          :class="{ 'song-key-picker__chip--on': parts.accidental === '' }"
-          :aria-label="t('chartKb.accidentalNatural')"
-          :aria-pressed="parts.accidental === ''"
-          @click="setAccidental('')"
+          class="song-key-picker__chip"
+          :class="{ 'song-key-picker__chip--on': parts.accidental === acc.value }"
+          :aria-label="acc.glyph ? undefined : t('chartKb.accidentalNatural')"
+          :aria-pressed="parts.accidental === acc.value"
+          @click="patch({ accidental: acc.value })"
         >
-          <AppIcon :name="icons.none" size="1rem" />
-        </button>
-        <button
-          type="button"
-          class="song-key-picker__chip song-key-picker__chip--round"
-          :class="{ 'song-key-picker__chip--on': parts.accidental === '#' }"
-          :aria-pressed="parts.accidental === '#'"
-          @click="setAccidental('#')"
-        >
-          <span class="song-key-picker__acc-glyph" aria-hidden="true">♯</span>
-        </button>
-        <button
-          type="button"
-          class="song-key-picker__chip song-key-picker__chip--round"
-          :class="{ 'song-key-picker__chip--on': parts.accidental === 'b' }"
-          :aria-pressed="parts.accidental === 'b'"
-          @click="setAccidental('b')"
-        >
-          <span class="song-key-picker__acc-glyph" aria-hidden="true">♭</span>
+          <span v-if="acc.glyph" class="song-key-picker__acc-glyph">{{ acc.glyph }}</span>
+          <AppIcon v-else :name="icons.none" size="1rem" />
         </button>
       </div>
     </div>
 
-    <AppSegmentedControl
-      v-model="mode"
-      class="song-key-picker__mode"
-      :options="modeOptions"
-      :aria-label="t('song.fieldKey')"
-    />
+    <AppSegmentedControl v-model="mode" :options="modeOptions" :aria-label="t('song.fieldKey')" />
   </div>
 </template>
 
@@ -118,8 +84,7 @@ function setAccidental(accidental: KeyAccidental) {
   gap: 0.35rem;
 }
 
-.song-key-picker__letters,
-.song-key-picker__accidentals {
+.song-key-picker__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -135,6 +100,10 @@ function setAccidental(accidental: KeyAccidental) {
 
 .song-key-picker__chip {
   display: inline-flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border-radius: var(--app-control-radius);
   align-items: center;
   justify-content: center;
   border: 1px solid var(--app-border);
@@ -156,15 +125,6 @@ function setAccidental(accidental: KeyAccidental) {
   transform: scale(0.96);
 }
 
-.song-key-picker__chip--round {
-  width: 2.25rem;
-  height: 2.25rem;
-  min-width: 2.25rem;
-  min-height: 2.25rem;
-  padding: 0;
-  border-radius: var(--app-control-radius);
-}
-
 .song-key-picker__chip--on {
   border-color: color-mix(in srgb, var(--app-accent) 55%, var(--app-border));
   background: color-mix(in srgb, var(--app-accent) 12%, var(--app-bg));
@@ -179,9 +139,5 @@ function setAccidental(accidental: KeyAccidental) {
   .song-key-picker__chip:hover:not(.song-key-picker__chip--on) {
     background: var(--app-hover);
   }
-}
-
-.song-key-picker__mode {
-  width: 100%;
 }
 </style>

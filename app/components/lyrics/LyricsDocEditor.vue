@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { ChordChart, SectionType, SongLyricsDoc } from '~~/shared/types'
-import { SECTION_TYPES } from '~~/shared/types'
-import { SECTION_ACCENT_VAR, SECTION_COLOR_VAR } from '~/utils/music/chart/types'
+import { PICKABLE_SECTION_TYPES, sectionStyle } from '~/utils/music/chart/types'
 import {
   addLyricBlock,
   addLyricLine,
@@ -18,6 +17,7 @@ import { icons } from '~/utils/icons'
 const { t } = useAppLocale()
 const { requireDanger } = useAppConfirm()
 const haptics = useHaptics()
+const { sectionLabel, swipeActions, typeMenu, toggleTypeMenu, closeTypeMenu } = useSectionEditor()
 
 const props = defineProps<{
   modelValue: SongLyricsDoc
@@ -30,36 +30,15 @@ const emit = defineEmits<{
   'edit-plain': []
 }>()
 
-const pickableTypes = SECTION_TYPES.filter((type) => type !== 'custom') as SectionType[]
-
-const typeOptions = computed(() =>
-  pickableTypes.map((value) => ({
-    value,
-    label: t(`chart.section.${value}`),
-  })),
-)
-
-const blockSwipeActions = computed(() => [
-  {
-    id: 'duplicate',
-    label: t('common.duplicate'),
-    icon: icons.copy,
-    tone: 'accent' as const,
-  },
-  {
-    id: 'delete',
-    label: t('common.delete'),
-    icon: icons.trash,
-    tone: 'danger' as const,
-  },
-])
-
-const typeMenu = ref<{ blockId: string; top: number; left: number } | null>(null)
-const drag = ref<{ blockId: string } | null>(null)
-const dragArmed = ref<{ blockId: string; x: number; y: number } | null>(null)
+const dragId = ref<string | null>(null)
 const dropIndex = ref<number | null>(null)
-const suppressBadgeClick = ref(false)
+let dragArmed: { blockId: string; x: number; y: number } | null = null
+let suppressBadgeClick = false
 let longPressTimer: ReturnType<typeof setTimeout> | null = null
+
+const typeMenuCurrent = computed(() =>
+  props.modelValue.blocks.find((b) => b.id === typeMenu.value?.id)?.type,
+)
 
 function commit(doc: SongLyricsDoc) {
   emit('update:modelValue', doc)
@@ -69,106 +48,35 @@ function blockTitle(blockId: string) {
   return lyricsBlockDisplayTitle(props.modelValue.blocks, blockId)
 }
 
-function sectionLabel(type: string) {
-  return t(`chart.section.${type}`)
-}
-
 function onAddBlock(type: SectionType) {
   commit(addLyricBlock(props.modelValue, type, props.chart))
   haptics.impact('light')
 }
 
-function onDuplicate(blockId: string) {
-  commit(duplicateLyricBlock(props.modelValue, blockId))
-  haptics.impact('medium')
-}
-
-function onRemove(blockId: string) {
-  commit(removeLyricBlock(props.modelValue, blockId))
-}
-
-function confirmRemove(blockId: string) {
-  const title = blockTitle(blockId)
-  requireDanger({
-    title: t('lyrics.deleteBlockConfirmTitle'),
-    message: t('lyrics.deleteBlockConfirmMessage', { title }),
-    acceptLabel: t('common.delete'),
-    accept: () => onRemove(blockId),
-  })
-}
-
 function onSwipeAction(blockId: string, actionId: string) {
-  if (actionId === 'duplicate') onDuplicate(blockId)
-  else if (actionId === 'delete') confirmRemove(blockId)
-}
-
-function closeTypeMenu() {
-  typeMenu.value = null
+  if (actionId === 'duplicate') {
+    commit(duplicateLyricBlock(props.modelValue, blockId))
+    haptics.impact('medium')
+  } else if (actionId === 'delete') {
+    requireDanger({
+      title: t('lyrics.deleteBlockConfirmTitle'),
+      message: t('lyrics.deleteBlockConfirmMessage', { title: blockTitle(blockId) }),
+      accept: () => commit(removeLyricBlock(props.modelValue, blockId)),
+    })
+  }
 }
 
 function onBadgeClick(event: MouseEvent, blockId: string) {
-  if (suppressBadgeClick.value) {
-    suppressBadgeClick.value = false
+  if (suppressBadgeClick) {
+    suppressBadgeClick = false
     return
   }
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  typeMenu.value = {
-    blockId,
-    top: rect.bottom + 6,
-    left: Math.min(rect.left, window.innerWidth - 180),
-  }
+  toggleTypeMenu(event, blockId)
 }
 
 function pickType(type: SectionType) {
-  if (!typeMenu.value) return
-  commit(setLyricBlockType(props.modelValue, typeMenu.value.blockId, type, props.chart))
+  if (typeMenu.value) commit(setLyricBlockType(props.modelValue, typeMenu.value.id, type, props.chart))
   closeTypeMenu()
-}
-
-function onLineInput(blockId: string, lineId: string, event: Event) {
-  const el = event.target as HTMLTextAreaElement
-  commit(setLyricLineText(props.modelValue, blockId, lineId, el.value))
-  autosize(el)
-}
-
-function onLineKeydown(blockId: string, lineId: string, event: KeyboardEvent) {
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault()
-    commit(addLyricLine(props.modelValue, blockId, lineId))
-    nextTick(() => {
-      const el = document.querySelector<HTMLTextAreaElement>(
-        `[data-lyric-line-input][data-block-id="${blockId}"]:focus`,
-      )
-      // focus next line after current
-      const inputs = [
-        ...document.querySelectorAll<HTMLTextAreaElement>(
-          `[data-lyric-line-input][data-block-id="${blockId}"]`,
-        ),
-      ]
-      const idx = inputs.findIndex((n) => n.dataset.lineId === lineId)
-      inputs[idx + 1]?.focus()
-      void el
-    })
-    return
-  }
-  if (event.key === 'Backspace') {
-    const el = event.target as HTMLTextAreaElement
-    if (el.value === '') {
-      event.preventDefault()
-      const block = props.modelValue.blocks.find((b) => b.id === blockId)
-      if (!block || block.lines.length <= 1) return
-      const idx = block.lines.findIndex((l) => l.id === lineId)
-      commit(removeLyricLine(props.modelValue, blockId, lineId))
-      nextTick(() => {
-        const inputs = [
-          ...document.querySelectorAll<HTMLTextAreaElement>(
-            `[data-lyric-line-input][data-block-id="${blockId}"]`,
-          ),
-        ]
-        inputs[Math.max(0, idx - 1)]?.focus()
-      })
-    }
-  }
 }
 
 function autosize(el: HTMLTextAreaElement) {
@@ -180,139 +88,113 @@ function onLineFocus(event: FocusEvent) {
   autosize(event.target as HTMLTextAreaElement)
 }
 
-function clearLongPress() {
-  if (longPressTimer) {
-    clearTimeout(longPressTimer)
-    longPressTimer = null
+function onLineInput(blockId: string, lineId: string, event: Event) {
+  const el = event.target as HTMLTextAreaElement
+  commit(setLyricLineText(props.modelValue, blockId, lineId, el.value))
+  autosize(el)
+}
+
+function focusLine(blockId: string, index: number) {
+  void nextTick(() => {
+    const inputs = document.querySelectorAll<HTMLTextAreaElement>(`[data-lyric-line-input][data-block-id="${blockId}"]`)
+    inputs[index]?.focus()
+  })
+}
+
+function onLineKeydown(blockId: string, lineId: string, index: number, event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    commit(addLyricLine(props.modelValue, blockId, lineId))
+    focusLine(blockId, index + 1)
+    return
+  }
+  if (event.key === 'Backspace' && (event.target as HTMLTextAreaElement).value === '') {
+    event.preventDefault()
+    const block = props.modelValue.blocks.find((b) => b.id === blockId)
+    if (!block || block.lines.length <= 1) return
+    commit(removeLyricLine(props.modelValue, blockId, lineId))
+    focusLine(blockId, Math.max(0, index - 1))
   }
 }
 
+function clearLongPress() {
+  if (longPressTimer) clearTimeout(longPressTimer)
+  longPressTimer = null
+}
+
 function beginDrag(blockId: string) {
-  if (drag.value) return
+  if (dragId.value) return
   clearLongPress()
   closeTypeMenu()
-  suppressBadgeClick.value = true
-  drag.value = { blockId }
+  suppressBadgeClick = true
+  dragId.value = blockId
   dropIndex.value = null
   haptics.grab()
   document.documentElement.classList.add('app-drag-active')
 }
 
 function startBlockDrag(blockId: string, e: PointerEvent) {
-  if (e.button != null && e.button !== 0) return
-  const el = e.currentTarget as HTMLElement
-  el.setPointerCapture?.(e.pointerId)
+  if (e.button !== 0) return
+  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
   clearLongPress()
-  suppressBadgeClick.value = false
-  dragArmed.value = { blockId, x: e.clientX, y: e.clientY }
+  suppressBadgeClick = false
+  dragArmed = { blockId, x: e.clientX, y: e.clientY }
   longPressTimer = setTimeout(() => beginDrag(blockId), 320)
 }
 
+function updateDropAt(clientY: number) {
+  const nodes = [...document.querySelectorAll<HTMLElement>('[data-drop-lyric-block]')]
+  const idx = nodes.findIndex((node) => {
+    const rect = node.getBoundingClientRect()
+    return clientY < rect.top + rect.height / 2
+  })
+  dropIndex.value = idx < 0 ? nodes.length : idx
+}
+
 function onBadgePointerMove(e: PointerEvent) {
-  const armed = dragArmed.value
-  if (!armed || drag.value) return
-  const dx = e.clientX - armed.x
-  const dy = e.clientY - armed.y
-  if (Math.hypot(dx, dy) >= 8) beginDrag(armed.blockId)
-  if (!drag.value) return
+  if (!dragArmed || dragId.value) return
+  if (Math.hypot(e.clientX - dragArmed.x, e.clientY - dragArmed.y) < 8) return
+  beginDrag(dragArmed.blockId)
   updateDropAt(e.clientY)
 }
 
-function updateDropAt(clientY: number) {
-  if (!drag.value) return
-  const nodes = [
-    ...document.querySelectorAll<HTMLElement>('[data-drop-lyric-block]'),
-  ]
-  if (!nodes.length) {
-    dropIndex.value = 0
-    return
-  }
-  for (let i = 0; i < nodes.length; i++) {
-    const rect = nodes[i]!.getBoundingClientRect()
-    const mid = rect.top + rect.height / 2
-    if (clientY < mid) {
-      dropIndex.value = i
-      return
-    }
-  }
-  dropIndex.value = nodes.length
-}
-
-function endDrag(clientY?: number) {
+function resetDrag() {
   clearLongPress()
-  dragArmed.value = null
-  const d = drag.value
-  if (d && clientY != null) updateDropAt(clientY)
-  const to = dropIndex.value
-  drag.value = null
+  dragArmed = null
+  if (!dragId.value) return
+  dragId.value = null
   dropIndex.value = null
   document.documentElement.classList.remove('app-drag-active')
-  if (!d || to == null) return
-  commit(moveLyricBlock(props.modelValue, d.blockId, to))
 }
 
-function onBadgePointerUp(e: PointerEvent) {
-  clearLongPress()
-  if (drag.value) endDrag(e.clientY)
-  dragArmed.value = null
+function onPointerUp(e: PointerEvent) {
+  const id = dragId.value
+  if (id) updateDropAt(e.clientY)
+  const to = dropIndex.value
+  resetDrag()
+  if (id && to != null) commit(moveLyricBlock(props.modelValue, id, to))
 }
 
-function onBadgePointerCancel() {
-  clearLongPress()
-  dragArmed.value = null
-  if (drag.value) {
-    drag.value = null
-    dropIndex.value = null
-    document.documentElement.classList.remove('app-drag-active')
-  }
-}
-
-function onWindowPointerMove(e: PointerEvent) {
-  if (!drag.value) return
-  e.preventDefault()
-  updateDropAt(e.clientY)
-}
-
-function onWindowPointerUp(e: PointerEvent) {
-  if (!drag.value) return
-  endDrag(e.clientY)
-}
-
-onMounted(() => {
-  window.addEventListener('pointermove', onWindowPointerMove, { passive: false })
-  window.addEventListener('pointerup', onWindowPointerUp)
-  window.addEventListener('pointercancel', onBadgePointerCancel)
-})
-
-onBeforeUnmount(() => {
-  clearLongPress()
-  document.documentElement.classList.remove('app-drag-active')
-  window.removeEventListener('pointermove', onWindowPointerMove)
-  window.removeEventListener('pointerup', onWindowPointerUp)
-  window.removeEventListener('pointercancel', onBadgePointerCancel)
-})
-
-watch(
-  () => typeMenu.value,
-  (menu) => {
-    if (!menu) return
-    const onDoc = (e: Event) => {
-      const t = e.target as HTMLElement | null
-      if (t?.closest?.('.lyrics-editor__type-menu')) return
-      closeTypeMenu()
-    }
-    nextTick(() => document.addEventListener('pointerdown', onDoc, { once: true }))
+useEventListener(
+  window,
+  'pointermove',
+  (e: PointerEvent) => {
+    if (!dragId.value) return
+    e.preventDefault()
+    updateDropAt(e.clientY)
   },
+  { passive: false },
 )
-
-const typeMenuCurrent = computed(() => {
-  if (!typeMenu.value) return null
-  return props.modelValue.blocks.find((b) => b.id === typeMenu.value!.blockId)?.type ?? null
+useEventListener(window, 'pointerup', (e: PointerEvent) => {
+  if (dragId.value) onPointerUp(e)
 })
+useEventListener(window, 'pointercancel', resetDrag)
+
+onBeforeUnmount(resetDrag)
 </script>
 
 <template>
-  <div class="lyrics-editor" :class="{ 'lyrics-editor--dragging': Boolean(drag) }">
+  <div class="lyrics-editor" :class="{ 'lyrics-editor--dragging': Boolean(dragId) }">
     <div class="lyrics-editor__toolbar">
       <h3 v-if="title" class="lyrics-editor__title">{{ title }}</h3>
       <button type="button" class="lyrics-editor__plain" @click="emit('edit-plain')">
@@ -323,7 +205,7 @@ const typeMenuCurrent = computed(() => {
 
     <div class="lyrics-editor__add">
       <button
-        v-for="type in pickableTypes"
+        v-for="type in PICKABLE_SECTION_TYPES"
         :key="type"
         type="button"
         class="lyrics-editor__add-pill"
@@ -344,26 +226,20 @@ const typeMenuCurrent = computed(() => {
       <SwipeDeleteRow
         v-for="(block, blockIndex) in modelValue.blocks"
         :key="block.id"
-        class="lyrics-editor__swipe"
-        :disabled="Boolean(drag)"
-        :end-actions="blockSwipeActions"
+        :disabled="Boolean(dragId)"
+        :end-actions="swipeActions"
         @action="onSwipeAction(block.id, $event)"
       >
         <section
           class="lyrics-editor__block"
           :class="{
-            'lyrics-editor__block--dragging': drag?.blockId === block.id,
+            'lyrics-editor__block--dragging': dragId === block.id,
             'lyrics-editor__block--drop-before': dropIndex === blockIndex,
             'lyrics-editor__block--drop-after':
               dropIndex === modelValue.blocks.length && blockIndex === modelValue.blocks.length - 1,
           }"
           data-drop-lyric-block
-          :data-block-id="block.id"
-          :data-block-index="blockIndex"
-          :style="{
-            '--section-wash': SECTION_COLOR_VAR[block.type] ?? SECTION_COLOR_VAR.custom,
-            '--section-accent': SECTION_ACCENT_VAR[block.type] ?? SECTION_ACCENT_VAR.custom,
-          }"
+          :style="sectionStyle(block.type)"
         >
           <header class="lyrics-editor__head">
             <button
@@ -373,8 +249,7 @@ const typeMenuCurrent = computed(() => {
               aria-haspopup="menu"
               @pointerdown.stop="startBlockDrag(block.id, $event)"
               @pointermove="onBadgePointerMove"
-              @pointerup="onBadgePointerUp"
-              @pointercancel="onBadgePointerCancel"
+              @pointerup="onPointerUp"
               @click="onBadgeClick($event, block.id)"
             >
               <span class="lyrics-editor__dot" aria-hidden="true" />
@@ -384,18 +259,17 @@ const typeMenuCurrent = computed(() => {
 
           <div class="lyrics-editor__lines">
             <textarea
-              v-for="line in block.lines"
+              v-for="(line, lineIndex) in block.lines"
               :key="line.id"
               class="lyrics-editor__line"
               rows="1"
               data-lyric-line-input
               :data-block-id="block.id"
-              :data-line-id="line.id"
               :value="line.text"
               :placeholder="t('lyrics.linePlaceholder')"
               @focus="onLineFocus"
               @input="onLineInput(block.id, line.id, $event)"
-              @keydown="onLineKeydown(block.id, line.id, $event)"
+              @keydown="onLineKeydown(block.id, line.id, lineIndex, $event)"
             />
             <button
               type="button"
@@ -410,32 +284,13 @@ const typeMenuCurrent = computed(() => {
       </SwipeDeleteRow>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="typeMenu"
-        class="lyrics-editor__type-menu"
-        role="menu"
-        :aria-label="t('chart.sectionTypeMenu')"
-        :style="{ top: `${typeMenu.top}px`, left: `${typeMenu.left}px` }"
-      >
-        <button
-          v-for="opt in typeOptions"
-          :key="opt.value"
-          type="button"
-          class="lyrics-editor__type-item"
-          :class="{ 'lyrics-editor__type-item--on': typeMenuCurrent === opt.value }"
-          :style="{
-            '--type-accent': SECTION_ACCENT_VAR[opt.value] ?? SECTION_ACCENT_VAR.custom,
-          }"
-          role="menuitemradio"
-          :aria-checked="typeMenuCurrent === opt.value"
-          @click="pickType(opt.value)"
-        >
-          <span class="lyrics-editor__type-dot" aria-hidden="true" />
-          <span>{{ opt.label }}</span>
-        </button>
-      </div>
-    </Teleport>
+    <SectionTypeMenu
+      :anchor="typeMenu"
+      :current="typeMenuCurrent"
+      trigger=".lyrics-editor__badge"
+      @pick="pickType"
+      @close="closeTypeMenu"
+    />
   </div>
 </template>
 
@@ -616,44 +471,5 @@ const typeMenuCurrent = computed(() => {
   font-weight: 600;
   cursor: pointer;
   padding: 0.2rem 0.1rem;
-}
-
-.lyrics-editor__type-menu {
-  position: fixed;
-  z-index: 80;
-  min-width: 10.5rem;
-  padding: 0.35rem;
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface);
-  box-shadow: var(--app-shadow-soft);
-  border: 1px solid var(--app-border);
-}
-
-.lyrics-editor__type-item {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  width: 100%;
-  border: 0;
-  border-radius: var(--app-radius);
-  background: transparent;
-  color: var(--app-ink);
-  font: inherit;
-  font-size: 0.86rem;
-  font-weight: 600;
-  padding: 0.45rem 0.55rem;
-  cursor: pointer;
-  text-align: left;
-}
-
-.lyrics-editor__type-item--on {
-  background: var(--app-hover);
-}
-
-.lyrics-editor__type-dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: var(--app-radius-full);
-  background: var(--type-accent);
 }
 </style>

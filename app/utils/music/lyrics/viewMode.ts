@@ -1,27 +1,17 @@
+import { localStore } from '~/utils/storage'
+
 export type SongViewMode = 'chart' | 'lyrics'
 
 const KEY = 'worship-song-view-mode'
 
 export function readSongViewMode(): SongViewMode {
-  if (!import.meta.client) return 'chart'
-  try {
-    const v = localStorage.getItem(KEY)
-    if (v === 'chart' || v === 'lyrics') return v
-    // Бывший режим «Текст + аккорды»
-    if (v === 'lyricsChords') return 'lyrics'
-  } catch {
-    // ignore
-  }
-  return 'chart'
+  const v = localStore.get(KEY)
+  // lyricsChords — бывший режим «Текст + аккорды»
+  return v === 'lyrics' || v === 'lyricsChords' ? 'lyrics' : 'chart'
 }
 
 export function writeSongViewMode(mode: SongViewMode) {
-  if (!import.meta.client) return
-  try {
-    localStorage.setItem(KEY, mode)
-  } catch {
-    // ignore
-  }
+  localStore.set(KEY, mode)
 }
 
 /** Pick a valid mode given what the song actually has. */
@@ -31,7 +21,6 @@ export function resolveSongViewMode(
   hasLyrics: boolean,
 ): SongViewMode {
   if (hasChart && hasLyrics) return preferred
-  if (hasChart) return 'chart'
-  if (hasLyrics) return 'lyrics'
+  if (!hasChart && hasLyrics) return 'lyrics'
   return 'chart'
 }

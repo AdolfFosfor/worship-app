@@ -1,76 +1,43 @@
 import type { LiveEvent, LiveStampResponse } from '~~/shared/types'
 import { runAppPullRefresh } from '~/composables/useAppPullRefresh'
-import { getSupabaseBrowserClient } from '~/utils/supabase/client'
+import { bearer, readAccessToken } from '~/utils/auth/accessToken'
 import { useAuthStore } from '~/stores/auth'
 import { useWorkspaceStore } from '~/stores/workspace'
 
 const POLL_MS = 1000
 
-function liveToastCopy(
-  event: LiveEvent,
-  t: (key: string, vars?: Record<string, string | number>) => string,
-): { summary: string; detail: string } {
-  const team = event.workspaceTitle?.trim() || t('live.teamFallback')
+type Translate = (key: string, vars?: Record<string, string | number>) => string
+
+function liveToastCopy(event: LiveEvent, t: Translate): [summary: string, detail: string] {
+  const context = event.workspaceTitle?.trim()
+  const team = context || t('live.teamFallback')
   const title = event.entityTitle.trim() || t('live.untitled')
+  const actor = event.actorName
 
-  if (event.kind === 'member.added') {
-    const selfJoined = event.actorName === event.entityTitle
-    return {
-      summary: t('live.members'),
-      detail: selfJoined
-        ? t('live.memberJoined', { name: event.actorName, team })
-        : t('live.memberAdded', { actor: event.actorName, name: title, team }),
-    }
-  }
-
-  if (event.kind === 'setlist.created') {
-    return {
-      summary: t('live.setlistCreated'),
-      detail: t('live.setlistCreatedDetail', {
-        actor: event.actorName,
-        title,
-        team,
-      }),
-    }
-  }
-
-  if (event.kind === 'setlist.song_added') {
-    return {
-      summary: t('live.songAddedToSetlist'),
-      detail: t('live.songAddedToSetlistDetail', {
-        actor: event.actorName,
-        title,
-        setlist: event.workspaceTitle?.trim() || t('live.setlistFallback'),
-      }),
-    }
-  }
-
-  if (event.kind === 'setlist.reordered') {
-    return {
-      summary: t('live.setlistReordered'),
-      detail: t('live.setlistReorderedDetail', {
-        actor: event.actorName,
-        setlist: event.workspaceTitle?.trim() || title || t('live.setlistFallback'),
-      }),
-    }
-  }
-
-  return {
-    summary: t('live.songCreated'),
-    detail: t('live.songCreatedDetail', {
-      actor: event.actorName,
-      title,
-      team,
-    }),
+  switch (event.kind) {
+    case 'member.added':
+      return [
+        t('live.members'),
+        actor === event.entityTitle
+          ? t('live.memberJoined', { name: actor, team })
+          : t('live.memberAdded', { actor, name: title, team }),
+      ]
+    case 'setlist.created':
+      return [t('live.setlistCreated'), t('live.setlistCreatedDetail', { actor, title, team })]
+    case 'setlist.song_added':
+      return [
+        t('live.songAddedToSetlist'),
+        t('live.songAddedToSetlistDetail', { actor, title, setlist: context || t('live.setlistFallback') }),
+      ]
+    case 'setlist.reordered':
+      return [t('live.setlistReordered'), t('live.setlistReorderedDetail', { actor, setlist: context || title })]
+    default:
+      return [t('live.songCreated'), t('live.songCreatedDetail', { actor, title, team })]
   }
 }
 
-async function readAccessToken(): Promise<string> {
-  const auth = useAuthStore()
-  const supabase = getSupabaseBrowserClient()
-  const { data } = await supabase.auth.getSession()
-  if (data.session) auth.session = data.session
-  return data.session?.access_token || auth.session?.access_token || ''
+export function useLiveSyncRevision() {
+  return useState('worship-live-sync-revision', () => 0)
 }
 
 /**
@@ -81,121 +48,66 @@ async function readAccessToken(): Promise<string> {
 export function useLiveSync() {
   const auth = useAuthStore()
   const workspace = useWorkspaceStore()
-  const toast = useToast()
+  const { notify } = useAppToast()
   const { t } = useAppLocale()
-  const started = useState('worship-live-sync-started', () => false)
-  const lastStamp = useState<number | null>('worship-live-sync-stamp', () => null)
-  const lastEventId = useState<number | null>('worship-live-sync-event', () => null)
-  const liveRevision = useState('worship-live-sync-revision', () => 0)
+  const liveRevision = useLiveSyncRevision()
 
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let lastStamp: number | null = null
+  let lastEventId: number | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
   let inFlight = false
   let stopped = true
   const queuedEvents: LiveEvent[] = []
 
-  function clearTimer() {
-    if (!timer) return
-    clearTimeout(timer)
-    timer = null
-  }
-
   function schedule(delay = POLL_MS) {
     if (stopped) return
-    clearTimer()
-    timer = setTimeout(() => {
-      void tick()
-    }, delay)
-  }
-
-  function showLiveToasts(events: LiveEvent[]) {
-    for (const event of events) {
-      const copy = liveToastCopy(event, t)
-      toast.add({
-        severity: 'info',
-        summary: copy.summary,
-        detail: copy.detail,
-        life: 8000,
-      })
-    }
+    clearTimeout(timer)
+    timer = setTimeout(() => void tick(), delay)
   }
 
   function flushQueuedToasts() {
-    if (!import.meta.client || document.hidden || queuedEvents.length === 0) return
-    showLiveToasts(queuedEvents.splice(0, queuedEvents.length))
+    if (document.hidden) return
+    for (const event of queuedEvents.splice(0)) {
+      const [summary, detail] = liveToastCopy(event, t)
+      notify('info', summary, detail, 8000)
+    }
   }
 
   async function refreshOpenScreen() {
     liveRevision.value += 1
-    try {
-      useSongsRevision().bumpSongsRevision()
-    } catch {
-      // ignore
-    }
-    try {
-      useSetlistsRevision().bumpSetlistsRevision()
-    } catch {
-      // ignore
-    }
-    try {
-      await workspace.loadCurrent({ quiet: true })
-    } catch {
-      // ignore
-    }
+    bumpAllRevisions()
+    await workspace.loadCurrent({ quiet: true }).catch(() => {})
     await runAppPullRefresh()
   }
 
   async function tick() {
-    if (stopped) return
-    if (inFlight) return
-    if (!import.meta.client) {
-      schedule()
-      return
-    }
-    if (!auth.ready || !auth.isAuthenticated) {
-      lastStamp.value = null
-      lastEventId.value = null
-      schedule()
-      return
-    }
-
-    const token = await readAccessToken()
-    if (!token) {
-      lastStamp.value = null
-      lastEventId.value = null
-      schedule()
-      return
-    }
-
+    if (stopped || inFlight) return
     inFlight = true
     try {
+      const token = auth.ready && auth.isAuthenticated ? await readAccessToken() : ''
+      if (!token) {
+        lastStamp = null
+        lastEventId = null
+        return
+      }
+
       const payload = await $fetch<LiveStampResponse>('/api/live/stamp', {
-        query:
-          lastEventId.value == null
-            ? undefined
-            : { afterEventId: lastEventId.value },
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        query: lastEventId == null ? undefined : { afterEventId: lastEventId },
+        headers: bearer(token),
       })
       const next = Number(payload.stamp) || 0
-      const previous = lastStamp.value
-      lastStamp.value = next
+      const previous = lastStamp
+      lastStamp = next
 
       const nextEventId = Number(payload.latestEventId) || 0
-      if (lastEventId.value == null) {
-        lastEventId.value = nextEventId
-      } else {
-        if (payload.events.length > 0) {
-          queuedEvents.push(...payload.events)
-          flushQueuedToasts()
-        }
-        lastEventId.value = Math.max(lastEventId.value, nextEventId)
+      if (lastEventId != null && payload.events.length) {
+        queuedEvents.push(...payload.events)
+        flushQueuedToasts()
       }
+      lastEventId = lastEventId == null ? nextEventId : Math.max(lastEventId, nextEventId)
 
       // Первый тик тоже refresh: экран мог загрузиться до чтения stamp.
-      if (previous == null || next > previous) {
-        await refreshOpenScreen()
-      }
+      if (previous == null || next > previous) await refreshOpenScreen()
     } catch {
       // Сеть/сон Mini App: следующий тик догонит.
     } finally {
@@ -211,8 +123,7 @@ export function useLiveSync() {
   }
 
   function start() {
-    if (!import.meta.client || started.value) return
-    started.value = true
+    if (!stopped) return
     stopped = false
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pageshow', onVisibility)
@@ -221,16 +132,10 @@ export function useLiveSync() {
 
   function stop() {
     stopped = true
-    started.value = false
-    clearTimer()
-    if (!import.meta.client) return
+    clearTimeout(timer)
     document.removeEventListener('visibilitychange', onVisibility)
     window.removeEventListener('pageshow', onVisibility)
   }
 
-  return { start, stop, liveRevision }
-}
-
-export function useLiveSyncRevision() {
-  return useState('worship-live-sync-revision', () => 0)
+  return { start, stop }
 }

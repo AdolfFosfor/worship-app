@@ -1,16 +1,23 @@
 import type {
   DbRepertoirePulseSummary,
   DbRepertoireSongStat,
-  DbSetlist,
-  DbSetlistItem,
   DbSetlistRsvp,
   DbSong,
   DbSongMemberNote,
   DbWorkspaceMember,
-  SetlistWithItems,
+  SetlistRsvp,
 } from '~~/shared/types'
 import { REPERTOIRE_THRESHOLDS } from '~~/shared/repertoire/thresholds'
-import { mapMember, mapSetlist, mapSetlistItem, mapSetlistRsvp, mapSong, mapSongMemberNote } from '~/utils/mappers'
+import {
+  SETLIST_WITH_ITEMS_SELECT,
+  findUpcomingSetlist,
+  mapMember,
+  mapSetlistRsvp,
+  mapSetlistWithItems,
+  mapSong,
+  mapSongMemberNote,
+  type SetlistJoinRow,
+} from '~/utils/mappers'
 import { mapPulseSummary, mapSongStat } from '~/utils/repertoire/map'
 import { periodFromKey } from '~/utils/repertoire/period'
 import { localTodayKey } from '~/utils/dates'
@@ -23,22 +30,7 @@ import {
 } from '~/composables/useOfflineMode'
 import { isBrowserOffline } from '~/utils/offline/network'
 
-type SetlistItemJoinRow = DbSetlistItem & { songs: DbSong | null }
-type SetlistJoinRow = DbSetlist & { setlist_items?: SetlistItemJoinRow[] | null }
-
 let running: Promise<void> | null = null
-
-function mapJoinedItems(rows: SetlistItemJoinRow[] | null | undefined) {
-  return (rows ?? [])
-    .flatMap((row) => {
-      if (!row.songs) return []
-      return [{
-        ...mapSetlistItem(row),
-        song: mapSong(row.songs),
-      }]
-    })
-    .sort((a, b) => a.position - b.position)
-}
 
 async function yieldToUi() {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -49,8 +41,7 @@ async function yieldToUi() {
  * Не вызывается на первом кадре: только после того, как экран уже открыт.
  */
 export function prefetchWorkspaceLibrary() {
-  if (running) return running
-  running = prefetchWorkspaceLibraryInner().finally(() => {
+  running ??= prefetchWorkspaceLibraryInner().finally(() => {
     running = null
   })
   return running
@@ -103,43 +94,26 @@ async function prefetchWorkspaceLibraryInner() {
 
   const setlistsQuery = await supabase
     .from('setlists')
-    .select('*, setlist_items(*, songs(*))')
+    .select(SETLIST_WITH_ITEMS_SELECT)
     .eq('workspace_id', workspaceId)
     .order('service_date', { ascending: false })
   if (!setlistsQuery.error) {
     const rows = (setlistsQuery.data ?? []) as SetlistJoinRow[]
     const details = rows.map((row) => {
-      const items = mapJoinedItems(row.setlist_items)
-      const detail: SetlistWithItems = {
-        ...mapSetlist(row),
-        itemCount: items.length,
-        items,
-      }
+      const detail = mapSetlistWithItems(row)
+      detail.itemCount = detail.items.length
       rememberSetlist(detail)
-      rememberSongs(items.map((item) => item.song))
+      rememberSongs(detail.items.map((item) => item.song))
       return detail
     })
-    library.setlists.value = details.map((detail) => ({
-      id: detail.id,
-      workspaceId: detail.workspaceId,
-      title: detail.title,
-      serviceDate: detail.serviceDate,
-      status: detail.status,
-      publishedAt: detail.publishedAt,
-      publishedBy: detail.publishedBy,
-      createdBy: detail.createdBy,
-      createdAt: detail.createdAt,
-      updatedAt: detail.updatedAt,
-      itemCount: detail.itemCount,
-    }))
+    library.setlists.value = details.map(({ items: _items, ...setlist }) => setlist)
     library.setlistsComplete.value = true
 
     const today = localTodayKey()
-    const upcoming = useState<SetlistWithItems | null>('setlists-upcoming-cache', () => null)
-    const next = details
-      .filter((item) => item.status === 'published' && item.serviceDate >= today)
-      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))[0] ?? null
-    if (!upcoming.value || upcoming.value.serviceDate < today) upcoming.value = next
+    const upcoming = useUpcomingSetlist()
+    if (!upcoming.value || upcoming.value.serviceDate < today) {
+      upcoming.value = findUpcomingSetlist(details, today)
+    }
 
     const ids = rows.map((row) => row.id)
     if (ids.length) {
@@ -148,12 +122,11 @@ async function prefetchWorkspaceLibraryInner() {
         .select('*')
         .in('setlist_id', ids)
       if (!rsvpQuery.error) {
-        const grouped: Record<string, ReturnType<typeof mapSetlistRsvp>[]> = {}
+        const grouped: Record<string, SetlistRsvp[]> = Object.fromEntries(ids.map((id) => [id, []]))
         for (const row of (rsvpQuery.data ?? []) as DbSetlistRsvp[]) {
           const rsvp = mapSetlistRsvp(row)
-          grouped[rsvp.setlistId] = [...(grouped[rsvp.setlistId] ?? []), rsvp]
+          grouped[rsvp.setlistId]?.push(rsvp)
         }
-        for (const id of ids) grouped[id] ??= []
         library.rsvps.value = grouped
       }
     } else {
@@ -165,17 +138,10 @@ async function prefetchWorkspaceLibraryInner() {
 
   const period = REPERTOIRE_THRESHOLDS.defaultPeriod
   const { from, today: pulseToday } = periodFromKey(period)
+  const pulseArgs = { p_workspace_id: workspaceId, p_from: from, p_today: pulseToday }
   const [summaryQuery, pulseSongsQuery] = await Promise.all([
-    supabase.rpc('repertoire_pulse_summary', {
-      p_workspace_id: workspaceId,
-      p_from: from,
-      p_today: pulseToday,
-    }),
-    supabase.rpc('repertoire_pulse_songs', {
-      p_workspace_id: workspaceId,
-      p_from: from,
-      p_today: pulseToday,
-    }),
+    supabase.rpc('repertoire_pulse_summary', pulseArgs),
+    supabase.rpc('repertoire_pulse_songs', pulseArgs),
   ])
   if (!summaryQuery.error && summaryQuery.data) {
     library.pulseSummary.value = mapPulseSummary(summaryQuery.data as DbRepertoirePulseSummary)

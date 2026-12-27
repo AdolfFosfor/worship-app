@@ -1,83 +1,39 @@
-/**
- * Сначала печать title в shell, затем (если canEdit) — Teleport editable.
- */
+/** Сначала печать title в shell, затем (если canEdit) — Teleport editable. */
 export function useHeaderEditableTitle(options: {
   title: MaybeRefOrGetter<string>
   canEdit: MaybeRefOrGetter<boolean>
   /** Сброс reveal при смене сущности (id песни/сета). */
-  entityKey?: MaybeRefOrGetter<string | null | undefined>
-  /** Доп. поля в header (subtitle / customSubtitle). */
-  extra?: MaybeRefOrGetter<{
-    subtitle?: string | null
-    customSubtitle?: boolean
-  }>
+  entityKey: MaybeRefOrGetter<string | null | undefined>
+  customSubtitle?: MaybeRefOrGetter<boolean>
 }) {
   const typed = useAppHeaderTyped()
-  const revealEditable = ref(false)
+  const revealed = ref(false)
+  const revealEditable = computed(() => revealed.value && toValue(options.canEdit) && Boolean(toValue(options.title)))
 
   useAppHeader(() => ({
     title: toValue(options.title),
-    typeMs: 11,
-    eraseMs: 7,
-    customTitle:
-      revealEditable.value && toValue(options.canEdit) && Boolean(toValue(options.title)),
-    ...(toValue(options.extra) ?? {}),
+    fastType: true,
+    customTitle: revealEditable.value,
+    customSubtitle: toValue(options.customSubtitle) ?? false,
   }))
 
   function tryReveal() {
     const title = toValue(options.title)
-    const canEdit = toValue(options.canEdit)
-    if (!canEdit || !title) {
-      revealEditable.value = false
-      return
-    }
-    if (!typed.value.typing && typed.value.text === title) {
-      revealEditable.value = true
-    }
+    if (!toValue(options.canEdit) || !title) revealed.value = false
+    else if (!typed.value.typing && typed.value.text === title) revealed.value = true
   }
 
   function resetReveal() {
-    revealEditable.value = false
+    revealed.value = false
     void nextTick(tryReveal)
   }
 
-  if (options.entityKey) {
-    watch(
-      () => toValue(options.entityKey),
-      () => {
-        resetReveal()
-      },
-    )
-  }
-
-  watch(
-    () => toValue(options.title),
-    () => {
-      resetReveal()
-    },
-  )
-
+  watch([() => toValue(options.entityKey), () => toValue(options.title)], resetReveal)
   onActivated(resetReveal)
   onDeactivated(() => {
-    revealEditable.value = false
+    revealed.value = false
   })
+  watch([typed, () => toValue(options.title), () => toValue(options.canEdit)], tryReveal, { immediate: true })
 
-  watch(
-    () => ({
-      typing: typed.value.typing,
-      text: typed.value.text,
-      title: toValue(options.title),
-      canEdit: toValue(options.canEdit),
-    }),
-    () => {
-      tryReveal()
-    },
-    { immediate: true },
-  )
-
-  return {
-    revealEditable: computed(
-      () => revealEditable.value && toValue(options.canEdit) && Boolean(toValue(options.title)),
-    ),
-  }
+  return { revealEditable }
 }

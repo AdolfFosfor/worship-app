@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NuxtLink } from '#components'
 import { icons } from '~/utils/icons'
 
 defineProps<{
@@ -6,34 +7,20 @@ defineProps<{
   subtitle?: string
   meta?: string
   to?: string
-  chevron?: boolean
 }>()
 </script>
 
 <template>
-  <NuxtLink v-if="to" :to="to" class="app-list-row">
+  <component :is="to ? NuxtLink : 'div'" :to="to" class="app-list-row">
     <div class="app-list-row__body">
       <div class="app-list-row__title">{{ title }}</div>
       <div v-if="subtitle" class="app-list-row__subtitle">{{ subtitle }}</div>
     </div>
     <div class="app-list-row__trailing">
-      <slot name="trailing">
-        <span v-if="meta" class="app-list-row__meta">{{ meta }}</span>
-        <AppIcon v-if="chevron" :name="icons.chevronRight" class="app-list-row__chevron" />
-      </slot>
+      <span v-if="meta" class="app-list-row__meta">{{ meta }}</span>
+      <AppIcon v-if="to" :name="icons.chevronRight" class="app-list-row__chevron" />
     </div>
-  </NuxtLink>
-  <div v-else class="app-list-row">
-    <div class="app-list-row__body">
-      <div class="app-list-row__title">{{ title }}</div>
-      <div v-if="subtitle" class="app-list-row__subtitle">{{ subtitle }}</div>
-    </div>
-    <div class="app-list-row__trailing">
-      <slot name="trailing">
-        <span v-if="meta" class="app-list-row__meta">{{ meta }}</span>
-      </slot>
-    </div>
-  </div>
+  </component>
 </template>
 
 <style scoped>
@@ -52,17 +39,6 @@ defineProps<{
 
 .app-list-row:active {
   background: var(--app-hover);
-}
-
-.app-list-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: var(--app-page-inline);
-  right: 0;
-  bottom: 0;
-  height: var(--app-hairline);
-  background: var(--app-border);
-  pointer-events: none;
 }
 
 .app-list-row__body {

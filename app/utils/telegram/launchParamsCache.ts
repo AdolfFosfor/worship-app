@@ -1,5 +1,11 @@
-import { stripLaunchParamsQuery } from '~/utils/telegram/readLaunchTheme'
-import { isDevMockInitData } from '~/utils/telegram/readInitDataUser'
+import { retrieveRawInitData } from '@tma.js/sdk-vue'
+import { localStore, sessionStore } from '~/utils/storage'
+import {
+  currentUrlLaunchQuery,
+  isDevMockInitData,
+  stripLaunchParamsQuery,
+  telegramWindow,
+} from '~/utils/telegram/launchParams'
 
 const CACHE_KEY = 'worship-tg-launch'
 const SESSION_KEY = 'tapps/launchParams'
@@ -12,75 +18,39 @@ type LaunchCache = {
 
 /** Реальный транспорт Telegram Mini App: native proxy, iframe или WebApp. */
 export function hasTelegramTransport(): boolean {
-  if (!import.meta.client) return false
-  const win = window as Window & {
-    TelegramWebviewProxy?: { postEvent?: unknown }
-    Telegram?: { WebApp?: { initData?: string; postEvent?: unknown } }
-  }
-  if (typeof win.TelegramWebviewProxy?.postEvent === 'function') return true
-  if (window.parent !== window) return true
+  const win = telegramWindow()
+  if (typeof win.TelegramWebviewProxy?.postEvent === 'function' || window.parent !== window) return true
   const webApp = win.Telegram?.WebApp
-  if (webApp && (webApp.initData || typeof webApp.postEvent === 'function')) return true
-  return false
+  return Boolean(webApp && (webApp.initData || typeof webApp.postEvent === 'function'))
 }
 
-function readStorage(storage: Storage, key: string): string | null {
-  try {
-    return storage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function writeStorage(storage: Storage, key: string, value: string) {
-  try {
-    storage.setItem(key, value)
-  } catch {
-    // private mode / WebView storage blocked
-  }
-}
-
-function launchQueryFromHref(href: string): string {
-  try {
-    return stripLaunchParamsQuery(href)
-  } catch {
-    return ''
-  }
+export function clearSessionLaunch() {
+  sessionStore.remove(SESSION_KEY)
 }
 
 function initDataFromLaunch(launch: string | null | undefined): string | undefined {
   const raw = launch?.trim()
-  if (!raw) return undefined
-  try {
-    const value = new URLSearchParams(raw).get('tgWebAppData')?.trim()
-    return value || undefined
-  } catch {
-    return undefined
-  }
+  return (raw && new URLSearchParams(raw).get('tgWebAppData')?.trim()) || undefined
 }
 
 function looksLikeInitData(raw: string | null | undefined): raw is string {
   const value = raw?.trim()
   if (!value) return false
-  try {
-    const params = new URLSearchParams(value)
-    return Boolean(params.get('hash') && params.get('user') && params.get('auth_date'))
-  } catch {
-    return false
-  }
+  const params = new URLSearchParams(value)
+  return Boolean(params.get('hash') && params.get('user') && params.get('auth_date'))
+}
+
+function isRealInitData(raw: string | null | undefined): raw is string {
+  return looksLikeInitData(raw) && !isDevMockInitData(raw)
 }
 
 function authDateOf(raw: string): number {
-  try {
-    const value = Number(new URLSearchParams(raw).get('auth_date'))
-    return Number.isFinite(value) ? value : 0
-  } catch {
-    return 0
-  }
+  const value = Number(new URLSearchParams(raw).get('auth_date'))
+  return Number.isFinite(value) ? value : 0
 }
 
 function readSessionLaunch(): string | undefined {
-  const stored = readStorage(sessionStorage, SESSION_KEY)
+  const stored = sessionStore.get(SESSION_KEY)
   if (!stored) return undefined
   try {
     const parsed = JSON.parse(stored) as unknown
@@ -91,122 +61,67 @@ function readSessionLaunch(): string | undefined {
 }
 
 function readCache(): LaunchCache | null {
-  const stored = readStorage(localStorage, CACHE_KEY)
-  if (!stored) return null
-  try {
-    const parsed = JSON.parse(stored) as Partial<LaunchCache>
-    if (!parsed || typeof parsed.initData !== 'string' || !looksLikeInitData(parsed.initData)) {
-      return null
-    }
-    if (isDevMockInitData(parsed.initData)) return null
-    return {
-      launch: typeof parsed.launch === 'string' ? parsed.launch : '',
-      initData: parsed.initData.trim(),
-      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
-    }
-  } catch {
-    return null
+  const parsed = localStore.getJson(CACHE_KEY) as Partial<LaunchCache> | null
+  if (!parsed || typeof parsed.initData !== 'string' || !isRealInitData(parsed.initData)) return null
+  return {
+    launch: typeof parsed.launch === 'string' ? parsed.launch : '',
+    initData: parsed.initData.trim(),
+    savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
   }
 }
 
 function writeCache(launch: string, initData: string) {
-  if (!looksLikeInitData(initData) || isDevMockInitData(initData)) return
+  if (!isRealInitData(initData)) return
   const payload: LaunchCache = {
     launch: launch || `tgWebAppPlatform=unknown&tgWebAppVersion=8.0&tgWebAppData=${encodeURIComponent(initData)}`,
     initData,
     savedAt: Date.now(),
   }
-  writeStorage(localStorage, CACHE_KEY, JSON.stringify(payload))
+  localStore.setJson(CACHE_KEY, payload)
 }
 
 function readWebAppInitData(): string | undefined {
-  try {
-    const webApp = (
-      window as Window & { Telegram?: { WebApp?: { initData?: string } } }
-    ).Telegram?.WebApp
-    const raw = webApp?.initData?.trim()
-    return raw || undefined
-  } catch {
-    return undefined
-  }
+  return telegramWindow().Telegram?.WebApp?.initData?.trim() || undefined
 }
 
-function navigationLaunchQuery(): string {
-  try {
-    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
-    return nav?.name ? launchQueryFromHref(nav.name) : ''
-  } catch {
-    return ''
-  }
-}
-
-function currentUrlLaunchQuery(): string {
-  try {
-    return launchQueryFromHref(window.location.href)
-  } catch {
-    return ''
-  }
+function navigationInitData(): string | undefined {
+  const nav = performance.getEntriesByType('navigation')[0]
+  return nav?.name ? initDataFromLaunch(stripLaunchParamsQuery(nav.name)) : undefined
 }
 
 function canRestoreCachedLaunch(): boolean {
   if (hasTelegramTransport()) return true
   const url = currentUrlLaunchQuery()
   if (url.includes('tgWebAppData') || url.includes('tgWebAppPlatform')) return true
-  const session = readSessionLaunch()
-  const sessionData = initDataFromLaunch(session)
+  const sessionData = initDataFromLaunch(readSessionLaunch())
   return Boolean(sessionData && !isDevMockInitData(sessionData))
 }
 
 function rememberFromLiveSources() {
   const urlLaunch = currentUrlLaunchQuery()
   const urlData = initDataFromLaunch(urlLaunch)
-  if (urlData && looksLikeInitData(urlData) && !isDevMockInitData(urlData)) {
+  if (isRealInitData(urlData)) {
     writeCache(urlLaunch, urlData)
     return
   }
-
-  const webApp = readWebAppInitData()
-  if (webApp && looksLikeInitData(webApp) && !isDevMockInitData(webApp)) {
-    const sessionLaunch = readSessionLaunch() || ''
-    writeCache(sessionLaunch, webApp)
-    return
-  }
-
-  const sessionLaunch = readSessionLaunch()
-  const sessionData = initDataFromLaunch(sessionLaunch)
-  if (sessionData && looksLikeInitData(sessionData) && !isDevMockInitData(sessionData)) {
-    writeCache(sessionLaunch || '', sessionData)
-  }
-}
-
-function restoreSessionLaunch(launch: string) {
-  if (!launch.trim()) return
-  writeStorage(sessionStorage, SESSION_KEY, JSON.stringify(launch))
+  const sessionLaunch = readSessionLaunch() || ''
+  const live = [readWebAppInitData(), initDataFromLaunch(sessionLaunch)].find(isRealInitData)
+  if (live) writeCache(sessionLaunch, live)
 }
 
 function hashLooksLikeAuthCallback(hash: string): boolean {
-  const raw = hash.replace(/^#/, '')
-  if (!raw) return false
-  const params = new URLSearchParams(raw)
-  return params.has('access_token') || params.has('refresh_token') || params.has('code') || params.has('error')
+  const params = new URLSearchParams(hash.replace(/^#/, ''))
+  return ['access_token', 'refresh_token', 'code', 'error'].some((key) => params.has(key))
 }
 
 /** Вернуть launch-параметры в hash, чтобы reload WebView не терял initData. */
 export function persistLaunchParamsInUrl() {
-  if (!import.meta.client) return
   try {
-    if (hashLooksLikeAuthCallback(window.location.hash)) return
-    const urlLaunch = currentUrlLaunchQuery()
-    if (initDataFromLaunch(urlLaunch)) return
-
-    const cached = readCache()
-    const launch = cached?.launch?.trim()
-    if (!launch || !initDataFromLaunch(launch)) return
-    if (!canRestoreCachedLaunch() && !hasTelegramTransport()) return
-
-    const next = `${window.location.pathname}${window.location.search}#${launch}`
-    if (`${window.location.pathname}${window.location.search}${window.location.hash}` === next) return
-    history.replaceState(history.state, '', next)
+    const { hash, pathname, search } = window.location
+    if (hashLooksLikeAuthCallback(hash) || initDataFromLaunch(currentUrlLaunchQuery())) return
+    const launch = readCache()?.launch.trim()
+    if (!launch || !initDataFromLaunch(launch) || !canRestoreCachedLaunch()) return
+    history.replaceState(history.state, '', `${pathname}${search}#${launch}`)
   } catch {
     // ignore
   }
@@ -217,27 +132,18 @@ export function persistLaunchParamsInUrl() {
  * если WebView поднялся после сворачивания без hash и sessionStorage.
  */
 export function prepareTelegramLaunchParams() {
-  if (!import.meta.client) return
-
   rememberFromLiveSources()
 
-  const live =
-    initDataFromLaunch(currentUrlLaunchQuery())
+  const live = initDataFromLaunch(currentUrlLaunchQuery())
     || readWebAppInitData()
     || initDataFromLaunch(readSessionLaunch())
-    || initDataFromLaunch(navigationLaunchQuery())
+    || navigationInitData()
 
-  if (live && looksLikeInitData(live)) {
-    rememberFromLiveSources()
-    persistLaunchParamsInUrl()
-    return
+  if (!looksLikeInitData(live)) {
+    const cached = canRestoreCachedLaunch() ? readCache() : null
+    if (!cached) return
+    if (cached.launch.trim()) sessionStore.setJson(SESSION_KEY, cached.launch)
   }
-
-  if (!canRestoreCachedLaunch()) return
-  const cached = readCache()
-  if (!cached) return
-
-  if (cached.launch) restoreSessionLaunch(cached.launch)
   persistLaunchParamsInUrl()
 }
 
@@ -246,7 +152,7 @@ function pickNewest(candidates: Array<string | undefined>): string | undefined {
   let bestDate = -1
   for (const candidate of candidates) {
     const raw = candidate?.trim()
-    if (!raw || !looksLikeInitData(raw)) continue
+    if (!looksLikeInitData(raw)) continue
     const date = authDateOf(raw)
     if (!best || date > bestDate) {
       best = raw
@@ -256,58 +162,48 @@ function pickNewest(candidates: Array<string | undefined>): string | undefined {
   return best
 }
 
-export function readTelegramInitDataRawWithSdk(retrieve?: () => string | undefined): string | undefined {
-  if (!import.meta.client) return undefined
-
+/**
+ * Prefer `tgWebAppData` from the launch URL — Telegram refreshes it on open,
+ * while `retrieveRawInitData()` / sessionStorage can stay stale for a day+.
+ * After сворачивания hash и sessionStorage часто пустые — тогда берём кэш.
+ */
+export function readTelegramInitDataRaw(): string | undefined {
   prepareTelegramLaunchParams()
 
-  const urlData = initDataFromLaunch(currentUrlLaunchQuery())
+  const urlLaunch = currentUrlLaunchQuery()
+  const urlData = initDataFromLaunch(urlLaunch)
   const webApp = readWebAppInitData()
-  const sessionData = initDataFromLaunch(readSessionLaunch())
-  const navData = initDataFromLaunch(navigationLaunchQuery())
+  const sessionLaunch = readSessionLaunch()
+  const sessionData = initDataFromLaunch(sessionLaunch)
+  const navData = navigationInitData()
 
   let retrieved: string | undefined
   try {
-    retrieved = retrieve?.() || undefined
+    retrieved = retrieveRawInitData() || undefined
   } catch {
     retrieved = undefined
   }
 
   const live = pickNewest([urlData, webApp, sessionData, navData, retrieved])
   if (live) {
-    if (!isDevMockInitData(live)) {
-      const launch = initDataFromLaunch(currentUrlLaunchQuery()) === live
-        ? currentUrlLaunchQuery()
-        : (readSessionLaunch() || readCache()?.launch || '')
-      writeCache(launch, live)
-    }
+    writeCache(urlData === live ? urlLaunch : (sessionLaunch || readCache()?.launch || ''), live)
     return live
   }
 
   // Mock / неполная строка: вернуть то, что есть, чтобы dev-вход не сломался.
-  const fallback = [urlData, webApp, retrieved, sessionData, navData]
-    .map((item) => item?.trim())
-    .find((item) => Boolean(item))
+  const fallback = [urlData, webApp, retrieved, sessionData, navData].map((item) => item?.trim()).find(Boolean)
   if (fallback) return fallback
-
-  const cached = canRestoreCachedLaunch() ? readCache()?.initData : undefined
-  if (cached && looksLikeInitData(cached)) return cached
-  return undefined
+  return canRestoreCachedLaunch() ? readCache()?.initData : undefined
 }
 
-export async function waitForTelegramInitData(
-  read: () => string | undefined,
-  timeoutMs = 2400,
-): Promise<string | undefined> {
+export async function waitForTelegramInitData(timeoutMs = 2400): Promise<string | undefined> {
   const started = Date.now()
   let delay = 40
   while (Date.now() - started < timeoutMs) {
-    prepareTelegramLaunchParams()
-    const raw = read()?.trim()
+    const raw = readTelegramInitDataRaw()?.trim()
     if (raw) return raw
     await new Promise((resolve) => setTimeout(resolve, delay))
     delay = Math.min(Math.round(delay * 1.6), 280)
   }
-  prepareTelegramLaunchParams()
-  return read()?.trim() || undefined
+  return readTelegramInitDataRaw()?.trim() || undefined
 }

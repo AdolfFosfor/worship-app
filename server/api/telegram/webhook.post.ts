@@ -1,9 +1,7 @@
 import { botMessage, formatStartHtml } from '../../../shared/i18n/botMessages'
 import { sendWebAppOpenMessage, TelegramBotApiError } from '../../utils/telegramBotApi'
-import {
-  resolveTelegramMiniAppUrl,
-  syncTelegramMenuButtonForChat,
-} from '../../utils/telegramMenuButton'
+import { telegramMiniAppUrl, telegramBotToken, hasTelegramBot } from '../../utils/telegramConfig'
+import { syncTelegramMenuButtonForChat } from '../../utils/telegramMenuButton'
 
 interface TelegramUser {
   id: number
@@ -39,17 +37,14 @@ interface TelegramUpdate {
 }
 
 function isStartCommand(text: string | undefined): boolean {
-  if (!text) return false
-  const trimmed = text.trim()
   // /start or /start@BotName (+ optional payload)
-  return /^\/start(?:@\w+)?(?:\s|$)/i.test(trimmed)
+  return /^\/start(?:@\w+)?(?:\s|$)/i.test(text?.trim() ?? '')
 }
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
   // Cloudflare Pages injects secrets at runtime — prefer env over build-time default
-  const botToken =
-    (config.telegramBotToken as string) || process.env.NUXT_TELEGRAM_BOT_TOKEN || ''
+  const botToken = telegramBotToken()
   const webhookSecret = (
     (config.telegramWebhookSecret as string) ||
     process.env.NUXT_TELEGRAM_WEBHOOK_SECRET ||
@@ -63,15 +58,12 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  if (!botToken || botToken === 'dev-token') {
+  if (!hasTelegramBot(botToken)) {
     throw createError({ statusCode: 503, statusMessage: 'Bot token is not configured' })
   }
 
   const update = await readBody<TelegramUpdate>(event)
-  const webAppUrl = resolveTelegramMiniAppUrl(
-    (config.telegramMiniAppUrl as string) || process.env.NUXT_TELEGRAM_MINI_APP_URL || '',
-    getRequestURL(event).origin,
-  )
+  const webAppUrl = telegramMiniAppUrl(event)
 
   // Старт / разблокировка бота — сразу локализуем Menu Button
   const memberUpdate = update?.my_chat_member
@@ -95,17 +87,11 @@ export default defineEventHandler(async (event) => {
   const message = update?.message
 
   // Always 200 for unknown updates — Telegram retries on non-OK
-  if (!message?.from || message.from.is_bot) {
-    return { ok: true }
-  }
-
-  if (message.chat.type !== 'private') {
+  if (!message?.from || message.from.is_bot || message.chat.type !== 'private') {
     return { ok: true }
   }
 
   const languageCode = message.from.language_code ?? null
-  const openLabel = botMessage('open', languageCode)
-  const isStart = isStartCommand(message.text)
 
   try {
     // Menu Button всегда по language_code клиента (не только на /start)
@@ -118,12 +104,12 @@ export default defineEventHandler(async (event) => {
     if (!synced.ok) {
       console.error('[telegram/webhook] menu', synced.reason)
     }
-    if (isStart) {
+    if (isStartCommand(message.text)) {
       await sendWebAppOpenMessage({
         botToken,
         chatId: message.chat.id,
         text: formatStartHtml(languageCode),
-        buttonText: openLabel,
+        buttonText: botMessage('open', languageCode),
         webAppUrl,
       })
     }

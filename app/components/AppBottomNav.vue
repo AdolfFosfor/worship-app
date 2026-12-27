@@ -4,130 +4,63 @@ import { icons } from '~/utils/icons'
 const route = useRoute()
 const router = useRouter()
 const { t } = useAppLocale()
-const positions = useState<Record<string, number>>('app-shell-scroll', () => ({}))
+const positions = useShellScrollPositions()
 
-const tabs = computed(() => [
-  {
-    to: '/',
-    label: t('nav.home'),
-    icon: icons.homeLinear,
-    iconActive: icons.home,
-    match: (path: string) => path === '/',
-  },
-  {
-    to: '/songs',
-    label: t('nav.songs'),
-    icon: icons.musicLinear,
-    iconActive: icons.music,
-    // Пульс репертуара — раздел песен, не отдельная вкладка
-    match: (path: string) =>
-      path.startsWith('/songs') || path.startsWith('/repertoire'),
-  },
-  {
-    to: '/setlists',
-    label: t('nav.setlists'),
-    icon: icons.playlistLinear,
-    iconActive: icons.playlist,
-    match: (path: string) => path.startsWith('/setlists'),
-  },
-  {
-    to: '/account',
-    label: t('nav.settings'),
-    icon: icons.settingsLinear,
-    iconActive: icons.settings,
-    match: (path: string) => path.startsWith('/account') || path.startsWith('/members'),
-  },
-])
-
-const listEl = ref<HTMLElement | null>(null)
-const thumbX = ref(0)
-const thumbW = ref(0)
-const thumbReady = ref(false)
-
-let resizeObserver: ResizeObserver | null = null
+const TABS = [
+  { to: '/', label: 'nav.home', icon: icons.homeLinear, iconActive: icons.home, roots: [] },
+  // Пульс репертуара — раздел песен, не отдельная вкладка
+  { to: '/songs', label: 'nav.songs', icon: icons.musicLinear, iconActive: icons.music, roots: ['/songs', '/repertoire'] },
+  { to: '/setlists', label: 'nav.setlists', icon: icons.playlistLinear, iconActive: icons.playlist, roots: ['/setlists'] },
+  { to: '/account', label: 'nav.settings', icon: icons.settingsLinear, iconActive: icons.settings, roots: ['/account', '/members'] },
+]
 
 const activeIndex = computed(() =>
-  tabs.value.findIndex((tab) => tab.match(route.path)),
+  TABS.findIndex((tab) => route.path === tab.to || tab.roots.some((root) => route.path.startsWith(root))),
 )
+
+const listEl = ref<HTMLElement | null>(null)
+const thumb = ref<{ x: number, w: number } | null>(null)
 
 function measure() {
   const list = listEl.value
-  if (!list) {
-    thumbReady.value = false
+  const slot = list?.querySelectorAll<HTMLElement>('.app-bottom-nav__slot')[activeIndex.value]
+  if (!list || !slot) {
+    thumb.value = null
     return
   }
-  const idx = activeIndex.value
-  const slots = list.querySelectorAll<HTMLElement>('.app-bottom-nav__slot')
-  const slot = idx >= 0 ? slots[idx] : null
-  if (!slot) {
-    thumbReady.value = false
-    return
-  }
-  const listRect = list.getBoundingClientRect()
   const slotRect = slot.getBoundingClientRect()
-  thumbX.value = slotRect.left - listRect.left
-  thumbW.value = slotRect.width
-  thumbReady.value = true
+  thumb.value = { x: slotRect.left - list.getBoundingClientRect().left, w: slotRect.width }
 }
 
 /* Как Daylo: 5 быстрых тапов по «Настройки» → песочница тостов /dev/ui */
-const settingsTapTimes: number[] = []
+let settingsTapTimes: number[] = []
 
 function onSettingsTap(event: MouseEvent) {
   if (!import.meta.dev) return
   const now = Date.now()
-  settingsTapTimes.push(now)
-  while (settingsTapTimes.length > 0 && now - (settingsTapTimes[0] ?? now) > 2500) {
-    settingsTapTimes.shift()
-  }
-  if (settingsTapTimes.length >= 5) {
-    settingsTapTimes.length = 0
-    event.preventDefault()
-    if (route.path !== '/dev/ui') void router.push('/dev/ui')
-  }
+  settingsTapTimes = [...settingsTapTimes.filter((time) => now - time <= 2500), now]
+  if (settingsTapTimes.length < 5) return
+  settingsTapTimes = []
+  event.preventDefault()
+  if (route.path !== '/dev/ui') void router.push('/dev/ui')
 }
 
 /** Повторный тап по активной вкладке — скролл наверх (как в iOS). */
-function onTabClick(
-  tab: { to: string; match: (path: string) => boolean },
-  event: MouseEvent,
-) {
-  if (tab.to === '/account') onSettingsTap(event)
-
-  if (!tab.match(route.path)) return
-
-  if (route.path === tab.to) {
+function onTabClick(index: number, event: MouseEvent) {
+  const { to } = TABS[index]!
+  if (to === '/account') onSettingsTap(event)
+  if (index !== activeIndex.value) return
+  if (route.path === to) {
     event.preventDefault()
-    scrollShellToTop(tab.to)
-    return
+    scrollShellToTop(to)
+  } else {
+    positions.value[to] = 0
   }
-
-  positions.value[tab.to] = 0
 }
 
-watch(
-  () => route.path,
-  async () => {
-    await nextTick()
-    measure()
-  },
-  { flush: 'post' },
-)
-
-onMounted(async () => {
-  await nextTick()
-  measure()
-  if (!listEl.value || typeof ResizeObserver === 'undefined') {
-    return
-  }
-  resizeObserver = new ResizeObserver(() => measure())
-  resizeObserver.observe(listEl.value)
-})
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-})
+watch(activeIndex, measure, { flush: 'post' })
+onMounted(measure)
+useResizeObserver(listEl, measure)
 </script>
 
 <template>
@@ -135,31 +68,24 @@ onBeforeUnmount(() => {
     <ul ref="listEl" class="app-bottom-nav__list app-nest">
       <span
         class="app-bottom-nav__thumb app-nest__inner"
-        :class="{ 'app-bottom-nav__thumb--ready': thumbReady }"
-        :style="{
-          width: `${thumbW}px`,
-          transform: `translateX(${thumbX}px)`,
-        }"
+        :class="{ 'app-bottom-nav__thumb--ready': thumb }"
+        :style="{ width: `${thumb?.w ?? 0}px`, transform: `translateX(${thumb?.x ?? 0}px)` }"
         aria-hidden="true"
       />
-      <li
-        v-for="tab in tabs"
-        :key="tab.to"
-        class="app-bottom-nav__slot"
-      >
+      <li v-for="(tab, index) in TABS" :key="tab.to" class="app-bottom-nav__slot">
         <NuxtLink
           :to="tab.to"
           class="app-bottom-nav__link"
-          :class="{ 'app-bottom-nav__link--active': tab.match(route.path) }"
-          :aria-current="tab.match(route.path) ? 'page' : undefined"
-          @click="onTabClick(tab, $event)"
+          :class="{ 'app-bottom-nav__link--active': index === activeIndex }"
+          :aria-current="index === activeIndex ? 'page' : undefined"
+          @click="onTabClick(index, $event)"
         >
           <AppIcon
-            :name="tab.match(route.path) ? tab.iconActive : tab.icon"
+            :name="index === activeIndex ? tab.iconActive : tab.icon"
             :size="22"
             class="app-bottom-nav__icon"
           />
-          <span class="app-bottom-nav__label">{{ tab.label }}</span>
+          <span class="app-bottom-nav__label">{{ t(tab.label) }}</span>
         </NuxtLink>
       </li>
     </ul>

@@ -1,6 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import tailwindcss from '@tailwindcss/vite'
-import { localeRu } from './app/theme/localeRu'
+import { localeRu } from './app/theme/primeLocales'
 import { PremiumPreset } from './app/theme/premium'
 
 export default defineNuxtConfig({
@@ -133,8 +133,13 @@ export default defineNuxtConfig({
     },
   },
 
-
   primevue: {
+    // Только используемые компоненты и их внутренние зависимости — меньше CSS в HTML.
+    components: {
+      include: ['Badge', 'Button', 'DatePicker', 'IconField', 'InputIcon', 'InputText', 'Select', 'Toast', 'VirtualScroller'],
+    },
+    directives: { include: ['ripple'] },
+    composables: { include: ['useToast'] },
     options: {
       ripple: true,
       locale: localeRu,

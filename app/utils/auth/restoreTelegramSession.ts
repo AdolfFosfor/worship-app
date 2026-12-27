@@ -4,70 +4,54 @@ import { useTelegramApp } from '~/composables/useTelegramApp'
 import { getSupabaseBrowserClient, readPersistedAuthSession } from '~/utils/supabase/client'
 import { isBrowserOffline } from '~/utils/offline/network'
 import { prepareTelegramLaunchParams } from '~/utils/telegram/launchParamsCache'
-import { readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devSessionEmail'
-import { DEV_MOCK_USER } from '~/utils/telegram/devMock'
-import { DEV_FKIDWAY_EMAIL, isFkidwayDevAccount } from '~/utils/devAccount'
+import { DEV_SANDBOX_MOCK_USER } from '~~/shared/devMock'
+import { DEV_FKIDWAY_EMAIL, isFkidwayDevAccount, readDevSessionEmail, rememberDevSessionEmail } from '~/utils/devAccount'
+
+type RestoreOptions = { wait?: boolean; remint?: boolean }
 
 let inflight: Promise<boolean> | null = null
 
-function sessionStillFresh(expiresAt: number | undefined): boolean {
-  if (!expiresAt) return true
-  return expiresAt * 1000 - Date.now() > 45_000
-}
-
 async function readLiveSession() {
-  const supabase = getSupabaseBrowserClient()
-  const { data } = await supabase.auth.getSession()
+  const { data } = await getSupabaseBrowserClient().auth.getSession()
   if (data.session) return data.session
-  if (!isBrowserOffline()) return null
-  return readPersistedAuthSession() as Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session']
+  return isBrowserOffline() ? readPersistedAuthSession() : null
 }
 
 async function sessionRejectedAsStale(): Promise<boolean> {
-  const supabase = getSupabaseBrowserClient()
-  const { error } = await supabase.auth.getUser()
-  if (!error) return false
-  return isStaleAuthSessionMessage(error.message)
+  const { error } = await getSupabaseBrowserClient().auth.getUser()
+  return Boolean(error) && isStaleAuthSessionMessage(error!.message)
 }
 
 async function sessionLooksUsable(): Promise<boolean> {
-  const auth = useAuthStore()
   const session = await readLiveSession()
   if (!session?.access_token) return false
-  auth.session = session
+  useAuthStore().session = session
   // Свежий локальный токен оставляем: getUser после фона часто падает из‑за сети
   // и раньше уводил на /login без initData.
-  return sessionStillFresh(session.expires_at)
+  return !session.expires_at || session.expires_at * 1000 - Date.now() > 45_000
 }
 
 async function signInFromTelegram(wait: boolean): Promise<boolean> {
   const telegram = useTelegramApp()
-  const auth = useAuthStore()
   prepareTelegramLaunchParams()
-  const raw = wait
-    ? await telegram.waitForInitDataRaw()
-    : telegram.getInitDataRaw()
+  const raw = wait ? await telegram.waitForInitDataRaw() : telegram.getInitDataRaw()
   if (!raw) return false
   try {
-    await auth.signInWithTelegram(raw)
+    await useAuthStore().signInWithTelegram(raw)
     return true
   } catch {
     return false
   }
 }
 
-async function trySavedDevSession(): Promise<boolean> {
-  const config = useRuntimeConfig()
-  const telegram = useTelegramApp()
-  const auth = useAuthStore()
-  if (!config.public.allowTelegramDevMock) return false
-  if (telegram.isTelegramEnvironment.value) return false
-  if (import.meta.dev === false && process.env.NODE_ENV === 'production') return false
+export async function trySavedDevSession(): Promise<boolean> {
+  if (!useRuntimeConfig().public.allowTelegramDevMock) return false
+  if (useTelegramApp().isTelegramEnvironment.value) return false
+  if (!import.meta.dev && process.env.NODE_ENV === 'production') return false
   const fkidway = isFkidwayDevAccount()
   const email = fkidway ? DEV_FKIDWAY_EMAIL : readDevSessionEmail()
-  if (!email) return false
   try {
-    await auth.signInWithDevSession(email)
+    await useAuthStore().signInWithDevSession(email)
     if (!fkidway) rememberDevSessionEmail(email)
     return true
   } catch {
@@ -76,21 +60,13 @@ async function trySavedDevSession(): Promise<boolean> {
 }
 
 export function isBrowserMockUser(): boolean {
-  const telegram = useTelegramApp()
-  const auth = useAuthStore()
-  return (
-    !telegram.isTelegramEnvironment.value
-    && auth.user?.telegramId === DEV_MOCK_USER.id
-  )
+  return !useTelegramApp().isTelegramEnvironment.value && useAuthStore().user?.telegramId === DEV_SANDBOX_MOCK_USER.id
 }
 
-async function restoreTelegramSessionInner(options: {
-  wait?: boolean
-  remint?: boolean
-}): Promise<boolean> {
+async function restoreTelegramSessionInner(options: RestoreOptions): Promise<boolean> {
   const auth = useAuthStore()
   const telegram = useTelegramApp()
-  if (!auth.ready) await auth.init()
+  await auth.init()
 
   prepareTelegramLaunchParams()
 
@@ -102,49 +78,32 @@ async function restoreTelegramSessionInner(options: {
 
   const inTelegram = telegram.isTelegramEnvironment.value
   const mocked = telegram.isMocked.value
-  if (!options.remint && auth.isAuthenticated && await sessionLooksUsable()) {
-    if (!inTelegram && !mocked) return true
-    if (!await sessionRejectedAsStale()) return true
+  const canMint = inTelegram || mocked
+  if (!options.remint && auth.isAuthenticated && (await sessionLooksUsable())) {
+    if (!canMint || !(await sessionRejectedAsStale())) return true
   }
 
-  if (inTelegram || mocked) {
-    const signed = await signInFromTelegram(
-      Boolean(options.wait) || mocked || !telegram.getInitDataRaw(),
-    )
-    if (signed) return true
+  if (canMint && (await signInFromTelegram(Boolean(options.wait) || mocked || !telegram.getInitDataRaw()))) {
+    return true
   }
-  if (!inTelegram && (!auth.isAuthenticated || isBrowserMockUser())) {
-    const restored = await trySavedDevSession()
-    if (restored) return true
+  if (!inTelegram && (!auth.isAuthenticated || isBrowserMockUser()) && (await trySavedDevSession())) {
+    return true
   }
 
   const session = await readLiveSession()
-  if (session?.access_token) {
-    auth.session = session
-    if (await sessionLooksUsable()) return true
-    if (inTelegram || mocked) {
-      const signed = await signInFromTelegram(true)
-      if (signed) return true
-    }
-    return false
-  }
-
-  return false
+  if (!session?.access_token) return false
+  auth.session = session
+  if (await sessionLooksUsable()) return true
+  return canMint && signInFromTelegram(true)
 }
 
 /**
  * Восстановить вход после потери сессии или возврата Mini App из фона.
  * `remint` — как при холодном старте: обновить сессию из initData, если он есть.
  */
-export async function restoreTelegramSession(options: {
-  wait?: boolean
-  remint?: boolean
-} = {}): Promise<boolean> {
-  if (inflight) return inflight
-  inflight = restoreTelegramSessionInner(options).finally(() => {
+export function restoreTelegramSession(options: RestoreOptions = {}): Promise<boolean> {
+  inflight ??= restoreTelegramSessionInner(options).finally(() => {
     inflight = null
   })
   return inflight
 }
-
-export { trySavedDevSession }

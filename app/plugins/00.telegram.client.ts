@@ -2,8 +2,9 @@ import { init, initData } from '@tma.js/sdk-vue'
 import { applyTelegramDevMock } from '~/utils/telegram/devMock'
 import { applyTelegramTheme } from '~/utils/telegram/applyTheme'
 import { lockPortraitOrientation } from '~/utils/telegram/lockPortraitOrientation'
-import { hasUrlLaunchParams } from '~/utils/telegram/readLaunchTheme'
+import { hasUrlLaunchParams } from '~/utils/telegram/launchParams'
 import {
+  clearSessionLaunch,
   hasTelegramTransport,
   persistLaunchParamsInUrl,
   prepareTelegramLaunchParams,
@@ -17,21 +18,16 @@ export default defineNuxtPlugin(() => {
 
   // Stale launchParams must not beat URL Telegram params
   // or a fresh browser mock (owner vs fkidway vs sandbox).
-  if (urlLaunch || !hasTelegramTransport()) {
-    try {
-      sessionStorage.removeItem('tapps/launchParams')
-    } catch {
-      // ignore
-    }
-  }
+  if (urlLaunch || !hasTelegramTransport()) clearSessionLaunch()
 
   // WebView после сворачивания часто открывается без hash — вернуть launch params до init.
   prepareTelegramLaunchParams()
 
   if (!hasTelegramTransport()) {
-    disposeMock = applyTelegramDevMock({ transportOnly: urlLaunch || hasUrlLaunchParams() })
+    const realLaunch = urlLaunch || hasUrlLaunchParams()
+    disposeMock = applyTelegramDevMock(realLaunch)
     // Real launch params from Telegram → not a dev stub session.
-    isMocked.value = !(urlLaunch || hasUrlLaunchParams())
+    isMocked.value = !realLaunch
   }
 
   try {
@@ -44,20 +40,14 @@ export default defineNuxtPlugin(() => {
 
   prepareTelegramLaunchParams()
   persistLaunchParamsInUrl()
-
-  const router = useRouter()
-  router.afterEach(() => {
-    persistLaunchParamsInUrl()
-  })
+  useRouter().afterEach(persistLaunchParamsInUrl)
 
   const disposeTheme = applyTelegramTheme()
   const unlockOrientation = lockPortraitOrientation()
 
-  if (import.meta.hot) {
-    import.meta.hot.dispose(() => {
-      unlockOrientation()
-      disposeTheme()
-      disposeMock?.()
-    })
-  }
+  import.meta.hot?.dispose(() => {
+    unlockOrientation()
+    disposeTheme()
+    disposeMock?.()
+  })
 })

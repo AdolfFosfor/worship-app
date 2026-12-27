@@ -48,24 +48,7 @@ function onDismiss() {
   emit('dismiss')
 }
 
-function onConfirm() {
-  emit('confirm')
-}
-
-function onEscape(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !open.value) return
-  event.preventDefault()
-  onDismiss()
-}
-
-watch(open, (isOpen) => {
-  if (isOpen) window.addEventListener('keydown', onEscape)
-  else window.removeEventListener('keydown', onEscape)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onEscape)
-})
+useSheetEscape(open, onDismiss)
 </script>
 
 <template>
@@ -95,13 +78,8 @@ onBeforeUnmount(() => {
           aria-modal="true"
           :aria-label="title || ariaLabel || undefined"
         >
-          <header
-            v-if="title || $slots.header"
-            class="app-top-sheet__head"
-          >
-            <slot name="header">
-              <h2 class="app-top-sheet__title">{{ title }}</h2>
-            </slot>
+          <header v-if="title" class="app-top-sheet__head">
+            <h2 class="app-top-sheet__title">{{ title }}</h2>
           </header>
           <div class="app-top-sheet__body">
             <slot />
@@ -111,7 +89,7 @@ onBeforeUnmount(() => {
               type="button"
               class="app-top-sheet__confirm"
               :disabled="confirmDisabled"
-              @click="onConfirm"
+              @click="emit('confirm')"
             >
               <span>{{ confirmLabel }}</span>
               <span
@@ -130,51 +108,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.app-top-sheet {
-  position: absolute;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  pointer-events: none;
-}
-
-.app-top-sheet__mask {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border: 0;
-  margin: 0;
-  padding: 0;
-  background: color-mix(in srgb, #000 48%, transparent);
-  cursor: pointer;
-  pointer-events: auto;
-}
-
+/* Не vh/dvh — при OS KB viewport сжимается и панель «схлопывается». */
 .app-top-sheet__panel {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: 100%;
-  /*
-    Не vh/dvh — при OS KB viewport сжимается и панель «схлопывается».
-    --app-frame-height залочен на stableHeight.
-  */
   max-height: min(26rem, calc(var(--app-frame-height, 100lvh) * 0.52));
-  /* Absolute overlay ignores shell padding — safe как в Daylo */
-  padding-top: var(--app-safe-top);
-  padding-left: var(--app-safe-left);
-  padding-right: var(--app-safe-right);
-  border-radius: 0 0 var(--app-radius-lg) var(--app-radius-lg);
-  background: var(--app-surface);
-  box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
-  pointer-events: auto;
-  overflow: hidden;
-  overscroll-behavior: contain;
-  will-change: transform;
 }
 
 .app-top-sheet__panel--expanded {
@@ -315,40 +251,5 @@ onBeforeUnmount(() => {
   font-weight: 700;
   letter-spacing: -0.02em;
   text-align: center;
-}
-
-.app-top-sheet-enter-active .app-top-sheet__mask,
-.app-top-sheet-leave-active .app-top-sheet__mask,
-.app-top-sheet-enter-active .app-top-sheet__below,
-.app-top-sheet-leave-active .app-top-sheet__below {
-  transition: opacity 0.3s ease;
-}
-
-.app-top-sheet-enter-from .app-top-sheet__mask,
-.app-top-sheet-leave-to .app-top-sheet__mask,
-.app-top-sheet-enter-from .app-top-sheet__below,
-.app-top-sheet-leave-to .app-top-sheet__below {
-  opacity: 0;
-}
-
-.app-top-sheet-enter-active .app-top-sheet__panel,
-.app-top-sheet-leave-active .app-top-sheet__panel {
-  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.app-top-sheet-enter-from .app-top-sheet__panel,
-.app-top-sheet-leave-to .app-top-sheet__panel {
-  transform: translateY(-100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-top-sheet-enter-active .app-top-sheet__mask,
-  .app-top-sheet-leave-active .app-top-sheet__mask,
-  .app-top-sheet-enter-active .app-top-sheet__below,
-  .app-top-sheet-leave-active .app-top-sheet__below,
-  .app-top-sheet-enter-active .app-top-sheet__panel,
-  .app-top-sheet-leave-active .app-top-sheet__panel {
-    transition: none;
-  }
 }
 </style>

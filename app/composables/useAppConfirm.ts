@@ -1,70 +1,40 @@
 type AppConfirmOptions = {
   /** Главный вопрос / заголовок */
   title: string
-  /** Пояснение под заголовком (опционально) */
+  /** Пояснение под заголовком */
   message?: string
   acceptLabel?: string
-  rejectLabel?: string
   accept: () => void | Promise<void>
-  /** Закрытие / Отмена — для async gate (route leave и т.п.) */
-  reject?: () => void | Promise<void>
   /** После leave-анимации шита — снять swipe-peek */
   onHide?: () => void
 }
 
-/**
- * Confirm как top-sheet (Daylo-архитектура), без PrimeVue ConfirmDialog.
- */
+type AppConfirmRequest = Required<Pick<AppConfirmOptions, 'title' | 'acceptLabel' | 'accept'>> & {
+  message?: string
+  danger: boolean
+  onHide?: () => void
+}
+
+export function useAppConfirmState() {
+  return useState<AppConfirmRequest | null>('app-confirm', () => null)
+}
+
+/** Confirm как top-sheet (Daylo-архитектура). */
 export function useAppConfirm() {
-  const { require } = useAppConfirmBus()
+  const state = useAppConfirmState()
   const { t } = useAppLocale()
   const haptics = useHaptics()
 
-  function openConfirm(
-    options: AppConfirmOptions,
-    opts: { acceptClass: string; warningHaptic: boolean },
-  ) {
-    if (opts.warningHaptic) haptics.warning()
-    else haptics.tap()
-
-    /** Один settle на accept/reject; onHide шита отдельно (peek). */
-    let settled = false
-    const settle = (kind: 'accept' | 'reject') => {
-      if (settled) return
-      settled = true
-      if (kind === 'accept') void options.accept()
-      else void options.reject?.()
-    }
-
-    require({
-      header: options.title,
-      message: options.message,
-      acceptLabel: options.acceptLabel ?? t('common.confirm'),
-      rejectLabel: options.rejectLabel ?? t('common.cancel'),
-      acceptClass: opts.acceptClass,
-      accept: () => settle('accept'),
-      reject: () => settle('reject'),
-      onHide: options.onHide,
-    })
-  }
-
   /** Удаление / необратимое — красная кнопка */
   function requireDanger(options: AppConfirmOptions) {
-    openConfirm(
-      {
-        ...options,
-        acceptLabel: options.acceptLabel ?? t('common.delete'),
-      },
-      { acceptClass: 'app-confirm__btn--danger', warningHaptic: true },
-    )
+    haptics.warning()
+    state.value = { ...options, acceptLabel: options.acceptLabel ?? t('common.delete'), danger: true }
   }
 
   /** Обычное подтверждение (публикация и т.п.) — акцентная кнопка */
   function requireConfirm(options: AppConfirmOptions) {
-    openConfirm(options, {
-      acceptClass: 'app-confirm__btn--accent',
-      warningHaptic: false,
-    })
+    haptics.tap()
+    state.value = { ...options, acceptLabel: options.acceptLabel ?? t('common.confirm'), danger: false }
   }
 
   return { requireDanger, requireConfirm }

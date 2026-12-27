@@ -1,4 +1,5 @@
 import { preloadRouteComponents } from '#app'
+import { isBrowserOffline } from '~/utils/offline/network'
 
 const OFFLINE_VIEW_ROUTES = [
   '/',
@@ -20,10 +21,8 @@ let warming: Promise<void> | null = null
  * не открывает уже сохранённую карточку.
  */
 export function preloadOfflineRoutes() {
-  if (!import.meta.client) return Promise.resolve()
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve()
-  if (warming) return warming
-  warming = preloadOfflineRoutesInner().finally(() => {
+  if (isBrowserOffline()) return Promise.resolve()
+  warming ??= preloadOfflineRoutesInner().finally(() => {
     warming = null
   })
   return warming
@@ -38,9 +37,7 @@ async function preloadOfflineRoutesInner() {
     }
   }
 
-  const controller = navigator.serviceWorker?.controller
-  if (!controller) return
-  controller.postMessage({
+  navigator.serviceWorker?.controller?.postMessage({
     type: 'worship-cache-routes',
     paths: [...OFFLINE_VIEW_ROUTES],
   })

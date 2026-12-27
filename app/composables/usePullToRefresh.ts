@@ -4,6 +4,7 @@
  * Transform пишем в DOM напрямую — без Vue-реактивности на каждый touchmove (длинные списки).
  */
 
+import { wheelScale } from '~/utils/dom'
 import { hasShellGestureLock } from '~/utils/uiInteractionLocks'
 import { runAppPullRefresh } from '~/composables/useAppPullRefresh'
 
@@ -13,243 +14,157 @@ const AXIS_LOCK = 12
 /** Пока палец не ушёл вниз заметно — не трогаем scroll / preventDefault */
 const ENGAGE_DY = 28
 const EDGE_GUARD = 22
+const PTR_CLASS = 'app-shell__content--ptr'
+/* Не .swipe-delete: вертикальный PTR с карточки должен работать */
+const BLOCKED_TARGET = '[data-haptic-drag], .chart-editor, input, textarea, select, [contenteditable="true"]'
 
 function rubber(dy: number): number {
   if (dy <= 0) return 0
-  if (dy <= MAX_PULL) return dy
-  return MAX_PULL + (dy - MAX_PULL) * 0.22
-}
-
-function isPtrBlockedTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false
-  return Boolean(
-    target.closest(
-      [
-        /* Не .swipe-delete: вертикальный PTR с карточки должен работать;
-           горизонталь отдаём свайпу через axis-lock + swipe-delete--dragging */
-        '[data-no-ptr]',
-        '[data-haptic-drag]',
-        '.chart-editor',
-        'input',
-        'textarea',
-        'select',
-        '[contenteditable="true"]',
-      ].join(', '),
-    ),
-  )
+  return dy <= MAX_PULL ? dy : MAX_PULL + (dy - MAX_PULL) * 0.22
 }
 
 export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
+  const haptics = useHaptics()
   const pull = ref(0)
-  const dragging = ref(false)
   const refreshing = ref(false)
   const armed = ref(false)
 
   let startX = 0
   let startY = 0
   let tracking = false
-  let axis: 'h' | 'v' | null = null
+  let engaged = false
+  let dragging = false
   let activeTouch = false
-  let blockedTarget = false
+  let wheelArmed = false
+  let wheelIdle = 0
   let pullPx = 0
-  let rafVisual = 0
-  let pendingVisual = false
+  let raf = 0
 
-  const progress = computed(() => Math.min(1, pull.value / THRESHOLD))
-  const visible = computed(() => pull.value > 2 || refreshing.value)
-
-  function scrollEl() {
-    return scrollRef.value
-  }
-
-  function writeTransform(y: number, withTransition: boolean) {
-    const el = scrollEl()
+  function paint(transition: boolean) {
+    pull.value = pullPx
+    const el = scrollRef.value
     if (!el) return
-    if (y > 0.5) {
-      el.style.transform = `translate3d(0, ${y}px, 0)`
-    } else {
-      el.style.transform = 'translate3d(0, 0, 0)'
-    }
-    el.style.transition = withTransition
-      ? 'transform 220ms var(--app-ease, ease)'
-      : 'none'
+    const y = refreshing.value ? Math.min(pullPx, THRESHOLD) : pullPx
+    el.style.transform = `translate3d(0, ${y > 0.5 ? y : 0}px, 0)`
+    el.style.transition = transition ? 'transform 220ms var(--app-ease, ease)' : 'none'
   }
 
-  function scheduleVisual() {
-    if (pendingVisual) return
-    pendingVisual = true
-    rafVisual = requestAnimationFrame(() => {
-      pendingVisual = false
-      rafVisual = 0
-      pull.value = pullPx
-      writeTransform(
-        refreshing.value ? Math.min(pullPx, THRESHOLD) : pullPx,
-        false,
-      )
+  function setPullNow(next: number, transition = true) {
+    pullPx = Math.max(0, next)
+    cancelAnimationFrame(raf)
+    raf = 0
+    paint(transition)
+  }
+
+  function setPull(next: number) {
+    pullPx = Math.max(0, next)
+    if (raf) return
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      paint(false)
     })
   }
 
-  function setPull(next: number, opts?: { immediate?: boolean; transition?: boolean }) {
-    pullPx = Math.max(0, next)
-    if (opts?.immediate) {
-      if (rafVisual) cancelAnimationFrame(rafVisual)
-      pendingVisual = false
-      rafVisual = 0
-      pull.value = pullPx
-      writeTransform(
-        refreshing.value ? Math.min(pullPx, THRESHOLD) : pullPx,
-        Boolean(opts.transition),
-      )
-      return
-    }
-    scheduleVisual()
+  function updateArmed() {
+    const next = pullPx >= THRESHOLD
+    if (next && !armed.value) haptics.tick()
+    armed.value = next
   }
 
-  function resetPull(opts?: { transition?: boolean }) {
+  function engage(el: HTMLElement) {
+    dragging = true
+    el.classList.add(PTR_CLASS)
+  }
+
+  function release() {
     tracking = false
-    axis = null
-    activeTouch = false
-    blockedTarget = false
-    dragging.value = false
+    engaged = false
+    dragging = false
     armed.value = false
-    scrollEl()?.classList.remove('app-shell__content--ptr')
-    if (!refreshing.value) {
-      setPull(0, { immediate: true, transition: opts?.transition ?? true })
-    }
+    scrollRef.value?.classList.remove(PTR_CLASS)
+  }
+
+  function resetPull() {
+    release()
+    activeTouch = false
+    wheelArmed = false
+    if (!refreshing.value) setPullNow(0)
   }
 
   async function commitRefresh() {
-    if (refreshing.value) return
-    if (hasShellGestureLock()) {
-      resetPull({ transition: true })
-      return
-    }
     refreshing.value = true
-    setPull(THRESHOLD, { immediate: true, transition: true })
-    dragging.value = false
-    armed.value = false
-    useHaptics().impact('medium')
-
+    setPullNow(THRESHOLD)
+    haptics.impact('medium')
     try {
       await runAppPullRefresh()
     } finally {
       refreshing.value = false
-      armed.value = false
-      tracking = false
-      axis = null
-      activeTouch = false
-      blockedTarget = false
-      dragging.value = false
-      setPull(0, { immediate: true, transition: true })
+      resetPull()
     }
-  }
-
-  function begin(clientX: number, clientY: number, target: EventTarget | null) {
-    const el = scrollEl()
-    if (!el || refreshing.value || hasShellGestureLock()) return
-    if (el.scrollTop > 1) return
-    if (clientX < EDGE_GUARD) return
-    if (isPtrBlockedTarget(target)) {
-      blockedTarget = true
-      return
-    }
-    blockedTarget = false
-    tracking = true
-    axis = null
-    startX = clientX
-    startY = clientY
-  }
-
-  function move(clientX: number, clientY: number): boolean {
-    if (blockedTarget || !tracking || refreshing.value) return false
-    if (hasShellGestureLock()) {
-      resetPull({ transition: true })
-      return false
-    }
-    const dx = clientX - startX
-    const dy = clientY - startY
-
-    if (!axis) {
-      if (Math.abs(dx) < AXIS_LOCK && Math.abs(dy) < AXIS_LOCK) return false
-      // Горизонталь → свайп карточки / edge-back; PTR не претендует
-      if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
-        tracking = false
-        axis = 'h'
-        return false
-      }
-      if (dy < ENGAGE_DY) return false
-      const el = scrollEl()
-      if (!el || el.scrollTop > 1 || hasShellGestureLock()) {
-        tracking = false
-        return false
-      }
-      axis = 'v'
-      dragging.value = true
-      el.classList.add('app-shell__content--ptr')
-    }
-
-    if (axis !== 'v') return false
-
-    // Во время PTR горизонтальный увод — отдаём жест (открытый свайп и т.п.)
-    if (Math.abs(dx) > Math.abs(dy) * 0.9 && pullPx < THRESHOLD * 0.45) {
-      resetPull({ transition: true })
-      return false
-    }
-
-    const next = rubber(Math.max(0, dy - ENGAGE_DY * 0.35))
-    setPull(next)
-    dragging.value = next > 0
-    if (next >= THRESHOLD) {
-      if (!armed.value) {
-        armed.value = true
-        useHaptics().tick()
-      }
-    } else {
-      armed.value = false
-    }
-    return next > 2
   }
 
   function end() {
-    if (!tracking && !dragging.value) return
-    tracking = false
-    axis = null
-    const el = scrollEl()
-    el?.classList.remove('app-shell__content--ptr')
-    if (hasShellGestureLock()) {
-      dragging.value = false
-      armed.value = false
-      setPull(0, { immediate: true, transition: true })
-      return
-    }
-    const shouldRefresh = pullPx >= THRESHOLD && !refreshing.value
-    dragging.value = false
-    if (shouldRefresh) {
-      void commitRefresh()
-      return
-    }
-    armed.value = false
-    setPull(0, { immediate: true, transition: true })
+    if (!tracking && !dragging) return
+    release()
+    if (pullPx >= THRESHOLD && !refreshing.value && !hasShellGestureLock()) void commitRefresh()
+    else setPullNow(0)
   }
 
   function onTouchStart(e: TouchEvent) {
-    if (e.touches.length !== 1) return
     const t = e.touches[0]
-    if (!t) return
+    if (!t || e.touches.length !== 1) return
     activeTouch = true
-    begin(t.clientX, t.clientY, e.target)
+    const el = scrollRef.value
+    if (!el || refreshing.value || hasShellGestureLock() || el.scrollTop > 1 || t.clientX < EDGE_GUARD) return
+    if (e.target instanceof Element && e.target.closest(BLOCKED_TARGET)) return
+    tracking = true
+    engaged = false
+    startX = t.clientX
+    startY = t.clientY
   }
 
   function onTouchMove(e: TouchEvent) {
-    if (!activeTouch || e.touches.length !== 1) {
-      resetPull({ transition: true })
+    const t = e.touches[0]
+    if (!activeTouch || !t || e.touches.length !== 1) {
+      resetPull()
       return
     }
-    const t = e.touches[0]
-    if (!t) return
-    if (move(t.clientX, t.clientY)) {
-      e.preventDefault()
+    if (!tracking || refreshing.value) return
+    if (hasShellGestureLock()) {
+      resetPull()
+      return
     }
+    const dx = t.clientX - startX
+    const dy = t.clientY - startY
+
+    if (!engaged) {
+      if (Math.abs(dx) < AXIS_LOCK && Math.abs(dy) < AXIS_LOCK) return
+      // Горизонталь → свайп карточки / edge-back; PTR не претендует
+      if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
+        tracking = false
+        return
+      }
+      if (dy < ENGAGE_DY) return
+      const el = scrollRef.value
+      if (!el || el.scrollTop > 1) {
+        tracking = false
+        return
+      }
+      engaged = true
+      engage(el)
+    }
+
+    // Во время PTR горизонтальный увод — отдаём жест
+    if (Math.abs(dx) > Math.abs(dy) * 0.9 && pullPx < THRESHOLD * 0.45) {
+      resetPull()
+      return
+    }
+
+    const next = rubber(dy - ENGAGE_DY * 0.35)
+    setPull(next)
+    dragging = next > 0
+    updateArmed()
+    if (next > 2) e.preventDefault()
   }
 
   function onTouchEnd() {
@@ -261,100 +176,55 @@ export function usePullToRefresh(scrollRef: Ref<HTMLElement | null>) {
   function onTouchCancel() {
     activeTouch = false
     if (refreshing.value) {
-      dragging.value = false
-      setPull(THRESHOLD, { immediate: true, transition: false })
+      dragging = false
+      setPullNow(THRESHOLD, false)
       return
     }
-    resetPull({ transition: true })
+    resetPull()
   }
-
-  let wheelArmed = false
-  let wheelIdle: ReturnType<typeof setTimeout> | null = null
 
   function onWheel(e: WheelEvent) {
     if (refreshing.value || e.ctrlKey || activeTouch) return
-    const el = scrollEl()
+    const el = scrollRef.value
     if (!el || el.scrollTop > 1 || hasShellGestureLock()) {
-      if (wheelArmed || dragging.value) resetPull({ transition: true })
+      if (wheelArmed || dragging) resetPull()
       return
     }
 
-    const scale =
-      e.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? 16
-        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? 400
-          : 1
-    const dy = e.deltaY * scale
+    const dy = e.deltaY * wheelScale(e, 400)
     if (dy >= 0 && !wheelArmed) return
-
-    const pullDelta = dy < 0 ? -dy : 0
+    const pullDelta = Math.max(0, -dy)
     if (!wheelArmed) {
       if (pullDelta < 8) return
       wheelArmed = true
-      dragging.value = true
-      el.classList.add('app-shell__content--ptr')
+      engage(el)
     }
 
     e.preventDefault()
-    setPull(rubber(pullPx + pullDelta * 0.55), { immediate: true })
-    if (pullPx >= THRESHOLD) {
-      if (!armed.value) {
-        armed.value = true
-        useHaptics().tick()
-      }
-    } else {
-      armed.value = false
-    }
+    setPullNow(rubber(pullPx + pullDelta * 0.55), false)
+    updateArmed()
 
-    if (wheelIdle) clearTimeout(wheelIdle)
-    wheelIdle = setTimeout(() => {
-      wheelIdle = null
+    window.clearTimeout(wheelIdle)
+    wheelIdle = window.setTimeout(() => {
       wheelArmed = false
       end()
     }, 100)
   }
 
-  function bind(el: HTMLElement) {
-    el.addEventListener('touchstart', onTouchStart, { passive: true })
-    el.addEventListener('touchmove', onTouchMove, { passive: false })
-    el.addEventListener('touchend', onTouchEnd)
-    el.addEventListener('touchcancel', onTouchCancel)
-    el.addEventListener('wheel', onWheel, { passive: false })
-  }
-
-  function unbind(el: HTMLElement) {
-    el.removeEventListener('touchstart', onTouchStart)
-    el.removeEventListener('touchmove', onTouchMove)
-    el.removeEventListener('touchend', onTouchEnd)
-    el.removeEventListener('touchcancel', onTouchCancel)
-    el.removeEventListener('wheel', onWheel)
-    el.classList.remove('app-shell__content--ptr')
-    el.style.transform = ''
-    el.style.transition = ''
-  }
-
-  watch(
-    scrollRef,
-    (el, prev) => {
-      if (prev) unbind(prev)
-      if (el) bind(el)
-    },
-    { flush: 'post' },
-  )
+  useEventListener(scrollRef, 'touchstart', onTouchStart, { passive: true })
+  useEventListener(scrollRef, 'touchmove', onTouchMove, { passive: false })
+  useEventListener(scrollRef, 'touchend', onTouchEnd)
+  useEventListener(scrollRef, 'touchcancel', onTouchCancel)
+  useEventListener(scrollRef, 'wheel', onWheel, { passive: false })
 
   onBeforeUnmount(() => {
-    if (wheelIdle) clearTimeout(wheelIdle)
-    if (rafVisual) cancelAnimationFrame(rafVisual)
-    const el = scrollEl()
-    if (el) unbind(el)
+    window.clearTimeout(wheelIdle)
+    cancelAnimationFrame(raf)
   })
 
   return reactive({
-    pull,
-    progress,
-    visible,
-    dragging,
+    progress: computed(() => Math.min(1, pull.value / THRESHOLD)),
+    visible: computed(() => pull.value > 2 || refreshing.value),
     refreshing,
     armed,
   })

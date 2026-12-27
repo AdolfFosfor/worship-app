@@ -1,67 +1,41 @@
 <script setup lang="ts">
 import { usePreferredReducedMotion } from '@vueuse/core'
 
-const props = withDefaults(
-  defineProps<{
-    songId: string
-    percent: number
-    lead?: boolean
-  }>(),
-  { lead: false },
-)
+const props = defineProps<{
+  percent: number
+  lead?: boolean
+}>()
 
 const reduced = usePreferredReducedMotion()
 const ready = ref(false)
 
-function clamp(n: number) {
-  return Math.max(0, Math.min(100, n))
-}
-
 /** Всегда с 0 на mount — remount через pulse epoch даёт повтор анимации. */
 const shown = ref(0)
 
-function applyTarget(n: number) {
-  shown.value = clamp(n)
+function applyTarget() {
+  shown.value = Math.max(0, Math.min(100, props.percent))
 }
 
 watch(
   () => props.percent,
-  (n) => {
-    if (!ready.value) return
-    applyTarget(n)
-  },
-)
-
-watch(
-  () => props.songId,
   () => {
-    shown.value = 0
-    if (ready.value) applyTarget(props.percent)
+    if (ready.value) applyTarget()
   },
 )
 
 onMounted(() => {
-  if (reduced.value === 'reduce') {
+  if (reduced.value === 'reduce' || props.percent < 0.05) {
     ready.value = true
-    applyTarget(props.percent)
-    return
-  }
-
-  const target = clamp(props.percent)
-  if (target < 0.05) {
-    ready.value = true
-    applyTarget(target)
+    applyTarget()
     return
   }
 
   // Кадр без transition на 0, затем цель — плавный morph.
   requestAnimationFrame(() => {
     ready.value = true
-    requestAnimationFrame(() => applyTarget(props.percent))
+    requestAnimationFrame(applyTarget)
   })
 })
-
-const scale = computed(() => shown.value / 100)
 </script>
 
 <template>
@@ -71,7 +45,7 @@ const scale = computed(() => shown.value / 100)
       'pulse-anim-bar--lead': lead,
       'pulse-anim-bar--ready': ready && reduced !== 'reduce',
     }"
-    :style="{ transform: `scaleX(${scale})` }"
+    :style="{ transform: `scaleX(${shown / 100})` }"
   />
 </template>
 

@@ -18,8 +18,7 @@ const lines = computed(() => parsePlainSheet(props.text))
   padding: var(--app-page-inline);
   border-radius: var(--app-radius-lg);
   background: var(--app-surface);
-  font-family:
-    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: calc(0.875rem * var(--stage-content, 1));
   line-height: 1.5;
   white-space: pre-wrap;

@@ -19,10 +19,10 @@ export interface AuthUser {
   hasRealEmail?: boolean
 }
 
-export interface AuthSession {
-  user: AuthUser
-  accessToken: string
-  refreshToken?: string
-  /** Present when authenticated via Telegram initData (or mock). */
-  initDataRaw?: string
+export function isSyntheticTelegramEmail(email: string | null | undefined): boolean {
+  return Boolean(email?.toLowerCase().endsWith('@telegram.local'))
+}
+
+export function telegramEmail(telegramId: number): string {
+  return `tg_${telegramId}@telegram.local`
 }

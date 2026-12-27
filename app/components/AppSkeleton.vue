@@ -2,7 +2,7 @@
 withDefaults(
   defineProps<{
     /** Форма кости */
-    variant?: 'line' | 'title' | 'pill' | 'circle' | 'block'
+    variant?: 'line' | 'title' | 'pill' | 'circle'
     width?: string
     height?: string
   }>(),
@@ -18,10 +18,7 @@ withDefaults(
   <span
     class="app-skeleton"
     :class="`app-skeleton--${variant}`"
-    :style="{
-      width: width || undefined,
-      height: height || undefined,
-    }"
+    :style="{ width, height }"
     aria-hidden="true"
   />
 </template>
@@ -72,12 +69,6 @@ withDefaults(
   width: 1.35rem;
   height: 1.35rem;
   border-radius: var(--app-radius-full);
-}
-
-.app-skeleton--block {
-  width: 100%;
-  height: 3.5rem;
-  border-radius: var(--app-radius);
 }
 
 @keyframes app-skeleton-shimmer {

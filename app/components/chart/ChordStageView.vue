@@ -1,33 +1,22 @@
 <script setup lang="ts">
 import type { ChordChart } from '~~/shared/types'
+import type { StagePlaylistInfo } from '~/components/chart/StageShell.vue'
 import {
-  SECTION_ACCENT_VAR,
-  SECTION_COLOR_VAR,
   collapseIdenticalSections,
   readChordRomanView,
   sectionAutoTitle,
+  sectionStyle,
   writeChordRomanView,
 } from '~/utils/music/chart'
-import { icons } from '~/utils/icons'
-
-export type StagePlaylistInfo = {
-  index: number
-  total: number
-  canPrev: boolean
-  canNext: boolean
-}
-
-const { t } = useAppLocale()
 
 const props = withDefaults(
   defineProps<{
     chart: ChordChart
-    fullscreen?: boolean
     /** Название текущей песни — в фуллскрине */
     title?: string
-    /** BPM label справа от S/M/L */
+    /** BPM label в центре тулбара */
     tempo?: string | null
-    /** Meter справа от S/M/L */
+    /** Meter в центре тулбара */
     meter?: string | null
     /** Контекст сет-листа: позиция и возможность листания */
     playlist?: StagePlaylistInfo | null
@@ -44,461 +33,112 @@ const props = withDefaults(
     meter: undefined,
     playlist: undefined,
     sectionNotes: () => ({}),
-    notesEditable: false,
     songKey: null,
   },
 )
 
-const factsVisible = computed(() => Boolean(props.tempo || props.meter))
+const fullscreen = defineModel<boolean>('fullscreen', { default: false })
 
 const emit = defineEmits<{
-  'update:fullscreen': [value: boolean]
   prev: []
   next: []
   'edit-section-note': [payload: { sectionId: string; label: string }]
 }>()
 
-function sectionNoteText(sectionId: string) {
-  return props.sectionNotes[sectionId]?.trim() || ''
-}
-
-function onEditSectionNote(sectionId: string) {
-  if (!props.notesEditable) return
-  emit('edit-section-note', {
-    sectionId,
-    label: autoSectionTitle(sectionId),
-  })
-}
-
-const { styleVars: stageStyleVars, syncFromStorage: syncStageSize } = useStageChordSize()
+const { t } = useAppLocale()
 const haptics = useHaptics()
-const romanOn = ref(false)
-const fsRoot = ref<HTMLElement | null>(null)
+const romanOn = ref(readChordRomanView())
 
-function syncRomanView() {
+onActivated(() => {
   romanOn.value = readChordRomanView()
-}
+})
 
 function toggleRomanView() {
   romanOn.value = !romanOn.value
   writeChordRomanView(romanOn.value)
-  haptics.selection()
-}
-
-/**
- * KeepAlive + Teleport: при уходе на другую песню оверлей остаётся в `.app-shell`
- * и перехватывает клики. Показываем FS только пока страница активна.
- */
-const pageActive = ref(true)
-
-const showFullscreen = computed(() => Boolean(props.fullscreen && pageActive.value))
-
-function setFullscreen(value: boolean) {
-  emit('update:fullscreen', value)
+  haptics.tick()
 }
 
 function sectionLabel(type: string) {
   return t(`chart.section.${type}`)
 }
 
-function autoSectionTitle(sectionId: string) {
-  return sectionAutoTitle(props.chart.sections, sectionId, sectionLabel)
-}
-
 /** Повтор того же типа с тем же рядом аккордов на сцене не показываем */
-const stageSections = computed(() => collapseIdenticalSections(props.chart.sections))
-
-const showPlaylistNav = computed(
-  () => Boolean(props.playlist && props.playlist.total > 1),
+const stageSections = computed(() =>
+  collapseIdenticalSections(props.chart.sections).map((section) => {
+    const note = props.sectionNotes[section.id]?.trim() || ''
+    return {
+      section,
+      label: sectionAutoTitle(props.chart.sections, section.id, sectionLabel),
+      note,
+      canAddNote: props.notesEditable && !note,
+      style: sectionStyle(section.type),
+    }
+  }),
 )
 
-function goPrev() {
-  if (!props.playlist?.canPrev) return
-  emit('prev')
+function onEditSectionNote(sectionId: string, label: string) {
+  if (props.notesEditable) emit('edit-section-note', { sectionId, label })
 }
-
-function goNext() {
-  if (!props.playlist?.canNext) return
-  emit('next')
-}
-
-const {
-  onTouchStart,
-  onTouchMove,
-  onTouchEnd,
-  onWheel,
-  resetGesture: resetPlaylistSwipe,
-} = usePlaylistSwipeNav({
-  enabled: () => showPlaylistNav.value && showFullscreen.value,
-  onPrev: goPrev,
-  onNext: goNext,
-  ignoreEdgeReserve: true,
-})
-
-watch(showFullscreen, (open) => {
-  resetPlaylistSwipe()
-  if (!open || !import.meta.client) return
-  nextTick(() => {
-    fsRoot.value?.scrollTo({ top: 0 })
-  })
-})
-
-onMounted(() => {
-  syncRomanView()
-})
-
-onActivated(() => {
-  pageActive.value = true
-  syncStageSize()
-  syncRomanView()
-})
-
-onDeactivated(() => {
-  pageActive.value = false
-  resetPlaylistSwipe()
-})
 </script>
 
 <template>
-  <div class="chord-stage" :style="stageStyleVars">
-    <div class="chord-stage__toolbar">
-      <StageSizeControls class="chord-stage__sizes" />
-      <div class="chord-stage__mid">
-        <div v-if="factsVisible" class="app-fact-row" role="group">
-          <span v-if="tempo" class="app-fact app-fact--bpm">{{ tempo }}</span>
-          <span v-if="meter" class="app-fact app-fact--meter">{{ meter }}</span>
-        </div>
-      </div>
-      <div class="chord-stage__tools">
-        <button
-          type="button"
-          class="chord-stage__fs chord-stage__roman app-ring-hover"
-          :class="{ 'chord-stage__roman--on': romanOn }"
-          :aria-pressed="romanOn"
-          :aria-label="romanOn ? t('stage.ariaChordLetters') : t('stage.ariaChordNumerals')"
-          @click="toggleRomanView"
-        >
-          <span class="chord-stage__roman-label" aria-hidden="true">{{ romanOn ? 'I' : 'C' }}</span>
-        </button>
-        <button
-          type="button"
-          class="chord-stage__fs app-ring-hover"
-          :aria-label="t('stage.ariaFullscreen')"
-          @click="setFullscreen(true)"
-        >
-          <AppIcon :name="icons.fullscreen" size="1.15rem" />
-        </button>
-      </div>
-    </div>
-
-    <div class="chord-stage__body">
-      <section
-        v-for="section in stageSections"
-        :key="section.id"
-        class="chord-stage__section"
-        :class="{ 'chord-stage__section--note-add': notesEditable && !sectionNoteText(section.id) }"
-        :style="{
-          '--section-wash': SECTION_COLOR_VAR[section.type] ?? SECTION_COLOR_VAR.custom,
-          '--section-accent': SECTION_ACCENT_VAR[section.type] ?? SECTION_ACCENT_VAR.custom,
-          background: 'var(--section-wash)',
-          borderLeftColor: 'var(--section-accent)',
-        }"
+  <StageShell
+    v-model:fullscreen="fullscreen"
+    :title="title"
+    :playlist="playlist"
+    @prev="emit('prev')"
+    @next="emit('next')"
+  >
+    <template #center>
+      <SongFacts :tempo="tempo" :meter="meter" />
+    </template>
+    <template #tools>
+      <button
+        type="button"
+        class="stage-btn app-ring-hover"
+        :class="{ 'chord-stage__roman--on': romanOn }"
+        :aria-pressed="romanOn"
+        :aria-label="romanOn ? t('stage.ariaChordLetters') : t('stage.ariaChordNumerals')"
+        @click="toggleRomanView"
       >
-        <header class="chord-stage__section-head">
-          <span class="chord-stage__section-label">{{ autoSectionTitle(section.id) }}</span>
-          <PersonalNoteCue
-            class="chord-stage__section-note"
-            :class="{ 'chord-stage__section-note--add': !sectionNoteText(section.id) }"
-            :text="sectionNoteText(section.id)"
-            :empty-label="t('song.personalNoteSectionEmpty')"
-            :interactive="notesEditable"
-            compact
-            @edit="onEditSectionNote(section.id)"
-          />
-        </header>
-        <div class="chord-stage__bars">
-          <ChordStageBar
-            v-for="bar in section.bars"
-            :key="bar.id"
-            :bar="bar"
-            :roman-on="romanOn"
-            :song-key="songKey"
-          />
-        </div>
-      </section>
-    </div>
-  </div>
+        <span class="chord-stage__roman-label" aria-hidden="true">{{ romanOn ? 'I' : 'C' }}</span>
+      </button>
+    </template>
 
-  <Teleport to=".app-shell">
-    <div
-      v-if="showFullscreen"
-      ref="fsRoot"
-      class="chord-stage chord-stage--fullscreen"
-      :style="stageStyleVars"
-      role="dialog"
-      data-no-edge-swipe
-      :aria-label="t('stage.ariaFullscreenDialog')"
-      @touchstart.passive="onTouchStart"
-      @touchmove="onTouchMove"
-      @touchend="onTouchEnd"
-      @touchcancel="onTouchEnd"
-      @wheel="onWheel"
+    <section
+      v-for="item in stageSections"
+      :key="item.section.id"
+      class="chord-stage__section"
+      :class="{ 'chord-stage__section--note-add': item.canAddNote }"
+      :style="item.style"
     >
-      <div class="chord-stage__toolbar">
-        <StageSizeControls class="chord-stage__sizes" />
-        <div class="chord-stage__mid">
-          <div v-if="factsVisible" class="app-fact-row" role="group">
-            <span v-if="tempo" class="app-fact app-fact--bpm">{{ tempo }}</span>
-            <span v-if="meter" class="app-fact app-fact--meter">{{ meter }}</span>
-          </div>
-        </div>
-        <div class="chord-stage__tools">
-          <button
-            type="button"
-            class="chord-stage__fs chord-stage__roman app-ring-hover"
-            :class="{ 'chord-stage__roman--on': romanOn }"
-            :aria-pressed="romanOn"
-            :aria-label="romanOn ? t('stage.ariaChordLetters') : t('stage.ariaChordNumerals')"
-            @click="toggleRomanView"
-          >
-            <span class="chord-stage__roman-label" aria-hidden="true">{{ romanOn ? 'I' : 'C' }}</span>
-          </button>
-          <button
-            type="button"
-            class="chord-stage__fs app-ring-hover"
-            :aria-label="t('stage.ariaExitFullscreen')"
-            @click="setFullscreen(false)"
-          >
-            <AppIcon :name="icons.fullscreenExit" size="1.15rem" />
-          </button>
-        </div>
+      <header class="chord-stage__section-head">
+        <span class="chord-stage__section-label">{{ item.label }}</span>
+        <PersonalNoteCue
+          class="chord-stage__section-note"
+          :class="{ 'chord-stage__section-note--add': !item.note }"
+          :text="item.note"
+          :empty-label="t('song.personalNoteSectionEmpty')"
+          :interactive="notesEditable"
+          compact
+          @edit="onEditSectionNote(item.section.id, item.label)"
+        />
+      </header>
+      <div class="chord-stage__bars">
+        <ChordStageBar
+          v-for="bar in item.section.bars"
+          :key="bar.id"
+          :bar="bar"
+          :roman-on="romanOn"
+          :song-key="songKey"
+        />
       </div>
-
-      <div
-        v-if="title || showPlaylistNav"
-        class="chord-stage__titlebar"
-        :class="{ 'chord-stage__titlebar--solo': !showPlaylistNav }"
-      >
-        <button
-          v-if="showPlaylistNav && playlist?.canPrev"
-          type="button"
-          class="chord-stage__nav app-ring-hover"
-          :aria-label="t('stage.prevSong')"
-          @click.stop="goPrev"
-        >
-          <AppIcon :name="icons.arrowLeft" size="1.15rem" />
-        </button>
-        <span v-else-if="showPlaylistNav" class="chord-stage__nav-spacer" aria-hidden="true" />
-
-        <div class="chord-stage__title-block">
-          <h2 v-if="title" class="chord-stage__song-title">{{ title }}</h2>
-          <p v-if="playlist" class="chord-stage__song-pos">
-            {{ t('stage.setlistPos', { index: playlist.index, total: playlist.total }) }}
-          </p>
-        </div>
-
-        <button
-          v-if="showPlaylistNav && playlist?.canNext"
-          type="button"
-          class="chord-stage__nav app-ring-hover"
-          :aria-label="t('stage.nextSong')"
-          @click.stop="goNext"
-        >
-          <AppIcon :name="icons.arrowRight" size="1.15rem" />
-        </button>
-        <span v-else-if="showPlaylistNav" class="chord-stage__nav-spacer" aria-hidden="true" />
-      </div>
-
-      <div class="chord-stage__body">
-        <section
-          v-for="section in stageSections"
-          :key="`fs-${section.id}`"
-          class="chord-stage__section"
-          :class="{ 'chord-stage__section--note-add': notesEditable && !sectionNoteText(section.id) }"
-          :style="{
-            '--section-wash': SECTION_COLOR_VAR[section.type] ?? SECTION_COLOR_VAR.custom,
-            '--section-accent': SECTION_ACCENT_VAR[section.type] ?? SECTION_ACCENT_VAR.custom,
-            background: 'var(--section-wash)',
-            borderLeftColor: 'var(--section-accent)',
-          }"
-        >
-          <header class="chord-stage__section-head">
-            <span class="chord-stage__section-label">{{ autoSectionTitle(section.id) }}</span>
-            <PersonalNoteCue
-              class="chord-stage__section-note"
-              :class="{ 'chord-stage__section-note--add': !sectionNoteText(section.id) }"
-              :text="sectionNoteText(section.id)"
-              :empty-label="t('song.personalNoteSectionEmpty')"
-              :interactive="notesEditable"
-              compact
-              @edit="onEditSectionNote(section.id)"
-            />
-          </header>
-          <div class="chord-stage__bars">
-            <ChordStageBar
-              v-for="bar in section.bars"
-              :key="`fs-${bar.id}`"
-              :bar="bar"
-              :roman-on="romanOn"
-              :song-key="songKey"
-              key-prefix="fs-"
-            />
-          </div>
-        </section>
-      </div>
-    </div>
-  </Teleport>
+    </section>
+  </StageShell>
 </template>
 
 <style scoped>
-.chord-stage {
-  --stage-content: 1;
-  --stage-chrome: 1;
-
-  display: flex;
-  flex-direction: column;
-  gap: max(0.45rem, calc(var(--app-space-2) * var(--stage-chrome)));
-}
-
-.chord-stage--fullscreen {
-  /* absolute внутри .app-shell — на ПК ширина колонки, не весь viewport */
-  position: absolute;
-  inset: 0;
-  z-index: 80;
-  width: 100%;
-  max-width: 100%;
-  padding-top: calc(var(--app-safe-top) + var(--app-space-3));
-  padding-right: var(--app-safe-right);
-  padding-bottom: var(--app-safe-bottom);
-  padding-left: var(--app-safe-left);
-  background: var(--app-bg);
-  overflow: auto;
-  gap: var(--app-space-3);
-  box-sizing: border-box;
-  overscroll-behavior-y: contain;
-  /* pan-y: вертикальный скролл аккордов; горизонталь — наш свайп песен */
-  touch-action: pan-y;
-}
-
-.chord-stage__toolbar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: var(--app-space-2);
-  margin-bottom: var(--app-space-2);
-}
-
-.chord-stage__mid {
-  display: flex;
-  justify-content: center;
-  justify-self: center;
-  min-width: 0;
-}
-
-.chord-stage--fullscreen .chord-stage__toolbar {
-  /* Safe уже на .chord-stage--fullscreen — без доп. top-gap */
-  padding: 0 var(--app-page-inline);
-}
-
-.chord-stage__titlebar {
-  display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
-  align-items: center;
-  gap: var(--app-space-1);
-  padding: 0 var(--app-page-inline);
-}
-
-.chord-stage__titlebar--solo {
-  grid-template-columns: minmax(0, 1fr);
-  padding-inline: var(--app-page-inline);
-}
-
-.chord-stage__title-block {
-  min-width: 0;
-  text-align: center;
-}
-
-.chord-stage__song-title {
-  margin: 0;
-  font-size: var(--app-text-md);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-  color: var(--app-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chord-stage__song-pos {
-  margin: 0.15rem 0 0;
-  font-size: var(--app-text-2xs);
-  font-weight: 650;
-  color: var(--app-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.chord-stage__nav,
-.chord-stage__fs {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--app-control-radius);
-  background: var(--app-hover);
-  color: var(--app-accent-text);
-  cursor: pointer;
-  transition:
-    background-color var(--app-duration) var(--app-ease),
-    opacity var(--app-duration) var(--app-ease),
-    outline-color var(--app-duration) var(--app-ease);
-}
-
-.chord-stage__nav-spacer {
-  width: 2.5rem;
-  height: 2.5rem;
-}
-
-.chord-stage__body {
-  display: flex;
-  flex-direction: column;
-  gap: max(0.55rem, calc(var(--app-space-3) * var(--stage-chrome)));
-}
-
-.chord-stage__body:has(.chord-stage__section--note-add) {
-  padding-top: 0.32rem;
-}
-
-.chord-stage--fullscreen .chord-stage__body {
-  padding: 0 var(--app-page-inline) var(--app-space-4);
-}
-
-.chord-stage--fullscreen .chord-stage__body:has(.chord-stage__section--note-add) {
-  padding-top: 0.32rem;
-}
-
-.chord-stage__sizes {
-  justify-self: start;
-  width: fit-content;
-  max-width: 100%;
-}
-
-.chord-stage__tools {
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  flex-shrink: 0;
-}
-
-.chord-stage__fs {
-  flex-shrink: 0;
-}
-
 .chord-stage__roman-label {
   font-size: 0.95rem;
   font-weight: 750;
@@ -517,6 +157,7 @@ onDeactivated(() => {
 
   position: relative;
   border-radius: var(--app-nest-radius);
+  background: var(--section-wash);
   border-left: 3px solid var(--section-accent, var(--app-accent));
   padding: var(--app-nest-pad) max(0.55rem, calc(var(--app-space-3) * var(--stage-chrome)));
   overflow: hidden;

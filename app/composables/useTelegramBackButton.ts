@@ -1,166 +1,90 @@
 import { backButton } from '@tma.js/sdk-vue'
 import { popAppNavStack, resetAppNavStack } from '~/composables/useAppNavStack'
-import { isAppNavRootPath } from '~/utils/appNavRoots'
+import { isAppNavRootPath, pathOnly } from '~/utils/appNavRoots'
 import { safeInternalPath } from '~/utils/safeInternalPath'
 
 function fallbackParent(path: string): string {
-  if (path === '/songs/new' || path.startsWith('/songs/new/')) return '/songs'
-  if (path.match(/^\/songs\/[^/]+\/edit\/?$/)) {
-    return path.replace(/\/edit\/?$/, '')
-  }
   if (path.startsWith('/songs/')) return '/songs'
   if (path.startsWith('/setlists/')) return '/setlists'
   if (path.startsWith('/repertoire/songs/')) return '/repertoire'
   if (path.startsWith('/repertoire')) return '/songs'
-  if (path.startsWith('/account/')) return '/account'
-  if (path.startsWith('/members')) return '/account'
-  if (path.startsWith('/dev')) return '/account'
-  if (path.startsWith('/invite/')) return '/'
+  if (path.startsWith('/account/') || path.startsWith('/members') || path.startsWith('/dev')) return '/account'
   return '/'
-}
-
-function pathOnly(fullPath: string): string {
-  return fullPath.split('?')[0] || fullPath
 }
 
 let backInFlight = false
 let clickBound = false
 
-function goReplace(target: string) {
+/**
+ * Единый «назад» для TMA BackButton и edge-swipe.
+ * Стек в sessionStorage переживает PTR/reload; иначе — `from` / fallback-родитель.
+ * Всегда `replace`, чтобы не плодить history в WebView.
+ */
+export function navigateAppBack() {
+  if (backInFlight) return
+  const route = useRoute()
+  if (isAppNavRootPath(route.path)) return
+
+  backInFlight = true
+  useNavigationDirection().markPopNavigation()
+  useHaptics().impact('soft')
+
+  const from = safeInternalPath(route.query.from, '')
+  const stacked = popAppNavStack()
+  const stackedPath = stacked ? pathOnly(stacked) : ''
+
+  let target: string
+  let keepStack = false
+  const editMatch = route.path.match(/^\/songs\/([^/]+)\/edit\/?$/)
+  if (editMatch) {
+    const songPath = `/songs/${editMatch[1]}`
+    if (stacked && stackedPath.startsWith(songPath) && !stackedPath.includes('/edit')) {
+      target = stacked
+      keepStack = true
+    } else {
+      const query = new URLSearchParams()
+      if (from) query.set('from', from)
+      if (typeof route.query.key === 'string' && route.query.key) query.set('key', route.query.key)
+      const qs = query.toString()
+      target = qs ? `${songPath}?${qs}` : songPath
+    }
+  } else if (stacked && stackedPath !== route.path) {
+    target = stacked
+    keepStack = true
+  } else {
+    target = from && pathOnly(from) !== route.path ? from : fallbackParent(route.path)
+  }
+
   // Сбрасываем стек на цель — иначе leftover deep-entry даёт луп A↔parent
-  resetAppNavStack(target)
+  if (!keepStack) resetAppNavStack(target)
   void navigateTo(target, { replace: true }).finally(() => {
     backInFlight = false
   })
 }
 
 /**
- * Единый «назад» для TMA BackButton и edge-swipe.
- *
- * Стек в sessionStorage переживает PTR/reload; иначе — `from` / fallback-родитель.
- * Всегда `replace`, чтобы не плодить history в WebView.
- */
-export function navigateAppBack() {
-  if (!import.meta.client) return
-  if (backInFlight) return
-
-  const route = useRoute()
-  if (isAppNavRootPath(route.path)) {
-    backInFlight = false
-    return
-  }
-
-  backInFlight = true
-  const { markPopNavigation } = useNavigationDirection()
-  markPopNavigation()
-  useHaptics().impact('soft')
-
-  const from = safeInternalPath(route.query.from, '')
-  const key = typeof route.query.key === 'string' ? route.query.key : ''
-
-  const stacked = popAppNavStack()
-
-  const editMatch = route.path.match(/^\/songs\/([^/]+)\/edit\/?$/)
-  if (editMatch) {
-    const songPrefix = `/songs/${editMatch[1]}`
-    if (stacked && pathOnly(stacked).startsWith(songPrefix) && !pathOnly(stacked).includes('/edit')) {
-      void navigateTo(stacked, { replace: true }).finally(() => {
-        backInFlight = false
-      })
-      return
-    }
-    const query = {
-      ...(from ? { from } : {}),
-      ...(key ? { key } : {}),
-    }
-    const qs = new URLSearchParams(query).toString()
-    const targetFull = qs ? `${songPrefix}?${qs}` : songPrefix
-    // Стек мог содержать только /edit — чистим, иначе луп edit↔song
-    resetAppNavStack(targetFull)
-    void navigateTo({ path: songPrefix, query }, { replace: true }).finally(() => {
-      backInFlight = false
-    })
-    return
-  }
-
-  if (stacked && pathOnly(stacked) !== route.path) {
-    // stacked уже вершина после pop — не reset в один элемент, сохраняем хвост истории
-    void navigateTo(stacked, { replace: true }).finally(() => {
-      backInFlight = false
-    })
-    return
-  }
-
-  // Стек пуст / рассинхрон / тот же path — идём на from или родителя и ЧИСТИМ стек
-  // (иначе leftover `/songs/1` + navigate `/songs` → снова Back на `/songs/1`)
-  if (from && pathOnly(from) !== route.path) {
-    goReplace(from)
-    return
-  }
-
-  const parent = fallbackParent(route.path)
-  if (parent === route.path) {
-    resetAppNavStack(parent)
-    backInFlight = false
-    return
-  }
-  goReplace(parent)
-}
-
-/**
- * Нативный Telegram BackButton:
- * - корневые вкладки меню → hide → в шапке Close
- * - внутренние экраны → show → Back
- *
- * Вызывать один раз из layout — без дублирующих кнопок в UI.
+ * Нативный Telegram BackButton: корневые вкладки → Close, внутренние экраны → Back.
+ * Вызывать один раз из layout.
  */
 export function useTelegramBackButton() {
   const route = useRoute()
 
   function sync() {
-    if (!import.meta.client) return
     try {
       if (!backButton.isSupported()) return
-      if (!backButton.isMounted()) {
-        backButton.mount()
+      if (!backButton.isMounted()) backButton.mount()
+      if (!clickBound) {
+        backButton.onClick(navigateAppBack)
+        clickBound = true
       }
       // Явно hide/show: после reload SDK может восстановить прошлую видимость.
-      if (isAppNavRootPath(route.path)) {
-        backButton.hide()
-      } else {
-        backButton.show()
-      }
+      if (isAppNavRootPath(route.path)) backButton.hide()
+      else backButton.show()
     } catch {
       // вне TMA / старый клиент
     }
   }
 
-  onMounted(() => {
-    sync()
-    try {
-      if (backButton.isSupported()) {
-        if (!backButton.isMounted()) backButton.mount()
-        if (!clickBound) {
-          backButton.onClick(navigateAppBack)
-          clickBound = true
-        }
-      }
-    } catch {
-      // ignore
-    }
-  })
-
-  watch(() => route.fullPath, sync, { immediate: true })
-
-  onBeforeUnmount(() => {
-    // Layout обычно живёт весь сеанс — не снимаем onClick при HMR-ремоунте родителя
-    // с другим инстансом. Скрытие кнопки на корне делает sync().
-    try {
-      if (backButton.isSupported() && isAppNavRootPath(route.path)) {
-        backButton.hide()
-      }
-    } catch {
-      // ignore
-    }
-  })
+  watch(() => route.fullPath, sync)
+  onMounted(sync)
 }

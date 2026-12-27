@@ -1,16 +1,7 @@
-import type { AppLocale } from './locales'
-import { normalizeAppLocale } from './locales'
+import { localeTag, normalizeAppLocale, type AppLocale } from './locales'
 import { isDefaultSessionTitle, localizeSessionTitle } from './messages'
-import {
-  bold,
-  code,
-  emptyList,
-  escapeHtml,
-  italic,
-  lines,
-  sep,
-  title,
-} from '../telegram/components'
+import { pluralForm, type PluralForm } from './plural'
+import { bold, code, escapeHtml, italic, lines } from '../telegram/html'
 
 /** Короткие строки бота (Menu Button ≤16 символов / inline buttons). */
 const BOT_MESSAGES = {
@@ -28,11 +19,6 @@ const BOT_MESSAGES = {
     ru: 'Откройте приложение, чтобы работать с песнями и сет-листами команды.',
     ro: 'Deschideți aplicația pentru a lucra cu cântările și setlist-urile echipei.',
     en: "Open the app to manage your team's songs and setlists.",
-  },
-  setlistPublishedTitle: {
-    ru: 'Новый сет-лист',
-    ro: 'Setlist nou',
-    en: 'New setlist',
   },
   setlistPublishedEmptySongs: {
     ru: 'Песни пока не добавлены',
@@ -61,17 +47,15 @@ const BOT_MESSAGES = {
   },
 } as const satisfies Record<string, Record<AppLocale, string>>
 
-export type BotMessageKey = keyof typeof BOT_MESSAGES
+type BotMessageKey = keyof typeof BOT_MESSAGES
 
 export type BotSongRow = {
   title: string
   key?: string | null
-  bpm?: number | null
-  timeSignature?: string | null
 }
 
 /** Пустой / неизвестный language_code Telegram → en (не язык устройства). */
-export function resolveBotLocale(languageCode: string | null | undefined): AppLocale {
+function resolveBotLocale(languageCode: string | null | undefined): AppLocale {
   return normalizeAppLocale(languageCode) ?? 'en'
 }
 
@@ -80,25 +64,9 @@ export function botMessage(key: BotMessageKey, languageCode: string | null | und
   return BOT_MESSAGES[key][locale]
 }
 
-function botMessageVars(
-  key: BotMessageKey,
-  languageCode: string | null | undefined,
-  vars: Record<string, string | number>,
-): string {
-  return botMessage(key, languageCode).replace(
-    /\{(\w+)\}/g,
-    (_, name: string) => String(vars[name] ?? `{${name}}`),
-  )
-}
-
-function formatBotServiceDate(
-  iso: string,
-  languageCode: string | null | undefined,
-  title?: string,
-): string {
-  const locale = resolveBotLocale(languageCode)
-  const tag = locale === 'ru' ? 'ru-RU' : locale === 'ro' ? 'ro-RO' : 'en-GB'
-  const omitWeekday = Boolean(title && isDefaultSessionTitle(title))
+function formatBotServiceDate(iso: string, locale: AppLocale, title: string): string {
+  const tag = localeTag(locale)
+  const omitWeekday = isDefaultSessionTitle(title)
   try {
     const label = new Intl.DateTimeFormat(tag, {
       ...(omitWeekday ? {} : { weekday: 'long' as const }),
@@ -111,31 +79,23 @@ function formatBotServiceDate(
   }
 }
 
-/** Plural song count — same buckets as UI (one / few / many). */
-export function formatBotSongsCount(
-  count: number,
-  languageCode: string | null | undefined,
-): string {
-  const locale = resolveBotLocale(languageCode)
-  const n = Math.max(0, Math.trunc(count))
-  const mod10 = n % 10
-  const mod100 = n % 100
-  let key: BotMessageKey = 'setlistPublishedSongsMany'
-  if (locale === 'en' || locale === 'ro') {
-    key = n === 1 ? 'setlistPublishedSongsOne' : 'setlistPublishedSongsMany'
-  } else if (mod10 === 1 && mod100 !== 11) {
-    key = 'setlistPublishedSongsOne'
-  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    key = 'setlistPublishedSongsFew'
-  }
-  return botMessageVars(key, languageCode, { count: n })
+const SONGS_COUNT_KEY: Record<PluralForm, BotMessageKey> = {
+  one: 'setlistPublishedSongsOne',
+  few: 'setlistPublishedSongsFew',
+  many: 'setlistPublishedSongsMany',
+}
+
+function formatBotSongsCount(count: number, locale: AppLocale): string {
+  return BOT_MESSAGES[SONGS_COUNT_KEY[pluralForm(count, locale)]][locale].replace(
+    '{count}',
+    String(count),
+  )
 }
 
 /** /start — title + short body; Open is reply_markup only. */
 export function formatStartHtml(languageCode: string | null | undefined): string {
   return lines(
-    title(botMessage('startTitle', languageCode)),
-    sep(),
+    bold(botMessage('startTitle', languageCode)),
     escapeHtml(botMessage('start', languageCode)),
   )
 }
@@ -148,29 +108,36 @@ type SetlistPublishedParams = {
   authorName?: string | null
 }
 
+function setlistMessageParts({ languageCode, title, serviceDate, songs, authorName }: SetlistPublishedParams) {
+  const locale = resolveBotLocale(languageCode)
+  return {
+    displayTitle: localizeSessionTitle(title, locale),
+    dateLabel: formatBotServiceDate(serviceDate, locale, title),
+    songsMeta: formatBotSongsCount(songs.length, locale),
+    author: authorName?.trim(),
+    emptyLabel: BOT_MESSAGES.setlistPublishedEmptySongs[locale],
+    createdBy: BOT_MESSAGES.setlistPublishedCreatedBy[locale],
+  }
+}
+
 /**
  * Setlist published — Rich Message HTML (`sendRichMessage`).
  * Hierarchy: h2 title → date · count → bordered striped table → footer.
  * @see https://core.telegram.org/bots/api/rich-messages
  */
 export function formatSetlistPublishedRichHtml(params: SetlistPublishedParams): string {
-  const { languageCode, title: rawTitle, serviceDate, songs, authorName } = params
-  const locale = resolveBotLocale(languageCode)
-  const displayTitle = localizeSessionTitle(rawTitle, locale)
-  const dateLabel = formatBotServiceDate(serviceDate, languageCode, rawTitle)
-  const songsMeta = formatBotSongsCount(songs.length, languageCode)
-  const author = authorName?.trim()
+  const { songs } = params
+  const { displayTitle, dateLabel, songsMeta, author, emptyLabel, createdBy } =
+    setlistMessageParts(params)
 
   const parts: string[] = [
     `<h2>${escapeHtml(displayTitle)}</h2>`,
-    `<p>${escapeHtml(dateLabel)} · <code>${escapeHtml(songsMeta)}</code></p>`,
+    `<p>${escapeHtml(dateLabel)} · ${code(songsMeta)}</p>`,
     '<hr/>',
   ]
 
   if (!songs.length) {
-    parts.push(
-      `<p><i>${escapeHtml(botMessage('setlistPublishedEmptySongs', languageCode))}</i></p>`,
-    )
+    parts.push(`<p>${italic(emptyLabel)}</p>`)
   } else {
     const rows = songs
       .map((song, index) => {
@@ -178,8 +145,8 @@ export function formatSetlistPublishedRichHtml(params: SetlistPublishedParams): 
         return (
           `<tr>`
           + `<td align="right" valign="middle">${index + 1}</td>`
-          + `<td align="left" valign="middle"><b>${escapeHtml(song.title)}</b></td>`
-          + `<td align="right" valign="middle">${key ? `<code>${escapeHtml(key)}</code>` : ''}</td>`
+          + `<td align="left" valign="middle">${bold(song.title)}</td>`
+          + `<td align="right" valign="middle">${key ? code(key) : ''}</td>`
           + `</tr>`
         )
       })
@@ -188,9 +155,7 @@ export function formatSetlistPublishedRichHtml(params: SetlistPublishedParams): 
   }
 
   if (author) {
-    parts.push(
-      `<footer>${escapeHtml(botMessage('setlistPublishedCreatedBy', languageCode))} · <b>${escapeHtml(author)}</b></footer>`,
-    )
+    parts.push(`<footer>${escapeHtml(createdBy)} · ${bold(author)}</footer>`)
   }
 
   return parts.join('')
@@ -198,12 +163,9 @@ export function formatSetlistPublishedRichHtml(params: SetlistPublishedParams): 
 
 /** Classic `sendMessage` HTML fallback if sendRichMessage is unavailable. */
 export function formatSetlistPublishedHtml(params: SetlistPublishedParams): string {
-  const { languageCode, title: rawTitle, serviceDate, songs, authorName } = params
-  const locale = resolveBotLocale(languageCode)
-  const displayTitle = localizeSessionTitle(rawTitle, locale)
-  const dateLabel = formatBotServiceDate(serviceDate, languageCode, rawTitle)
-  const songsMeta = formatBotSongsCount(songs.length, languageCode)
-  const author = authorName?.trim()
+  const { songs } = params
+  const { displayTitle, dateLabel, songsMeta, author, emptyLabel, createdBy } =
+    setlistMessageParts(params)
 
   const listBlock = songs.length
     ? songs
@@ -213,18 +175,12 @@ export function formatSetlistPublishedHtml(params: SetlistPublishedParams): stri
           return key ? `${head} — ${code(key)}` : head
         })
         .join('\n')
-    : emptyList(botMessage('setlistPublishedEmptySongs', languageCode))
-
-  const footer = author
-    ? `${italic(botMessage('setlistPublishedCreatedBy', languageCode))} · ${bold(author)}`
-    : ''
+    : italic(emptyLabel)
 
   return lines(
-    title(displayTitle),
+    bold(displayTitle),
     `${escapeHtml(dateLabel)} · ${escapeHtml(songsMeta)}`,
-    sep(),
     listBlock,
-    footer ? sep() : false,
-    footer || false,
+    author && `${italic(createdBy)} · ${bold(author)}`,
   )
 }

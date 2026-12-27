@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { errorMessage } from '~/utils/errors'
 import type { SongInput } from '~~/shared/types'
-import type { SongExtraKind } from '~/components/SongForm.vue'
 import { navigateAppBack } from '~/composables/useTelegramBackButton'
 import { clearKeyViewPrefs } from '~/utils/music/keyViewPrefs'
 import { keyViewPrefsId, plainSheetKey } from '~/utils/music/displayMode'
-import { songToInput } from '~/utils/mappers'
+import { emptySongInput, songToInput } from '~/utils/mappers'
 import { icons } from '~/utils/icons'
 import { safeInternalPath } from '~/utils/safeInternalPath'
 
@@ -13,38 +13,17 @@ const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const { t } = useAppLocale()
 const { getSong, updateSong } = useSongs()
-const { syncSongsOnActivate } = useSongsRevision()
-const toast = useToast()
+const { syncOnActivate: syncSongsOnActivate } = useSongsRevision()
+const { showSaveError, showSuccess } = useAppToast()
 
 const id = computed(() => String(route.params.id))
-const form = ref<SongInput>({
-  title: '',
-  artist: null,
-  key: 'G',
-  capo: 0,
-  bpm: null,
-  types: [],
-  themes: [],
-  timeSignature: null,
-  chords: null,
-  chordChart: null,
-  lyrics: '',
-  lyricsDoc: null,
-  youtubeUrl: '',
-})
+const form = ref<SongInput>(emptySongInput())
 const loading = ref(true)
 const busy = ref(false)
 const error = ref<string | null>(null)
 const baseline = ref<string | null>(null)
-const songForm = ref<{ openExtra: (kind: SongExtraKind) => void } | null>(null)
-const extrasMenuOpen = ref(false)
-
-function fingerprint(input: SongInput): string {
-  return JSON.stringify(input)
-}
-
 const dirty = computed(
-  () => baseline.value != null && fingerprint(form.value) !== baseline.value,
+  () => baseline.value != null && JSON.stringify(form.value) !== baseline.value,
 )
 
 /**
@@ -70,7 +49,7 @@ function songViewTarget(opts?: { dropKey?: boolean }) {
 
 function applySongInput(input: SongInput) {
   form.value = input
-  baseline.value = fingerprint(input)
+  baseline.value = JSON.stringify(input)
 }
 
 async function loadSong(opts?: { quiet?: boolean }) {
@@ -81,7 +60,7 @@ async function loadSong(opts?: { quiet?: boolean }) {
     error.value = null
   } catch (e) {
     if (!opts?.quiet || !baseline.value) {
-      error.value = e instanceof Error ? e.message : t('common.notFound')
+      error.value = errorMessage(e, t('common.notFound'))
     }
   } finally {
     loading.value = false
@@ -104,24 +83,7 @@ watch(
 )
 
 /** KeepAlive: после save на view baseline иначе остаётся старым (Am→Gm→Am = «не dirty»). */
-const { markSongsSynced } = syncSongsOnActivate(() => loadSong({ quiet: true }))
-
-function toggleExtras() {
-  extrasMenuOpen.value = !extrasMenuOpen.value
-}
-
-function pickExtra(kind: SongExtraKind) {
-  // openExtra в том же жесте — proxy-focus; меню закрывает SongExtrasMenu
-  songForm.value?.openExtra(kind)
-}
-
-function errorDetail(e: unknown): string {
-  if (e instanceof Error && e.message) return e.message
-  if (e && typeof e === 'object' && 'message' in e && typeof (e as { message: unknown }).message === 'string') {
-    return (e as { message: string }).message
-  }
-  return t('common.saveFailed')
-}
+const markSongsSynced = syncSongsOnActivate(() => loadSong({ quiet: true }))
 
 async function save() {
   busy.value = true
@@ -138,23 +100,14 @@ async function save() {
     applySongInput(songToInput(saved))
     markSongsSynced()
     if (keyOrCapoChanged) clearKeyViewPrefs(keyViewPrefsId(id.value, plain), auth.user?.id)
-    toast.add({ severity: 'success', summary: t('common.saved'), life: 2000 })
+    showSuccess(t('common.saved'))
     // replace: иначе view→edit→view и Back в TMA зацикливается
     await navigateTo(songViewTarget({ dropKey: keyOrCapoChanged }), { replace: true })
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: errorDetail(e),
-      life: 5000,
-    })
+    showSaveError(e)
   } finally {
     busy.value = false
   }
-}
-
-function goToSong() {
-  navigateAppBack()
 }
 
 useAppHeader(() => ({
@@ -164,33 +117,17 @@ useAppHeader(() => ({
 
 <template>
   <div class="app-page">
-    <AppHeaderTrailing>
-      <button
-        key="extras"
-        type="button"
-        class="app-header-action"
-        :aria-label="t('songs.ariaExtras')"
-        aria-haspopup="menu"
-        @click="toggleExtras"
-      >
-        <AppIcon :name="icons.extras" />
-      </button>
-    </AppHeaderTrailing>
-
-    <SongExtrasMenu v-model:open="extrasMenuOpen" @pick="pickExtra" />
-
     <AppLoading v-if="loading" />
     <AppError v-else-if="error" :message="error" @retry="$router.go(0)" />
     <SongForm
       v-else
-      ref="songForm"
       v-model="form"
       :busy="busy"
       :show-save="dirty"
       @submit="save"
     >
       <template #secondary>
-        <button type="button" class="song-edit__open" @click="goToSong">
+        <button type="button" class="song-edit__open" @click="navigateAppBack()">
           <AppIcon :name="icons.music" size="1.05rem" />
           {{ t('songs.openSong') }}
         </button>

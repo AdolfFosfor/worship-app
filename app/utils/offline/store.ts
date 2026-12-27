@@ -47,67 +47,41 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error('offline db'))
-  })
-}
-
-function transactionDone(tx: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error ?? new Error('offline db'))
-    tx.onabort = () => reject(tx.error ?? new Error('offline db abort'))
-  })
+/** Квота/приватный режим: просмотр в текущей сессии всё ещё держится в памяти. */
+async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
+  try {
+    const db = await openDb()
+    try {
+      const tx = db.transaction(STORE, mode)
+      const request = run(tx.objectStore(STORE))
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error ?? new Error('offline db'))
+        tx.onabort = () => reject(tx.error ?? new Error('offline db abort'))
+      })
+      return request.result
+    } finally {
+      db.close()
+    }
+  } catch {
+    return undefined
+  }
 }
 
 export async function readOfflineSnapshot(userId: string): Promise<OfflineSnapshot | null> {
-  if (!import.meta.client || !userId) return null
-  try {
-    const db = await openDb()
-    try {
-      const tx = db.transaction(STORE, 'readonly')
-      const row = await requestToPromise(tx.objectStore(STORE).get(userId))
-      await transactionDone(tx)
-      return (row as OfflineSnapshot | undefined) ?? null
-    } finally {
-      db.close()
-    }
-  } catch {
-    return null
-  }
+  if (!userId) return null
+  const row = await withStore<OfflineSnapshot | undefined>('readonly', (store) => store.get(userId))
+  return row ?? null
 }
 
 export async function writeOfflineSnapshot(snapshot: OfflineSnapshot): Promise<void> {
-  if (!import.meta.client || !snapshot.userId) return
-  try {
-    const db = await openDb()
-    try {
-      const tx = db.transaction(STORE, 'readwrite')
-      // Vue reactive proxies IndexedDB не клонирует — пишем обычный JSON.
-      tx.objectStore(STORE).put(JSON.parse(JSON.stringify(snapshot)) as OfflineSnapshot)
-      await transactionDone(tx)
-    } finally {
-      db.close()
-    }
-  } catch {
-    // Квота/приватный режим: просмотр в текущей сессии всё ещё держится в памяти.
-  }
+  if (!snapshot.userId) return
+  // Vue reactive proxies IndexedDB не клонирует — пишем обычный JSON.
+  const plain = JSON.parse(JSON.stringify(snapshot)) as OfflineSnapshot
+  await withStore('readwrite', (store) => store.put(plain))
 }
 
 export async function clearOfflineSnapshot(userId: string): Promise<void> {
-  if (!import.meta.client || !userId) return
-  try {
-    const db = await openDb()
-    try {
-      const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).delete(userId)
-      await transactionDone(tx)
-    } finally {
-      db.close()
-    }
-  } catch {
-    // ignore
-  }
+  if (!userId) return
+  await withStore('readwrite', (store) => store.delete(userId))
 }

@@ -1,80 +1,33 @@
-import { isDevAuthAllowed } from '../../utils/devAuthGate'
 import { createServiceClient } from '../../utils/supabase'
 import {
   findOrCreateTelegramUser,
   upsertTelegramAccount,
 } from '../../utils/telegramAccounts'
-import { syncTelegramAvatar } from '../../utils/telegramAvatar'
-import { validateTelegramInitData } from '../../utils/telegramAuth'
-import {
-  resolveTelegramMiniAppUrl,
-  syncTelegramMenuButtonForChat,
-} from '../../utils/telegramMenuButton'
-import { telegramPassword } from '../../utils/telegramPassword'
+import { telegramMiniAppUrl } from '../../utils/telegramConfig'
+import { readTelegramLogin, syncTelegramAvatarSafely } from '../../utils/telegramLogin'
+import { syncTelegramMenuButtonForChat } from '../../utils/telegramMenuButton'
 
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ initData?: string }>(event)
-  const initData = body?.initData?.trim()
-  if (!initData) {
-    throw createError({ statusCode: 400, statusMessage: 'initData is required' })
-  }
-
-  const config = useRuntimeConfig()
-  const botToken = config.telegramBotToken as string
-  const allowDevMock = isDevAuthAllowed(config)
-
-  if (!botToken && !allowDevMock) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'NUXT_TELEGRAM_BOT_TOKEN is not configured',
-    })
-  }
-
-  const validated = validateTelegramInitData(initData, botToken || 'dev-token', {
-    allowDevMock,
-  })
-
+  const { botToken, tgUser, password, metadata } = await readTelegramLogin(event)
   const supabase = createServiceClient()
-  const password = telegramPassword(validated.user.id, botToken || 'dev-token')
-  const metadata = {
-    telegram_id: validated.user.id,
-    first_name: validated.user.first_name,
-    last_name: validated.user.last_name ?? null,
-    username: validated.user.username ?? null,
-    language_code: validated.user.language_code ?? null,
-  }
 
   const user = await findOrCreateTelegramUser(supabase, {
-    telegramId: validated.user.id,
+    telegramId: tgUser.id,
     password,
     metadata,
   })
 
-  await upsertTelegramAccount(supabase, validated.user.id, user.id)
+  await upsertTelegramAccount(supabase, tgUser.id, user.id)
 
-  // photo_url из initData почти никогда нет — подтягиваем через Bot API → Storage
+  await syncTelegramAvatarSafely(supabase, botToken, tgUser, user.id)
+
   if (botToken) {
-    try {
-      await syncTelegramAvatar(supabase, {
-        botToken,
-        telegramId: validated.user.id,
-        userId: user.id,
-        initPhotoUrl: validated.user.photo_url,
-      })
-    } catch (e) {
-      console.error('[avatar] sync failed', e)
-    }
-
     // Per-chat Menu Button — default BotFather (Main Mini App) API не локализует
-    const webAppUrl = resolveTelegramMiniAppUrl(
-      (config.telegramMiniAppUrl as string) || process.env.NUXT_TELEGRAM_MINI_APP_URL || '',
-      getRequestURL(event).origin,
-    )
     const menu = await syncTelegramMenuButtonForChat({
       botToken,
-      chatId: validated.user.id,
-      languageCode: validated.user.language_code,
-      webAppUrl,
+      chatId: tgUser.id,
+      languageCode: tgUser.language_code,
+      webAppUrl: telegramMiniAppUrl(event),
     })
     if (!menu.ok) {
       console.error('[menu] sync failed', menu.reason)

@@ -4,7 +4,5 @@
  * в production сборке пути закрыты.
  */
 export function isDevAuthAllowed(config: { public: { allowTelegramDevMock?: boolean } }): boolean {
-  if (!config.public.allowTelegramDevMock) return false
-  if (process.env.NODE_ENV === 'production') return false
-  return true
+  return Boolean(config.public.allowTelegramDevMock) && process.env.NODE_ENV !== 'production'
 }

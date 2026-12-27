@@ -4,7 +4,6 @@ import {
   type RepertoirePeriodKey,
 } from '~~/shared/repertoire/thresholds'
 import type { RepertoirePulseSummary } from '~~/shared/types'
-import { pluralForm } from '~/utils/i18n/plural'
 import { icons } from '~/utils/icons'
 import { REPERTOIRE_PERIODS, periodLabelKey } from '~/utils/repertoire/period'
 
@@ -12,13 +11,9 @@ const props = defineProps<{
   summary: RepertoirePulseSummary
 }>()
 
-const { t, locale } = useAppLocale()
+const { t } = useAppLocale()
 const haptics = useHaptics()
 const { period, setPeriod, loadingSummary } = useRepertoirePulse()
-
-function playsLabel(count: number) {
-  return t(`repertoire.playsCount_${pluralForm(count, locale.value)}`, { count })
-}
 
 /** Только RPC-подсказка, без пересчёта топа на клиенте. */
 const frequent = computed(() =>
@@ -58,12 +53,7 @@ function togglePeriodMenu(event: MouseEvent) {
   const minL = frame.left + pad
   const maxL = frame.right - pad - menuWidth
   // Центр меню под кнопкой, с клампом в колонку приложения
-  let left = rect.left + rect.width / 2 - menuWidth / 2
-  if (maxL >= minL) {
-    left = Math.min(Math.max(left, minL), maxL)
-  } else {
-    left = minL
-  }
+  const left = Math.max(minL, Math.min(rect.left + rect.width / 2 - menuWidth / 2, maxL))
   haptics.tap()
   periodMenu.value = {
     top: rect.bottom + 8,
@@ -97,14 +87,9 @@ function barWidth(plays: number) {
   return Math.round((plays / topPlays.value) * 100)
 }
 
-function songLink(id: string) {
-  return `/repertoire/songs/${id}`
-}
-
 /**
  * Каждый заход на активную главную → +epoch и remount аним-блока с нуля.
  * immediate: первый показ тоже (не ждём парный activated).
- * Без cache-key у чисел — иначе remount читал финальное значение.
  */
 const animEpoch = ref(0)
 const pageActive = usePageActive()
@@ -117,13 +102,7 @@ watch(
   { immediate: true },
 )
 
-onMounted(() => {
-  document.addEventListener('pointerdown', onPeriodMenuPointerDown, true)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onPeriodMenuPointerDown, true)
-})
+useEventListener(document, 'pointerdown', onPeriodMenuPointerDown, true)
 </script>
 
 <template>
@@ -173,7 +152,7 @@ onBeforeUnmount(() => {
       </div>
     </Teleport>
 
-    <div v-if="animEpoch > 0" :key="animEpoch" class="pulse-card__anim">
+    <div :key="animEpoch" class="pulse-card__anim">
       <div
         class="pulse-card__metrics"
         :class="{ 'pulse-card__metrics--cols-2': !showNewMetric }"
@@ -224,13 +203,13 @@ onBeforeUnmount(() => {
             class="pulse-card__fav"
             :class="{ 'pulse-card__fav--lead': index === 0 }"
           >
-            <NuxtLink :to="songLink(item.id)" class="pulse-card__fav-link app-press">
+            <NuxtLink :to="`/repertoire/songs/${item.id}`" class="pulse-card__fav-link app-press">
               <span class="pulse-card__rank" aria-hidden="true">{{ index + 1 }}</span>
               <div class="pulse-card__fav-body">
                 <div class="pulse-card__fav-row">
                   <span class="pulse-card__fav-title">{{ item.title }}</span>
                   <span class="pulse-card__fav-plays">
-                    <RepertoireAnimatedPlays :song-id="item.id" :count="item.total" />
+                    <RepertoireAnimatedPlays :count="item.total" />
                   </span>
                 </div>
                 <div
@@ -239,10 +218,9 @@ onBeforeUnmount(() => {
                   :aria-valuenow="barWidth(item.total)"
                   aria-valuemin="0"
                   aria-valuemax="100"
-                  :aria-label="playsLabel(item.total)"
+                  :aria-label="t('repertoire.playsCount', { count: item.total })"
                 >
                   <RepertoireAnimatedBar
-                    :song-id="item.id"
                     :percent="barWidth(item.total)"
                     :lead="index === 0"
                   />
@@ -426,24 +404,12 @@ onBeforeUnmount(() => {
   color: var(--app-ink);
 }
 
-.pulse-card__metric--all .pulse-card__label {
-  color: var(--app-muted);
-}
-
 .pulse-card__metric--new .pulse-card__value {
   color: var(--app-accent-text);
 }
 
-.pulse-card__metric--new .pulse-card__label {
-  color: var(--app-muted);
-}
-
 .pulse-card__metric--stale .pulse-card__value {
   color: var(--app-warn);
-}
-
-.pulse-card__metric--stale .pulse-card__label {
-  color: var(--app-muted);
 }
 
 .pulse-card__value {
@@ -458,9 +424,8 @@ onBeforeUnmount(() => {
   font-size: var(--app-text-2xs);
   font-weight: 600;
   line-height: 1.25;
+  color: var(--app-muted);
   white-space: normal;
-  overflow: visible;
-  text-overflow: unset;
   hyphens: auto;
 }
 
@@ -628,7 +593,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* Teleport to body — как chart-type-menu */
+/* Teleport to body — как section-type-menu */
 .pulse-period-menu {
   position: fixed;
   z-index: 1200;

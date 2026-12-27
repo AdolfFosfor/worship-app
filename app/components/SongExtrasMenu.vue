@@ -15,7 +15,7 @@ type ExtraItem = {
   kind: SongExtraKind
   labelKey: string
   icon: AppIconName
-  tone: string
+  tone?: string
 }
 
 type ExtraGroup = {
@@ -33,13 +33,12 @@ const groups = computed<ExtraGroup[]>(() => [
             kind: 'lyrics' as const,
             labelKey: 'song.extraLyrics',
             icon: icons.documentText,
-            tone: 'lyrics',
           }]),
       {
         kind: 'youtube',
         labelKey: 'song.extraYoutube',
         icon: icons.youtube,
-        tone: 'youtube',
+        tone: 'song-extras-menu__item--youtube',
       },
     ],
   },
@@ -50,13 +49,13 @@ const groups = computed<ExtraGroup[]>(() => [
         kind: 'bpm',
         labelKey: 'song.fieldBpm',
         icon: icons.music,
-        tone: 'bpm',
+        tone: 'app-tone--tempo',
       },
       {
         kind: 'meter',
         labelKey: 'song.fieldMeterShort',
         icon: icons.notes,
-        tone: 'meter',
+        tone: 'app-tone--meter',
       },
     ],
   },
@@ -67,13 +66,13 @@ const groups = computed<ExtraGroup[]>(() => [
         kind: 'types',
         labelKey: 'song.fieldTypes',
         icon: icons.tag,
-        tone: 'types',
+        tone: 'app-tone--type',
       },
       {
         kind: 'themes',
         labelKey: 'song.fieldThemes',
         icon: icons.tagHorizontal,
-        tone: 'themes',
+        tone: 'app-tone--theme',
       },
     ],
   },
@@ -112,7 +111,7 @@ function onPick(kind: SongExtraKind) {
             :key="item.kind"
             type="button"
             class="song-extras-menu__item"
-            :class="`song-extras-menu__item--${item.tone}`"
+            :class="item.tone"
             role="menuitem"
             @click="onPick(item.kind)"
           >
@@ -161,7 +160,7 @@ function onPick(kind: SongExtraKind) {
 }
 
 .song-extras-menu__item {
-  --extra-tone: var(--app-accent-text);
+  --extra-tone: var(--chip-tone, var(--app-accent-text));
 
   position: relative;
   display: flex;
@@ -197,40 +196,8 @@ function onPick(kind: SongExtraKind) {
   background: color-mix(in srgb, var(--extra-tone) 10%, transparent);
 }
 
-.song-extras-menu__item--lyrics {
-  --extra-tone: var(--app-accent-text);
-}
-
 .song-extras-menu__item--youtube {
   --extra-tone: #ff0033;
-}
-
-.song-extras-menu__item--bpm {
-  --extra-tone: var(--app-warn);
-}
-
-.song-extras-menu__item--meter {
-  --extra-tone: #06b6d4;
-}
-
-.song-extras-menu__item--types {
-  --extra-tone: #8b5cf6;
-}
-
-.song-extras-menu__item--themes {
-  --extra-tone: #ec4899;
-}
-
-:global(html.app-dark) .song-extras-menu__item--meter {
-  --extra-tone: #22d3ee;
-}
-
-:global(html.app-dark) .song-extras-menu__item--types {
-  --extra-tone: #a78bfa;
-}
-
-:global(html.app-dark) .song-extras-menu__item--themes {
-  --extra-tone: #f472b6;
 }
 
 .song-extras-menu__icon {

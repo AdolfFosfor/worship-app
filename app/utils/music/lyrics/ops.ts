@@ -1,40 +1,13 @@
-import type { ChordChart, LyricBlock, LyricLine, SectionType, SongLyricsDoc } from '~~/shared/types'
-import { lyricUid } from './ids'
-import { lyricsBlockDisplayTitle } from './sectionTitle'
+import type { ChordChart, LyricBlock, SectionType, SongLyricsDoc } from '~~/shared/types'
+import { uid } from '../uid'
+import { createLyricLine } from './normalize'
+import { refreshLyricTitles } from './sectionTitle'
 import { rematchLyricChartSections } from './rematch'
 
-function cloneDoc(doc: SongLyricsDoc): SongLyricsDoc {
-  return JSON.parse(JSON.stringify(doc)) as SongLyricsDoc
-}
-
 function withDoc(doc: SongLyricsDoc, mutate: (draft: SongLyricsDoc) => void): SongLyricsDoc {
-  const draft = cloneDoc(doc)
+  const draft = JSON.parse(JSON.stringify(doc)) as SongLyricsDoc
   mutate(draft)
   return draft
-}
-
-function emptyLine(): LyricLine {
-  return { id: lyricUid('line'), text: '', anchors: [] }
-}
-
-function createBlock(type: SectionType, chart?: ChordChart | null): LyricBlock {
-  return {
-    id: lyricUid('blk'),
-    type,
-    title: undefined,
-    chartSectionId: chart?.sections.find((s) => s.type === type)?.id ?? null,
-    lines: [emptyLine()],
-  }
-}
-
-function refreshTitles(doc: SongLyricsDoc) {
-  for (const block of doc.blocks) {
-    block.title = lyricsBlockDisplayTitle(doc.blocks, block.id)
-  }
-}
-
-export function emptyLyricsDoc(): SongLyricsDoc {
-  return { v: 1, blocks: [] }
 }
 
 export function addLyricBlock(
@@ -43,15 +16,20 @@ export function addLyricBlock(
   chart?: ChordChart | null,
 ): SongLyricsDoc {
   return withDoc(doc, (d) => {
-    d.blocks.push(createBlock(type, chart))
-    refreshTitles(d)
+    d.blocks.push({
+      id: uid('blk'),
+      type,
+      chartSectionId: chart?.sections.find((s) => s.type === type)?.id ?? null,
+      lines: [createLyricLine()],
+    })
+    refreshLyricTitles(d.blocks)
   })
 }
 
 export function removeLyricBlock(doc: SongLyricsDoc, blockId: string): SongLyricsDoc {
   return withDoc(doc, (d) => {
     d.blocks = d.blocks.filter((b) => b.id !== blockId)
-    refreshTitles(d)
+    refreshLyricTitles(d.blocks)
   })
 }
 
@@ -61,16 +39,12 @@ export function duplicateLyricBlock(doc: SongLyricsDoc, blockId: string): SongLy
     if (idx < 0) return
     const source = d.blocks[idx]!
     const copy: LyricBlock = {
-      ...JSON.parse(JSON.stringify(source)) as LyricBlock,
-      id: lyricUid('blk'),
-      lines: source.lines.map((l) => ({
-        id: lyricUid('line'),
-        text: l.text,
-        anchors: [],
-      })),
+      ...source,
+      id: uid('blk'),
+      lines: source.lines.map((l) => createLyricLine(l.text)),
     }
     d.blocks.splice(idx + 1, 0, copy)
-    refreshTitles(d)
+    refreshLyricTitles(d.blocks)
   })
 }
 
@@ -88,7 +62,7 @@ export function moveLyricBlock(
     if (fromIdx < insertAt) insertAt -= 1
     insertAt = Math.max(0, Math.min(insertAt, d.blocks.length))
     d.blocks.splice(insertAt, 0, block)
-    refreshTitles(d)
+    refreshLyricTitles(d.blocks)
   })
 }
 
@@ -98,15 +72,15 @@ export function setLyricBlockType(
   type: SectionType,
   chart?: ChordChart | null,
 ): SongLyricsDoc {
-  let next = withDoc(doc, (d) => {
+  return withDoc(doc, (d) => {
     const block = d.blocks.find((b) => b.id === blockId)
-    if (!block) return
-    block.type = type
-    block.title = undefined
-    refreshTitles(d)
+    if (block) {
+      block.type = type
+      block.title = undefined
+      refreshLyricTitles(d.blocks)
+    }
+    if (chart) rematchLyricChartSections(d.blocks, chart)
   })
-  if (chart) next = rematchLyricChartSections(next, chart)
-  return next
 }
 
 export function setLyricLineText(
@@ -120,11 +94,11 @@ export function setLyricLineText(
     const line = block?.lines.find((l) => l.id === lineId)
     if (!line) return
     const next = text.replace(/\r\n/g, '\n')
-    // Keep anchors only if text still compatible; clamp offsets
     line.text = next
-    line.anchors = line.anchors
-      .map((a) => ({ ...a, offset: Math.max(0, Math.min(a.offset, next.length)) }))
-      .filter((a) => a.offset <= next.length)
+    line.anchors = line.anchors.map((a) => ({
+      ...a,
+      offset: Math.max(0, Math.min(a.offset, next.length)),
+    }))
   })
 }
 
@@ -136,14 +110,8 @@ export function addLyricLine(
   return withDoc(doc, (d) => {
     const block = d.blocks.find((b) => b.id === blockId)
     if (!block) return
-    const line = emptyLine()
-    if (!afterLineId) {
-      block.lines.push(line)
-      return
-    }
-    const idx = block.lines.findIndex((l) => l.id === afterLineId)
-    if (idx < 0) block.lines.push(line)
-    else block.lines.splice(idx + 1, 0, line)
+    const idx = afterLineId ? block.lines.findIndex((l) => l.id === afterLineId) : -1
+    block.lines.splice(idx < 0 ? block.lines.length : idx + 1, 0, createLyricLine())
   })
 }
 
@@ -156,7 +124,7 @@ export function removeLyricLine(
     const block = d.blocks.find((b) => b.id === blockId)
     if (!block) return
     if (block.lines.length <= 1) {
-      block.lines = [emptyLine()]
+      block.lines = [createLyricLine()]
       return
     }
     block.lines = block.lines.filter((l) => l.id !== lineId)

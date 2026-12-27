@@ -1,9 +1,4 @@
-import { COMMON_KEYS, KEY_LETTERS, type KeyAccidental, type KeyLetter } from '~~/shared/types'
-
-export const KEY_OPTIONS = COMMON_KEYS.map((value) => ({
-  label: value,
-  value,
-}))
+import { KEY_LETTERS, type KeyAccidental, type KeyLetter } from '~~/shared/types'
 
 export type KeyParts = {
   letter: KeyLetter

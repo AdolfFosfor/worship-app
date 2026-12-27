@@ -1,17 +1,16 @@
 <script setup lang="ts">
+import { errorMessage, httpErrorDetail, httpErrorStatus } from '~/utils/errors'
 import Sortable from 'sortablejs'
 import type { SetlistItemWithSong, SetlistWithItems, Song } from '~~/shared/types'
-import {
-  canonicalizeSessionTitle,
-  isDefaultSessionTitle,
-} from '~~/shared/i18n/messages'
-import { localDayKey } from '~/utils/dates'
+import { canonicalizeSessionTitle } from '~~/shared/i18n/messages'
+import { formatIsoDate, localDayKey, parseIsoDay } from '~/utils/dates'
 import { icons } from '~/utils/icons'
 import {
   setlistItemDisplayKey,
   setlistItemOverrideKey,
   songDisplayKey,
   songDisplaySoundingKey,
+  songMetaLine,
 } from '~/utils/music/displayMode'
 import { formatKeyDisplay } from '~/utils/music/keys'
 
@@ -28,9 +27,9 @@ const {
   reorderItems,
   upcoming,
 } = useSetlists()
-const { syncSetlistsOnActivate } = useSetlistsRevision()
+const { syncOnActivate: syncSetlistsOnActivate } = useSetlistsRevision()
 const { fetchSongs, songs } = useSongs()
-const toast = useToast()
+const { notify, showError, showSuccess } = useAppToast()
 const { requireDanger, requireConfirm } = useAppConfirm()
 const haptics = useHaptics()
 const swipeHoldId = ref<string | null>(null)
@@ -47,15 +46,12 @@ const publishing = ref(false)
 const resending = ref(false)
 const listEl = ref<HTMLElement | null>(null)
 const sorting = ref(false)
-const isDev = import.meta.dev
-
 const isDraft = computed(() => setlist.value?.status === 'draft')
-const canPublish = computed(
-  () => Boolean(workspace.canEditSetlists && isDraft.value && setlist.value),
-)
+const canPublish = computed(() => workspace.canEditSetlists && isDraft.value)
 const canResendNotify = computed(
-  () => Boolean(isDev && workspace.canEditSetlists && setlist.value),
+  () => import.meta.dev && workspace.canEditSetlists && Boolean(setlist.value),
 )
+const actionsLocked = computed(() => busy.value || publishing.value || resending.value)
 
 /** Long-press → визуальный «набор» + freeze скролла, затем Sortable drag */
 const DRAG_DELAY_MS = 400
@@ -96,14 +92,14 @@ function clearFreezeTimer() {
   freezeTimer = null
 }
 
-function clearArming(opts?: { keepFreeze?: boolean }) {
+function clearArming() {
   clearFreezeTimer()
   if (armEl) {
     armEl.classList.remove('setlist-item--arming')
     armEl = null
   }
   armPointerId = null
-  if (!opts?.keepFreeze && !sorting.value) unfreezePageScroll()
+  if (!sorting.value) unfreezePageScroll()
 }
 
 function onListPointerDown(event: PointerEvent) {
@@ -149,23 +145,6 @@ function onListClickCapture(event: MouseEvent) {
   suppressClick = false
 }
 
-function bindArmListeners(el: HTMLElement) {
-  el.addEventListener('pointerdown', onListPointerDown)
-  el.addEventListener('pointermove', onListPointerMove)
-  el.addEventListener('pointerup', onListPointerUp)
-  el.addEventListener('pointercancel', onListPointerUp)
-  el.addEventListener('click', onListClickCapture, true)
-}
-
-function unbindArmListeners(el: HTMLElement | null) {
-  if (!el) return
-  el.removeEventListener('pointerdown', onListPointerDown)
-  el.removeEventListener('pointermove', onListPointerMove)
-  el.removeEventListener('pointerup', onListPointerUp)
-  el.removeEventListener('pointercancel', onListPointerUp)
-  el.removeEventListener('click', onListClickCapture, true)
-}
-
 async function load(opts?: { quiet?: boolean }) {
   await ensureOfflineCache()
   const cached = peekSetlist(id.value)
@@ -182,13 +161,13 @@ async function load(opts?: { quiet?: boolean }) {
     setlist.value = await getSetlist(id.value, { force: true })
     markSetlistsSynced()
   } catch (e) {
-    if (!setlist.value) error.value = e instanceof Error ? e.message : t('common.notFound')
+    if (!setlist.value) error.value = errorMessage(e, t('common.notFound'))
   } finally {
     loading.value = false
   }
 }
 
-const { markSetlistsSynced } = syncSetlistsOnActivate(() => load({ quiet: true }))
+const markSetlistsSynced = syncSetlistsOnActivate(() => load({ quiet: true }))
 useAppPullRefresh(() => load({ quiet: true }))
 onMounted(() => {
   void load()
@@ -201,192 +180,35 @@ function effectiveKey(item: SetlistItemWithSong) {
 function songMetaLabel(item: SetlistItemWithSong) {
   const plain = workspace.baktishtStyle
   const key = setlistItemOverrideKey(item, plain) ?? songDisplaySoundingKey(item.song, plain)
-  const parts = [formatKeyDisplay(key)]
-  if (item.song.bpm) parts.push(String(item.song.bpm))
-  if (item.song.timeSignature) parts.push(item.song.timeSignature)
-  return parts.join(' · ')
-}
-
-const DATE_LOCALE: Record<string, string> = {
-  ru: 'ru-RU',
-  ro: 'ro-RO',
-  en: 'en-GB',
-}
-
-function formatDate(iso: string) {
-  const tag = DATE_LOCALE[locale.value] ?? 'en-GB'
-  try {
-    return new Intl.DateTimeFormat(tag, {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(new Date(`${iso}T12:00:00`))
-  } catch {
-    return iso
-  }
+  return songMetaLine(item.song, key)
 }
 
 const canEditMeta = computed(() => workspace.canEditSetlists)
-/** Одна строка в шапке — не даём уезжать в простыню. */
-const TITLE_MAX_LEN = 48
-const titleFocused = ref(false)
+const titleRef = ref<{ blur: () => void } | null>(null)
 const dateOpen = ref(false)
 const dateDraft = ref<Date | null>(null)
-const titleEl = ref<HTMLElement | null>(null)
 const datePicker = ref<{ $el?: HTMLElement } | null>(null)
 const metaBusy = ref(false)
-
-function displaySessionTitle(raw: string) {
-  return sessionTitle(raw)
-}
-
-async function syncTitleEl(raw?: string | null) {
-  await nextTick()
-  if (!titleEl.value || titleFocused.value) return
-  const value = raw ?? setlist.value?.title
-  if (value == null) return
-  const display = displaySessionTitle(value)
-  if (titleEl.value.textContent !== display) {
-    titleEl.value.textContent = display
-  }
-}
-
-watch(
-  () => [setlist.value?.title, locale.value] as const,
-  () => {
-    void syncTitleEl()
-  },
-)
-
-watch(titleEl, () => {
-  void syncTitleEl()
-})
 
 watch(
   () => setlist.value?.serviceDate,
   (next) => {
     if (!next || dateOpen.value) return
-    dateDraft.value = new Date(`${next}T12:00:00`)
+    dateDraft.value = parseIsoDay(next)
   },
 )
 
-function readTitleText() {
-  return (titleEl.value?.innerText ?? '').replace(/\s+/g, ' ').trim()
-}
-
-function placeTitleCaretAtEnd() {
-  const el = titleEl.value
-  if (!el) return
-  const range = document.createRange()
-  range.selectNodeContents(el)
-  range.collapse(false)
-  const sel = window.getSelection()
-  sel?.removeAllRanges()
-  sel?.addRange(range)
-}
-
-function beginTitleEdit() {
-  if (!setlist.value || !titleEl.value) return
-  titleFocused.value = true
-  // В режиме правки — вариант текущей локали (не сырой ro/en из БД)
-  if (isDefaultSessionTitle(setlist.value.title)) {
-    titleEl.value.textContent = t('setlists.defaultTitle')
-  }
-}
-
-function onTitlePointerDown(event: PointerEvent) {
-  // preventDefault — браузер не ставит каретку в точку клика (без вспышки)
-  event.preventDefault()
-  const el = titleEl.value
-  if (!el || !setlist.value) return
-  if (!titleFocused.value) {
-    beginTitleEdit()
-    haptics.tap()
-  }
-  el.focus({ preventScroll: true })
-  placeTitleCaretAtEnd()
-}
-
-function onTitleFocus() {
-  if (!setlist.value) return
-  if (!titleFocused.value) beginTitleEdit()
-  else titleFocused.value = true
-  placeTitleCaretAtEnd()
-}
-
-function onTitleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    titleEl.value?.blur()
-    return
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    if (setlist.value && titleEl.value) {
-      titleEl.value.textContent = displaySessionTitle(setlist.value.title)
-    }
-    titleEl.value?.blur()
-  }
-}
-
-function onTitleBeforeInput(event: Event) {
-  const e = event as InputEvent
-  if (!e.inputType.startsWith('insert')) return
-  const el = titleEl.value
-  if (!el) return
-  const sel = window.getSelection()
-  const selected = sel?.toString().length ?? 0
-  const len = (el.innerText || '').length - selected
-  const incoming = e.data?.length ?? 1
-  if (len + incoming > TITLE_MAX_LEN) {
-    e.preventDefault()
-  }
-}
-
-function onTitlePaste(event: ClipboardEvent) {
-  event.preventDefault()
-  const el = titleEl.value
-  if (!el) return
-  const paste = event.clipboardData?.getData('text/plain') ?? ''
-  const sel = window.getSelection()
-  const selected = sel?.toString().length ?? 0
-  const current = el.innerText || ''
-  const room = TITLE_MAX_LEN - (current.length - selected)
-  if (room <= 0) return
-  document.execCommand('insertText', false, paste.slice(0, room))
-}
-
-async function commitTitle() {
-  titleFocused.value = false
-  if (!setlist.value || metaBusy.value) return
-  const typed = readTitleText().slice(0, TITLE_MAX_LEN)
-  if (!typed) {
-    if (titleEl.value) {
-      titleEl.value.textContent = displaySessionTitle(setlist.value.title)
-    }
-    return
-  }
-  const next = canonicalizeSessionTitle(typed)
-  if (titleEl.value) titleEl.value.textContent = displaySessionTitle(next)
-  if (next === setlist.value.title) return
-
+async function updateMeta(patch: Partial<Pick<SetlistWithItems, 'title' | 'serviceDate'>>) {
+  const prev = setlist.value
+  if (!prev) return
   metaBusy.value = true
-  const prev = setlist.value.title
-  setlist.value = { ...setlist.value, title: next }
+  const next = { ...prev, ...patch }
+  setlist.value = next
   try {
-    await updateSetlist(setlist.value.id, {
-      title: next,
-      serviceDate: setlist.value.serviceDate,
-    })
+    await updateSetlist(next.id, { title: next.title, serviceDate: next.serviceDate })
   } catch (e) {
-    setlist.value = { ...setlist.value, title: prev }
-    if (titleEl.value) titleEl.value.textContent = displaySessionTitle(prev)
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.saveFailed'),
-      life: 4000,
-    })
+    setlist.value = { ...setlist.value, title: prev.title, serviceDate: prev.serviceDate }
+    throw e
   } finally {
     metaBusy.value = false
   }
@@ -394,8 +216,8 @@ async function commitTitle() {
 
 function openDatePanel() {
   if (!canEditMeta.value || !setlist.value || metaBusy.value) return
-  titleEl.value?.blur()
-  dateDraft.value = new Date(`${setlist.value.serviceDate}T12:00:00`)
+  titleRef.value?.blur()
+  dateDraft.value = parseIsoDay(setlist.value.serviceDate)
   haptics.tap()
   void nextTick(() => {
     const root = datePicker.value?.$el as HTMLElement | undefined
@@ -406,15 +228,9 @@ function openDatePanel() {
   })
 }
 
-function onDateShow() {
-  dateOpen.value = true
-}
-
 function onDateHide() {
   dateOpen.value = false
-  if (setlist.value) {
-    dateDraft.value = new Date(`${setlist.value.serviceDate}T12:00:00`)
-  }
+  if (setlist.value) dateDraft.value = parseIsoDay(setlist.value.serviceDate)
 }
 
 async function commitDate(value?: Date | Date[] | null) {
@@ -425,25 +241,11 @@ async function commitDate(value?: Date | Date[] | null) {
   const next = localDayKey(picked)
   if (next === setlist.value.serviceDate) return
 
-  metaBusy.value = true
-  const prev = setlist.value.serviceDate
-  setlist.value = { ...setlist.value, serviceDate: next }
   try {
-    await updateSetlist(setlist.value.id, {
-      title: setlist.value.title,
-      serviceDate: next,
-    })
+    await updateMeta({ serviceDate: next })
   } catch (e) {
-    setlist.value = { ...setlist.value, serviceDate: prev }
-    dateDraft.value = new Date(`${prev}T12:00:00`)
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.saveFailed'),
-      life: 4000,
-    })
-  } finally {
-    metaBusy.value = false
+    dateDraft.value = parseIsoDay(setlist.value.serviceDate)
+    showError(e, 'common.saveFailed')
   }
 }
 
@@ -465,12 +267,7 @@ async function pickSong(song: Song) {
     }
     pickerVisible.value = false
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.addFailed'),
-      life: 4000,
-    })
+    showError(e, 'common.addFailed')
   } finally {
     busy.value = false
   }
@@ -494,18 +291,12 @@ async function persistOrder(orderedIds: string[]) {
   try {
     await reorderItems(id.value, orderedIds)
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('setlist.reorderFailed'),
-      life: 4000,
-    })
+    showError(e, 'setlist.reorderFailed')
     await load({ quiet: true })
   }
 }
 
 function destroySortable() {
-  unbindArmListeners(listEl.value)
   clearArming()
   sorting.value = false
   unfreezePageScroll()
@@ -515,10 +306,8 @@ function destroySortable() {
 
 function setupSortable() {
   destroySortable()
-  if (!import.meta.client || !listEl.value || !workspace.canEditSetlists) return
+  if (!listEl.value || !workspace.canEditSetlists) return
   if (!setlist.value?.items.length) return
-
-  bindArmListeners(listEl.value)
 
   sortable = Sortable.create(listEl.value, {
     animation: 200,
@@ -548,16 +337,12 @@ function setupSortable() {
       sorting.value = true
       suppressClick = true
       freezePageScroll()
-      armEl?.classList.remove('setlist-item--arming')
-      armEl = null
-      armPointerId = null
-      clearFreezeTimer()
+      clearArming()
       haptics.grab()
     },
     onEnd: (evt) => {
       sorting.value = false
       clearArming()
-      unfreezePageScroll()
       suppressClick = true
       window.setTimeout(() => {
         suppressClick = false
@@ -579,12 +364,7 @@ watch(
   [
     listEl,
     // Membership only — ignore DnD order so we don't destroy Sortable mid-drag.
-    () =>
-      setlist.value?.items
-        .map((i) => i.id)
-        .slice()
-        .sort()
-        .join(',') ?? '',
+    () => setlist.value?.items.map((i) => i.id).sort().join(',') ?? '',
     () => workspace.canEditSetlists,
   ],
   async () => {
@@ -605,12 +385,7 @@ async function doRemove(item: SetlistItemWithSong) {
       }
     }
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.deleteFailed'),
-      life: 4000,
-    })
+    showError(e, 'common.deleteFailed')
   }
 }
 
@@ -627,48 +402,23 @@ function confirmRemove(item: SetlistItemWithSong) {
   })
 }
 
+function showNotifyError(summaryKey: string, e: unknown) {
+  const detail = httpErrorStatus(e) === 401
+    ? t('setlist.publishAuthRequired')
+    : httpErrorDetail(e) || undefined
+  notify('error', t(summaryKey), detail, 5000)
+}
+
 async function doPublish() {
   if (!setlist.value || publishing.value) return
   publishing.value = true
   try {
-    const result = await publishSetlist(setlist.value.id)
-    const updated = {
-      ...setlist.value,
-      status: 'published' as const,
-      publishedAt: result.publishedAt,
-      publishedBy: result.publishedBy,
-    }
+    const updated = { ...setlist.value, ...(await publishSetlist(setlist.value.id)) }
     setlist.value = updated
     warmSetlistSession(updated)
-    toast.add({
-      severity: 'success',
-      summary: t('setlist.published'),
-      life: 2200,
-    })
-  } catch (e: unknown) {
-    const status =
-      typeof e === 'object' && e && 'statusCode' in e
-        ? Number((e as { statusCode?: number }).statusCode)
-        : typeof e === 'object' && e && 'status' in e
-          ? Number((e as { status?: number }).status)
-          : 0
-    const raw =
-      typeof e === 'object' && e && 'data' in e
-        ? String((e as { data?: { statusMessage?: string; message?: string } }).data?.statusMessage
-          || (e as { data?: { message?: string } }).data?.message
-          || '')
-        : e instanceof Error
-          ? e.message
-          : ''
-    toast.add({
-      severity: 'error',
-      summary: t('setlist.publishFailed'),
-      detail:
-        status === 401
-          ? t('setlist.publishAuthRequired')
-          : raw || undefined,
-      life: 5000,
-    })
+    showSuccess(t('setlist.published'), { life: 2200 })
+  } catch (e) {
+    showNotifyError('setlist.publishFailed', e)
   } finally {
     publishing.value = false
   }
@@ -680,7 +430,7 @@ function confirmPublish() {
     title: t('setlist.publishConfirmTitle'),
     message: t('setlist.publishConfirmMessage'),
     acceptLabel: t('setlist.publishConfirmAccept'),
-    accept: () => doPublish(),
+    accept: doPublish,
   })
 }
 
@@ -689,36 +439,12 @@ async function doResendNotify() {
   resending.value = true
   try {
     const result = await resendSetlistNotify(setlist.value.id)
-    toast.add({
-      severity: 'success',
-      summary: t('setlist.resendNotifyDone'),
+    showSuccess(t('setlist.resendNotifyDone'), {
       detail: `${result.notified}/${result.notified + result.failed}`,
       life: 2200,
     })
-  } catch (e: unknown) {
-    const status =
-      typeof e === 'object' && e && 'statusCode' in e
-        ? Number((e as { statusCode?: number }).statusCode)
-        : typeof e === 'object' && e && 'status' in e
-          ? Number((e as { status?: number }).status)
-          : 0
-    const raw =
-      typeof e === 'object' && e && 'data' in e
-        ? String((e as { data?: { statusMessage?: string; message?: string } }).data?.statusMessage
-          || (e as { data?: { message?: string } }).data?.message
-          || '')
-        : e instanceof Error
-          ? e.message
-          : ''
-    toast.add({
-      severity: 'error',
-      summary: t('setlist.resendNotifyFailed'),
-      detail:
-        status === 401
-          ? t('setlist.publishAuthRequired')
-          : raw || undefined,
-      life: 5000,
-    })
+  } catch (e) {
+    showNotifyError('setlist.resendNotifyFailed', e)
   } finally {
     resending.value = false
   }
@@ -738,13 +464,12 @@ const filteredPickerSongs = computed(() => {
       songDisplayKey(s, workspace.baktishtStyle).toLocaleLowerCase().includes(q),
   )
 })
+
 const { revealEditable } = useHeaderEditableTitle({
   title: () => (setlist.value ? sessionTitle(setlist.value.title) : ''),
   canEdit: canEditMeta,
   entityKey: () => setlist.value?.id,
-  extra: () => ({
-    customSubtitle: Boolean(setlist.value),
-  }),
+  customSubtitle: () => Boolean(setlist.value),
 })
 </script>
 
@@ -753,26 +478,16 @@ const { revealEditable } = useHeaderEditableTitle({
     <AppLoading v-if="loading" />
     <AppError v-else-if="error" :message="error" @retry="load" />
     <template v-else-if="setlist">
-      <AppHeaderPortal
+      <AppEditableHeaderTitle
+        ref="titleRef"
+        :value="setlist.title"
         :active="revealEditable"
-        to="[data-app-header-title]"
-      >
-        <h1
-          v-show="revealEditable"
-          ref="titleEl"
-          class="app-header-editable-title app-header-editable-title--editable"
-          :class="{ 'is-editing': titleFocused }"
-          contenteditable="true"
-          spellcheck="false"
-          :aria-label="t('setlist.editTitleAria')"
-          @pointerdown="onTitlePointerDown"
-          @focus="onTitleFocus"
-          @blur="commitTitle"
-          @keydown="onTitleKeydown"
-          @beforeinput="onTitleBeforeInput"
-          @paste="onTitlePaste"
-        />
-      </AppHeaderPortal>
+        :label="t('setlist.editTitleAria')"
+        :busy="metaBusy"
+        :normalize="canonicalizeSessionTitle"
+        :display="sessionTitle"
+        :save="(title) => updateMeta({ title })"
+      />
       <AppHeaderTrailing>
         <button
           v-if="workspace.canEditSetlists"
@@ -780,14 +495,14 @@ const { revealEditable } = useHeaderEditableTitle({
           type="button"
           class="app-header-action"
           :aria-label="t('setlist.addSong')"
-          :disabled="busy || publishing || resending"
+          :disabled="actionsLocked"
           @click="openPicker"
         >
           <AppIcon :name="icons.add" />
         </button>
       </AppHeaderTrailing>
 
-      <AppHeaderPortal to="[data-app-header-subtitle]">
+      <AppHeaderPortal target="subtitle">
         <div
           class="setlist-header__date-wrap"
           :class="{
@@ -803,9 +518,9 @@ const { revealEditable } = useHeaderEditableTitle({
             :aria-expanded="dateOpen"
             @click="openDatePanel"
           >
-            {{ formatDate(setlist.serviceDate) }}
+            {{ formatIsoDate(setlist.serviceDate, locale, 'long') }}
           </button>
-          <p v-else class="setlist-header__subtitle">{{ formatDate(setlist.serviceDate) }}</p>
+          <p v-else class="setlist-header__subtitle">{{ formatIsoDate(setlist.serviceDate, locale, 'long') }}</p>
           <span
             v-if="isDraft"
             class="setlist-header__draft"
@@ -816,14 +531,12 @@ const { revealEditable } = useHeaderEditableTitle({
             v-if="canEditMeta"
             ref="datePicker"
             v-model="dateDraft"
-            date-format="dd.mm.yy"
             class="setlist-header__date-ghost"
             :manual-input="false"
             append-to=".app-shell"
-            panel-class="setlist-header-datepicker"
             tabindex="-1"
             aria-hidden="true"
-            @show="onDateShow"
+            @show="dateOpen = true"
             @hide="onDateHide"
             @date-select="commitDate"
           />
@@ -841,7 +554,11 @@ const { revealEditable } = useHeaderEditableTitle({
         ref="listEl"
         class="setlist-items app-list-cards"
         :class="{ 'setlist-items--sorting': sorting }"
-        :style="{ '--setlist-arm-ms': `${DRAG_DELAY_MS}ms` }"
+        @pointerdown="onListPointerDown"
+        @pointermove="onListPointerMove"
+        @pointerup="onListPointerUp"
+        @pointercancel="onListPointerUp"
+        @click.capture="onListClickCapture"
       >
         <article
           v-for="(item, index) in setlist.items"
@@ -853,7 +570,7 @@ const { revealEditable } = useHeaderEditableTitle({
           <SwipeDeleteRow
             :disabled="!workspace.canEditSetlists || sorting"
             :held="swipeHoldId === item.id"
-            @commit="confirmRemove(item)"
+            @end="confirmRemove(item)"
           >
             <NuxtLink
               :to="{
@@ -874,14 +591,14 @@ const { revealEditable } = useHeaderEditableTitle({
       <SetlistParticipationBlock :setlist-id="setlist.id" />
 
       <div
-        v-if="workspace.canEditSetlists && (canPublish || canResendNotify)"
+        v-if="canPublish || canResendNotify"
         class="setlist-footer"
       >
         <button
           v-if="canPublish"
           type="button"
           class="app-cta setlist-footer__cta"
-          :disabled="busy || publishing || resending"
+          :disabled="actionsLocked"
           @click="confirmPublish"
         >
           {{ t('setlist.publish') }}
@@ -890,7 +607,7 @@ const { revealEditable } = useHeaderEditableTitle({
           v-if="canResendNotify"
           type="button"
           class="app-cta app-cta--ghost setlist-footer__cta"
-          :disabled="busy || publishing || resending"
+          :disabled="actionsLocked"
           :aria-label="t('setlist.resendNotify')"
           @click="doResendNotify"
         >
@@ -903,18 +620,10 @@ const { revealEditable } = useHeaderEditableTitle({
       v-model:open="pickerVisible"
       :aria-label="t('songs.library')"
       expanded
-      @dismiss="pickerQuery = ''"
       @after-leave="pickerQuery = ''"
     >
       <div class="setlist-picker">
-        <div class="setlist-picker__search">
-          <AppIcon :name="icons.search" class="setlist-picker__search-icon" />
-          <InputText
-            v-model="pickerQuery"
-            class="w-full setlist-picker__search-input"
-            :placeholder="t('songs.searchPlaceholder')"
-          />
-        </div>
+        <AppSearchInput v-model="pickerQuery" inset :placeholder="t('songs.searchPlaceholder')" />
 
         <AppEmptyState
           v-if="!availableSongs.length"
@@ -927,7 +636,7 @@ const { revealEditable } = useHeaderEditableTitle({
           :title="t('setlist.pickerNoResults')"
         />
         <div v-else class="setlist-picker__list">
-          <AppSurfaceList>
+          <div class="app-list-cards">
             <button
               v-for="song in filteredPickerSongs"
               :key="song.id"
@@ -938,7 +647,7 @@ const { revealEditable } = useHeaderEditableTitle({
               <span>{{ song.title }}</span>
               <span class="picker-row__key">{{ formatKeyDisplay(songDisplayKey(song, workspace.baktishtStyle)) }}</span>
             </button>
-          </AppSurfaceList>
+          </div>
         </div>
       </div>
     </AppTopSheet>
@@ -989,11 +698,6 @@ const { revealEditable } = useHeaderEditableTitle({
   z-index: 5;
 }
 
-.setlist-item--chosen::after,
-.setlist-item--arming::after {
-  display: none;
-}
-
 .setlist-item--arming {
   z-index: 4;
 }
@@ -1023,10 +727,6 @@ const { revealEditable } = useHeaderEditableTitle({
   box-shadow: none;
 }
 
-.setlist-item--fallback::after {
-  display: none;
-}
-
 .setlist-item--fallback :deep(.swipe-delete),
 .setlist-item--fallback :deep(.swipe-delete__content) {
   overflow: hidden;
@@ -1037,7 +737,6 @@ const { revealEditable } = useHeaderEditableTitle({
     0 2px 6px color-mix(in srgb, #000 8%, transparent);
 }
 
-.setlist-item--fallback :deep(.swipe-delete__action),
 .setlist-item--fallback :deep(.swipe-delete__panel) {
   display: none;
 }
@@ -1112,34 +811,6 @@ const { revealEditable } = useHeaderEditableTitle({
   gap: var(--app-space-3);
   min-height: 0;
   height: 100%;
-}
-
-.setlist-picker__search {
-  position: relative;
-  flex-shrink: 0;
-  width: 100%;
-}
-
-.setlist-picker__search-icon {
-  position: absolute;
-  left: 0.9rem;
-  top: 50%;
-  z-index: 1;
-  width: 1.1rem;
-  height: 1.1rem;
-  transform: translateY(-50%);
-  color: var(--app-muted);
-  pointer-events: none;
-}
-
-.setlist-picker__search :deep(.setlist-picker__search-input),
-.setlist-picker__search :deep(input) {
-  min-height: 2.75rem;
-  padding-left: 2.5rem;
-  padding-block: 0.7rem;
-  border-radius: var(--app-control-radius) !important;
-  border: 1px solid var(--app-border) !important;
-  background: var(--app-bg) !important;
 }
 
 .setlist-picker__list {
@@ -1278,6 +949,4 @@ html.setlist-drag-freeze body {
 html.setlist-drag-freeze .app-shell__content {
   overscroll-behavior: none;
 }
-
-/* Позиция/ширина панели — в layouts/default.vue (setlist-header-datepicker) */
 </style>

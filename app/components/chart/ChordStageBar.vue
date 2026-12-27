@@ -8,12 +8,10 @@ const props = withDefaults(
     bar: ChartBar
     romanOn?: boolean
     songKey?: string | null
-    keyPrefix?: string
   }>(),
   {
     romanOn: false,
     songKey: null,
-    keyPrefix: '',
   },
 )
 
@@ -25,10 +23,6 @@ const wrapEnd = ref<boolean[]>([])
 function displayChord(symbol: string) {
   if (!props.romanOn) return symbol
   return chordToRoman(symbol, props.songKey || 'C')
-}
-
-function itemKey(id: string) {
-  return props.keyPrefix ? `${props.keyPrefix}${id}` : id
 }
 
 function readWrapEnds(): boolean[] {
@@ -91,7 +85,7 @@ watch(
   <div ref="barEl" class="chord-stage__bar">
     <div
       v-for="(measure, mi) in measures"
-      :key="itemKey(measure.key)"
+      :key="measure.key"
       class="chord-stage__measure"
     >
       <span
@@ -111,7 +105,7 @@ watch(
       <template v-if="measure.items.length">
         <span
           v-for="item in measure.items"
-          :key="itemKey(item.id)"
+          :key="item.id"
           class="chord-stage__chip"
           :class="
             item.kind === 'annotation'

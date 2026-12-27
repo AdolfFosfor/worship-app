@@ -2,12 +2,10 @@
 /**
  * Teleport в слот shell-header.
  * KeepAlive: disabled (не v-if) уводит контент со слота без orphan DOM.
- * `active` — доп. флаг (reveal editable): тоже через disabled, иначе
- * уничтожение Teleport при ещё enabled залипает title в layout.
  */
 const props = withDefaults(
   defineProps<{
-    to: '[data-app-header-title]' | '[data-app-header-subtitle]' | '[data-app-header-trailing]'
+    target: 'title' | 'subtitle'
     /** false → disabled Teleport (контент остаётся на странице, не в слоте). */
     active?: boolean
   }>(),
@@ -15,30 +13,21 @@ const props = withDefaults(
 )
 
 const pageActive = usePageActive()
-const { clearCustomSlots } = useAppHeader()
-
-const portalEnabled = computed(() => pageActive.value && props.active !== false)
+const header = useAppHeaderState()
+const portalEnabled = computed(() => pageActive.value && props.active)
 
 watch(
   portalEnabled,
   (enabled) => {
     if (enabled) return
-    if (props.to === '[data-app-header-title]') {
-      clearCustomSlots({ title: true, subtitle: false })
-    } else if (props.to === '[data-app-header-subtitle]') {
-      clearCustomSlots({ title: false, subtitle: true })
-    }
+    header.value[props.target === 'title' ? 'customTitle' : 'customSubtitle'] = false
   },
   { flush: 'sync' },
 )
 </script>
 
 <template>
-  <Teleport
-    defer
-    :disabled="!portalEnabled"
-    :to="to"
-  >
+  <Teleport defer :disabled="!portalEnabled" :to="`[data-app-header-${target}]`">
     <slot />
   </Teleport>
 </template>

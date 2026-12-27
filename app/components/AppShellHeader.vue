@@ -1,34 +1,17 @@
 <script setup lang="ts">
-const {
-  title,
-  subtitle,
-  customTitle,
-  customSubtitle,
-  visible,
-  titleSize,
-  typeMs,
-  eraseMs,
-} = useAppHeader()
+const header = useAppHeaderState()
 const typed = useAppHeaderTyped()
-const { displayed: typedTitle, isTyping } = useTypedText(title, () => ({
-  typeMs: typeMs.value,
-  eraseMs: eraseMs.value,
-}))
+const title = computed(() => header.value.title)
+const subtitle = computed(() => header.value.subtitle)
+const { displayed: typedTitle, isTyping } = useTypedText(title, () => header.value.fastType)
 
 watchEffect(() => {
-  typed.value = {
-    text: typedTitle.value,
-    typing: isTyping.value,
-  }
+  typed.value = { text: typedTitle.value, typing: isTyping.value }
 })
 </script>
 
 <template>
-  <header
-    v-show="visible"
-    class="app-shell-header"
-    :aria-hidden="visible ? undefined : 'true'"
-  >
+  <header v-show="header.visible" class="app-shell-header">
     <div class="app-header">
       <div class="app-header__text">
         <div data-app-header-title class="app-header__title-slot">
@@ -36,11 +19,7 @@ watchEffect(() => {
             Typed прячется через :has(), только когда в слоте есть Teleport.
             Так не бывает пустого хедера при залипшем customTitle после KeepAlive.
           -->
-          <h1
-            class="app-header__title"
-            :class="{ 'app-header__title--display': titleSize === 'display' }"
-            :aria-label="title"
-          >
+          <h1 class="app-header__title" :aria-label="title">
             <!--
               Sizer держит ширину/высоту целевого title — печать не сжимает
               хедер и не дёргает main ниже.
@@ -49,7 +28,7 @@ watchEffect(() => {
             <span class="app-header__title-typed" aria-hidden="true">
               <span>{{ typedTitle }}</span>
               <span
-                v-show="isTyping && !customTitle"
+                v-show="isTyping && !header.customTitle"
                 class="app-header__title-caret"
               />
             </span>
@@ -58,7 +37,7 @@ watchEffect(() => {
         <div
           data-app-header-subtitle
           class="app-header__subtitle-slot"
-          :class="{ 'app-header__subtitle-slot--empty': !subtitle && !customSubtitle }"
+          :class="{ 'app-header__subtitle-slot--empty': !subtitle && !header.customSubtitle }"
         >
           <!--
             Sizer всегда в потоке (nbsp без subtitle) — высота хедера
@@ -73,7 +52,7 @@ watchEffect(() => {
           </p>
           <Transition name="header-subtitle">
             <p
-              v-if="subtitle && !customSubtitle"
+              v-if="subtitle && !header.customSubtitle"
               :key="subtitle"
               class="app-header__subtitle app-header__subtitle--view"
             >
@@ -167,13 +146,6 @@ watchEffect(() => {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* legacy: titleSize=display больше не используем для песен/сетов */
-.app-header__title--display {
-  font-size: var(--app-text-2xl);
-  letter-spacing: -0.03em;
-  line-height: 1.15;
 }
 
 .app-header__title-caret {

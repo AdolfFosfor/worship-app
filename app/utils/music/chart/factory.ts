@@ -10,13 +10,7 @@ import type {
   TimeSignature,
 } from '~~/shared/types'
 import { SECTION_LABELS } from '~~/shared/types'
-
-function uid(prefix: string): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`
-  }
-  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`
-}
+import { uid } from '../uid'
 
 export function createChord(symbol: string, duration?: ChartChord['duration']): ChartChord {
   return {
@@ -89,10 +83,4 @@ export function createEmptyChart(timeSignature: TimeSignature = '4/4'): ChordCha
 /** Deep clone that works with Vue reactive proxies (structuredClone cannot). */
 export function cloneChart(chart: ChordChart): ChordChart {
   return JSON.parse(JSON.stringify(chart)) as ChordChart
-}
-
-export function isChordChart(value: unknown): value is ChordChart {
-  if (!value || typeof value !== 'object') return false
-  const c = value as ChordChart
-  return c.v === 1 && Array.isArray(c.sections) && typeof c.timeSignature === 'string'
 }

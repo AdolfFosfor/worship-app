@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue'
 import { canonicalizeSessionTitle } from '~~/shared/i18n/messages'
-import { localDayKey } from '~/utils/dates'
-import { icons } from '~/utils/icons'
-
 import type { Setlist } from '~~/shared/types'
+import { localDayKey } from '~/utils/dates'
+import type { InputTextRef } from '~/utils/dom'
+import { icons } from '~/utils/icons'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -23,69 +22,39 @@ const emit = defineEmits<{
 const workspace = useWorkspaceStore()
 const { t } = useAppLocale()
 const { createSetlist } = useSetlists()
-const toast = useToast()
+const { showError, showSuccess } = useAppToast()
 
 const title = ref('')
 const serviceDate = ref<Date>(new Date())
 const busy = ref(false)
+const canSave = computed(() => Boolean(title.value.trim() && serviceDate.value) && !busy.value)
 
-/** Держит soft KB в цепочке user-gesture до after-enter реального поля. */
-const focusProxy = ref<HTMLInputElement | null>(null)
-const titleInput = ref<ComponentPublicInstance | HTMLElement | null>(null)
-const pendingFocus = ref(false)
-
-function titleEl(): HTMLInputElement | null {
-  const r = titleInput.value
-  if (!r) return null
-  if (r instanceof HTMLInputElement) return r
-  const root = (r as ComponentPublicInstance).$el as HTMLElement | undefined
-  if (root instanceof HTMLInputElement) return root
-  return root?.querySelector?.('input') ?? null
-}
+const focusProxy = ref<{ focus: () => void, blur: () => void } | null>(null)
+const titleInput = ref<InputTextRef>(null)
 
 function focusTitle() {
-  const el = titleEl()
-  if (!el) return
-  el.focus({ preventScroll: true })
-  el.select()
-}
-
-function resetForm() {
-  title.value = t('setlists.defaultTitle')
-  serviceDate.value = new Date()
-  busy.value = false
+  const el = titleInput.value?.$el
+  el?.focus({ preventScroll: true })
+  el?.select()
 }
 
 /** Вызывать из клика — proxy-focus до монтирования sheet (iOS). */
 function openSheet() {
   if (!workspace.canEditSetlists) return
-  focusProxy.value?.focus({ preventScroll: true })
-  pendingFocus.value = true
-  resetForm()
+  focusProxy.value?.focus()
   open.value = true
 }
 
-function close() {
-  if (busy.value) return
-  pendingFocus.value = false
-  titleEl()?.blur()
-  focusProxy.value?.blur()
-  open.value = false
-}
-
 function onAfterEnter() {
-  if (!pendingFocus.value) return
-  pendingFocus.value = false
   void nextTick(() => {
     focusTitle()
-    window.setTimeout(() => focusTitle(), 40)
+    window.setTimeout(focusTitle, 40)
   })
 }
 
 watch(open, (next) => {
   if (!next) {
-    pendingFocus.value = false
-    titleEl()?.blur()
+    titleInput.value?.$el?.blur()
     focusProxy.value?.blur()
     return
   }
@@ -93,68 +62,42 @@ watch(open, (next) => {
     open.value = false
     return
   }
-  // v-model без open() (?create=1) — без жеста, всё равно пробуем focus.
-  if (!pendingFocus.value) {
-    resetForm()
-    pendingFocus.value = true
-  }
+  title.value = t('setlists.defaultTitle')
+  serviceDate.value = new Date()
+  busy.value = false
 })
 
 async function save() {
-  if (!title.value.trim() || !serviceDate.value || busy.value) return
+  if (!canSave.value) return
   busy.value = true
   try {
     const setlist = await createSetlist({
       title: canonicalizeSessionTitle(title.value.trim()),
       serviceDate: localDayKey(serviceDate.value),
     })
-    pendingFocus.value = false
     open.value = false
     emit('created', setlist)
     if (props.navigateOnCreate) {
-      toast.add({ severity: 'success', summary: t('common.created'), life: 2000 })
+      showSuccess(t('common.created'))
       await navigateTo(`/setlists/${setlist.id}`)
     }
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('setlists.createFailed'),
-      life: 4000,
-    })
+    showError(e, 'setlists.createFailed')
   } finally {
     busy.value = false
   }
 }
 
-/** Выбор даты в календаре — сразу создать, если название уже заполнено. */
-function onDateSelect() {
-  if (!title.value.trim() || busy.value) return
-  void save()
-}
-
-defineExpose({
-  open: openSheet,
-  close,
-})
+defineExpose({ open: openSheet })
 </script>
 
 <template>
-  <input
-    ref="focusProxy"
-    class="create-setlist-sheet__focus-proxy"
-    type="text"
-    tabindex="-1"
-    aria-hidden="true"
-    inputmode="text"
-    autocomplete="off"
-  >
+  <AppFocusProxy ref="focusProxy" />
 
   <AppTopSheet
     v-model:open="open"
     :aria-label="t('setlists.newTitle')"
     :dismissable="!busy"
-    @dismiss="close"
     @after-enter="onAfterEnter"
   >
     <form class="create-setlist-sheet__form" @submit.prevent="save">
@@ -170,22 +113,21 @@ defineExpose({
 
       <label class="create-setlist-sheet__field">
         <span class="create-setlist-sheet__label">{{ t('setlists.fieldDate') }}</span>
+        <!-- Выбор даты в календаре — сразу создать, если название уже заполнено. -->
         <DatePicker
           v-model="serviceDate"
-          date-format="dd.mm.yy"
           class="w-full"
           show-icon
           :manual-input="false"
           append-to=".app-shell"
-          panel-class="create-setlist-datepicker"
-          @date-select="onDateSelect"
+          @date-select="save"
         />
       </label>
 
       <button
         type="submit"
         class="create-setlist-sheet__submit"
-        :disabled="busy || !title.trim() || !serviceDate"
+        :disabled="!canSave"
       >
         <AppIcon v-if="!busy" :name="icons.add" size="1.15rem" />
         {{ busy ? t('common.saving') : t('common.create') }}
@@ -194,20 +136,7 @@ defineExpose({
   </AppTopSheet>
 </template>
 
-<style>
-.create-setlist-sheet__focus-proxy {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  pointer-events: none;
-}
-
+<style scoped>
 .create-setlist-sheet__form {
   display: flex;
   flex-direction: column;
@@ -249,6 +178,4 @@ defineExpose({
   opacity: 0.55;
   cursor: wait;
 }
-
-/* Позиция/ширина панели — в layouts/default.vue (create-setlist-datepicker) */
 </style>

@@ -1,66 +1,39 @@
-import {
-  miniApp,
-  retrieveLaunchParams,
-  themeParams,
-  viewport,
-} from '@tma.js/sdk-vue'
-import { disableTelegramVerticalSwipes } from '~/utils/telegram/disableVerticalSwipes'
+import { miniApp, retrieveLaunchParams, swipeBehavior, themeParams, viewport } from '@tma.js/sdk-vue'
 
-function syncDarkClass(isDark: boolean) {
-  document.documentElement.classList.toggle('app-dark', isDark)
-}
-
-function syncFullscreenClass(isFullscreen: boolean) {
-  document.documentElement.classList.toggle('app-fullscreen', isFullscreen)
-}
-
-function isMobileTelegramPlatform(): boolean {
+function attempt<T>(run: () => T): T | undefined {
   try {
-    const { tgWebAppPlatform } = retrieveLaunchParams()
-    const platform = String(tgWebAppPlatform || '').toLowerCase()
-    return platform === 'ios' || platform.startsWith('android')
+    return run()
   } catch {
-    return false
+    return undefined
   }
+}
+
+const toggleRoot = (cls: string, on: boolean) => document.documentElement.classList.toggle(cls, on)
+const syncDarkClass = (isDark: boolean) => toggleRoot('app-dark', isDark)
+
+/** Запрещает сворачивание / закрытие Mini App вертикальным свайпом (Bot API 7.7+). */
+function disableVerticalSwipes() {
+  attempt(() => {
+    if (!swipeBehavior.isSupported()) return
+    if (!swipeBehavior.isMounted()) swipeBehavior.mount()
+    swipeBehavior.disableVertical()
+  })
 }
 
 function applyChromeColors() {
-  try {
-    if (miniApp.setHeaderColor.isAvailable()) {
-      // В fullscreen Telegram использует header color для контраста status bar.
-      miniApp.setHeaderColor('bg_color')
-    }
-  } catch {
-    // ignore
-  }
-  try {
-    if (miniApp.setBgColor.isAvailable()) {
-      miniApp.setBgColor('bg_color')
-    }
-  } catch {
-    // ignore
-  }
-  try {
-    if (miniApp.setBottomBarColor.isAvailable()) {
-      miniApp.setBottomBarColor('bg_color')
-    }
-  } catch {
-    // ignore
+  // В fullscreen Telegram использует header color для контраста status bar.
+  for (const setter of [miniApp.setHeaderColor, miniApp.setBgColor, miniApp.setBottomBarColor]) {
+    attempt(() => {
+      if (setter.isAvailable()) setter('bg_color')
+    })
   }
 }
 
 async function enterMobileFullscreen() {
-  if (!isMobileTelegramPlatform()) {
-    return
-  }
   try {
-    if (!viewport.requestFullscreen.isSupported()) {
-      return
-    }
-    if (!viewport.requestFullscreen.isAvailable()) {
-      return
-    }
-    await viewport.requestFullscreen()
+    const platform = String(retrieveLaunchParams().tgWebAppPlatform || '').toLowerCase()
+    if (platform !== 'ios' && !platform.startsWith('android')) return
+    if (viewport.requestFullscreen.isSupported() && viewport.requestFullscreen.isAvailable()) await viewport.requestFullscreen()
   } catch {
     // Старые клиенты / отказ пользователя / desktop WebView.
   }
@@ -79,78 +52,42 @@ export function applyTelegramTheme(): () => void {
     return () => undefined
   }
 
-  let unbindCssVars: (() => void) | undefined
-  try {
-    unbindCssVars = themeParams.bindCssVars()
-  } catch {
-    unbindCssVars = undefined
-  }
-
+  const disposers: Array<(() => void) | undefined> = [attempt(() => themeParams.bindCssVars())]
   syncDarkClass(themeParams.isDark())
-  const offDark = themeParams.isDark.sub(syncDarkClass)
+  disposers.push(themeParams.isDark.sub(syncDarkClass))
 
-  try {
+  attempt(() => {
     miniApp.mount()
     miniApp.ready()
     applyChromeColors()
-  } catch {
-    // miniApp unavailable outside capable clients — ignore.
-  }
+  })
 
-  let unbindViewportCss: (() => void) | undefined
-  let offFullscreen: (() => void) | undefined
-  let disposeSwipe: (() => void) | undefined
   void (async () => {
     try {
       await viewport.mount()
       viewport.expand()
-      try {
-        unbindViewportCss = viewport.bindCssVars()
-      } catch {
-        unbindViewportCss = undefined
-      }
-
-      try {
-        syncFullscreenClass(viewport.isFullscreen())
-        offFullscreen = viewport.isFullscreen.sub((isFs) => {
-          syncFullscreenClass(isFs)
+      disposers.push(attempt(() => viewport.bindCssVars()))
+      attempt(() => {
+        toggleRoot('app-fullscreen', viewport.isFullscreen())
+        disposers.push(viewport.isFullscreen.sub((isFs) => {
+          toggleRoot('app-fullscreen', isFs)
           // После смены fullscreen клиент иногда сбрасывает swipe behavior
-          disposeSwipe = disableTelegramVerticalSwipes()
-        })
-      } catch {
-        offFullscreen = undefined
-      }
-
+          disableVerticalSwipes()
+        }))
+      })
       await enterMobileFullscreen()
-      // После fullscreen клиент может обновить insets асинхронно —
-      // bindCssVars уже слушает safe_area / content_safe_area.
       applyChromeColors()
-
-      // Запрет вертикального свайпа «свернуть» (Bot API 7.7+)
-      disposeSwipe = disableTelegramVerticalSwipes()
     } catch {
       // Viewport APIs optional in mock / older clients.
-      disposeSwipe = disableTelegramVerticalSwipes()
     }
+    disableVerticalSwipes()
   })()
 
   return () => {
-    offDark()
-    offFullscreen?.()
-    disposeSwipe?.()
-    unbindCssVars?.()
-    unbindViewportCss?.()
-    document.documentElement.classList.remove('app-fullscreen')
-    const safeUnmount = (api: unknown) => {
-      const maybe = api as { unmount?: () => void }
-      try {
-        maybe.unmount?.()
-      } catch {
-        // already unmounted / unsupported
-      }
+    for (const dispose of disposers) dispose?.()
+    toggleRoot('app-fullscreen', false)
+    for (const api of [swipeBehavior, themeParams, viewport, miniApp]) {
+      attempt(() => (api as { unmount?: () => void }).unmount?.())
     }
-    safeUnmount(themeParams)
-    safeUnmount(viewport)
-    safeUnmount(miniApp)
   }
 }

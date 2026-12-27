@@ -9,7 +9,7 @@ defineProps<{
   text?: string | null
   emptyLabel: string
   /** false — скрыть пустой cue (например, нет членства) */
-  interactive?: boolean
+  interactive: boolean
   /** Пустое состояние — компактная иконка вместо подписи */
   compact?: boolean
 }>()
@@ -28,7 +28,7 @@ defineEmits<{
       'personal-note-cue--empty': !text,
       'personal-note-cue--compact': compact && !text,
     }"
-    :disabled="interactive === false"
+    :disabled="!interactive"
     :aria-label="!text ? emptyLabel : undefined"
     @click.stop="$emit('edit')"
   >

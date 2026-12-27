@@ -1,3 +1,4 @@
+import type { Ref } from 'vue'
 import {
   REPERTOIRE_THRESHOLDS,
   type RepertoirePeriodKey,
@@ -6,13 +7,12 @@ import type {
   DbRepertoirePulseSummary,
   DbRepertoireSongDetail,
   DbRepertoireSongStat,
-  RepertoirePulseSummary,
   RepertoireSongDetail,
-  RepertoireSongStat,
 } from '~~/shared/types'
+import { appT, errorMessage } from '~/utils/errors'
 import { periodFromKey } from '~/utils/repertoire/period'
 import { mapPulseSummary, mapSongDetail, mapSongStat } from '~/utils/repertoire/map'
-import { localTodayKey } from '~/utils/dates'
+import { localTodayKey, monthKeyFromIso } from '~/utils/dates'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useWorkspaceStore } from '~/stores/workspace'
 import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
@@ -26,59 +26,10 @@ import {
 import { useAuthStore } from '~/stores/auth'
 import { buildLocalRepertoirePulse } from '~/utils/offline/pulse'
 
-/** KeepAlive / мутации сетов — перезагрузка pulse. */
-export function useRepertoirePulseRevision() {
-  const revision = useState('repertoire-pulse-revision', () => 0)
-  const cachedPeriod = useState<RepertoirePeriodKey | null>('repertoire-pulse-period', () => null)
-
-  function bumpRepertoirePulseRevision() {
-    revision.value += 1
-    // Не обнуляем summary/songs: иначе активный экран пульса пустеет до reload.
-    // Сбрасываем только метку кэша — fetch с force перезапишет данные.
-    cachedPeriod.value = null
-  }
-
-  function syncRepertoireOnActivate(reload: () => void | Promise<void>) {
-    const seen = ref(revision.value)
-    /** Пока экран активен: bump (добавление в сет и т.п.) иначе обнуляет кэш без reload. */
-    const pageActive = usePageActive()
-
-    function pullIfStale() {
-      if (seen.value === revision.value) return
-      seen.value = revision.value
-      void reload()
-    }
-
-    onActivated(() => {
-      pullIfStale()
-    })
-
-    watch(
-      revision,
-      () => {
-        if (!pageActive.value) return
-        pullIfStale()
-      },
-    )
-
-    return {
-      markRepertoireSynced() {
-        seen.value = revision.value
-      },
-    }
-  }
-
-  return {
-    repertoirePulseRevision: revision,
-    bumpRepertoirePulseRevision,
-    syncRepertoireOnActivate,
-  }
-}
+type FetchOptions = { force?: boolean; period?: RepertoirePeriodKey }
 
 export function useRepertoirePulse() {
-  const summary = useState<RepertoirePulseSummary | null>('repertoire-pulse-summary', () => null)
-  const songs = useState<RepertoireSongStat[] | null>('repertoire-pulse-songs', () => null)
-  const cachedPeriod = useState<RepertoirePeriodKey | null>('repertoire-pulse-period', () => null)
+  const { pulseSummary: summary, pulseSongs: songs, pulsePeriod: cachedPeriod, setlistsComplete } = useOfflineLibraryState()
   const period = useState<RepertoirePeriodKey>(
     'repertoire-pulse-period-ui',
     () => REPERTOIRE_THRESHOLDS.defaultPeriod,
@@ -88,153 +39,110 @@ export function useRepertoirePulse() {
   const loadingDetail = ref(false)
   const error = ref<string | null>(null)
 
-  function boundsFor(p: RepertoirePeriodKey = period.value) {
-    return periodFromKey(p, localTodayKey())
+  function markCached(next: RepertoirePeriodKey) {
+    period.value = next
+    cachedPeriod.value = next
+    scheduleOfflinePersist()
   }
 
-  function cacheMatches(p: RepertoirePeriodKey) {
-    return cachedPeriod.value === p
-  }
-
-  async function fetchSummary(opts?: { force?: boolean; period?: RepertoirePeriodKey }) {
-    const workspace = useWorkspaceStore()
+  async function fetchPulse<T>(
+    target: Ref<T | null>,
+    loading: Ref<boolean>,
+    rpc: 'repertoire_pulse_summary' | 'repertoire_pulse_songs',
+    map: (data: unknown) => T,
+    opts?: FetchOptions,
+  ): Promise<T | null> {
+    const workspace = useWorkspaceStore().workspace
     const nextPeriod = opts?.period ?? period.value
-    if (!workspace.workspace) {
-      summary.value = null
+    if (!workspace) {
+      target.value = null
       return null
     }
 
-    await ensureOfflineCache()
-    if (summary.value && cacheMatches(nextPeriod) && !opts?.force) return summary.value
-    const localPulse = () => {
+    const cached = () => (target.value && cachedPeriod.value === nextPeriod ? target.value : null)
+    const local = () => {
+      const hit = cached()
+      if (hit) return hit
       const built = buildLocalRepertoirePulse(nextPeriod)
       if (!built) return null
       summary.value = built.summary
       songs.value = built.songs
-      period.value = nextPeriod
-      cachedPeriod.value = nextPeriod
-      scheduleOfflinePersist()
-      return built.summary
+      markCached(nextPeriod)
+      return target.value
     }
-    if (isBrowserOffline()) {
-      const local = (summary.value && cacheMatches(nextPeriod) ? summary.value : null) ?? localPulse()
-      if (local) {
-        useOfflineMode().markServingLocal()
-        return local
-      }
-    }
-
-    loadingSummary.value = true
-    error.value = null
-    try {
-      const { from, today } = boundsFor(nextPeriod)
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase.rpc('repertoire_pulse_summary', {
-        p_workspace_id: workspace.workspace.id,
-        p_from: from,
-        p_today: today,
-      })
-      if (qError) throw qError
-      summary.value = mapPulseSummary(data as DbRepertoirePulseSummary)
-      period.value = nextPeriod
-      cachedPeriod.value = nextPeriod
-      scheduleOfflinePersist()
-      return summary.value
-    } catch (e) {
-      if (isNetworkFailure(e)) {
-        const auth = useAuthStore()
-        if (!summary.value && auth.user) await hydrateOfflineSnapshot(auth.user.id)
-        const local = (summary.value && cacheMatches(nextPeriod) ? summary.value : null) ?? localPulse()
-        if (local) {
-          useOfflineMode().markServingLocal()
-          error.value = null
-          return local
-        }
-      }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить пульс репертуара'
-      throw e
-    } finally {
-      loadingSummary.value = false
-    }
-  }
-
-  async function fetchSongs(opts?: { force?: boolean; period?: RepertoirePeriodKey }) {
-    const workspace = useWorkspaceStore()
-    const nextPeriod = opts?.period ?? period.value
-    if (!workspace.workspace) {
-      songs.value = null
-      return []
+    const serveLocal = () => {
+      const value = local()
+      if (value) useOfflineMode().markServingLocal()
+      return value
     }
 
     await ensureOfflineCache()
-    if (songs.value && cacheMatches(nextPeriod) && !opts?.force) return songs.value
-    const localPulseSongs = () => {
-      const built = buildLocalRepertoirePulse(nextPeriod)
-      if (!built) return null
-      summary.value = built.summary
-      songs.value = built.songs
-      period.value = nextPeriod
-      cachedPeriod.value = nextPeriod
-      scheduleOfflinePersist()
-      return built.songs
-    }
+    if (!opts?.force && cached()) return target.value
     if (isBrowserOffline()) {
-      const local = (songs.value && cacheMatches(nextPeriod) ? songs.value : null) ?? localPulseSongs()
-      if (local) {
-        useOfflineMode().markServingLocal()
-        return local
-      }
+      const value = serveLocal()
+      if (value) return value
     }
 
-    loadingSongs.value = true
+    loading.value = true
     error.value = null
     try {
-      const { from, today } = boundsFor(nextPeriod)
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase.rpc('repertoire_pulse_songs', {
-        p_workspace_id: workspace.workspace.id,
+      const { from, today } = periodFromKey(nextPeriod)
+      const { data, error: qError } = await getSupabaseBrowserClient().rpc(rpc, {
+        p_workspace_id: workspace.id,
         p_from: from,
         p_today: today,
       })
       if (qError) throw qError
-      const rows = (data ?? []) as DbRepertoireSongStat[]
-      songs.value = rows.map(mapSongStat)
-      period.value = nextPeriod
-      cachedPeriod.value = nextPeriod
-      scheduleOfflinePersist()
-      return songs.value
+      target.value = map(data)
+      markCached(nextPeriod)
+      return target.value
     } catch (e) {
       if (isNetworkFailure(e)) {
-        const auth = useAuthStore()
-        if (!songs.value && auth.user) await hydrateOfflineSnapshot(auth.user.id)
-        const local = (songs.value && cacheMatches(nextPeriod) ? songs.value : null) ?? localPulseSongs()
-        if (local) {
-          useOfflineMode().markServingLocal()
-          error.value = null
-          return local
-        }
+        const user = useAuthStore().user
+        if (!target.value && user) await hydrateOfflineSnapshot(user.id)
+        const value = serveLocal()
+        if (value) return value
       }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить статистику песен'
+      error.value = errorMessage(e, appT('common.loadFailed'))
       throw e
     } finally {
-      loadingSongs.value = false
+      loading.value = false
     }
   }
 
-  async function setPeriod(next: RepertoirePeriodKey) {
-    if (period.value === next && cacheMatches(next) && summary.value && songs.value) {
-      return
-    }
-    period.value = next
+  function fetchSummary(opts?: FetchOptions) {
+    return fetchPulse(
+      summary,
+      loadingSummary,
+      'repertoire_pulse_summary',
+      (data) => mapPulseSummary(data as DbRepertoirePulseSummary),
+      opts,
+    )
+  }
+
+  async function refreshAll(next: RepertoirePeriodKey = period.value) {
     await Promise.all([
       fetchSummary({ force: true, period: next }),
-      fetchSongs({ force: true, period: next }),
+      fetchPulse(
+        songs,
+        loadingSongs,
+        'repertoire_pulse_songs',
+        (data) => ((data ?? []) as DbRepertoireSongStat[]).map(mapSongStat),
+        { force: true, period: next },
+      ),
     ])
   }
 
+  async function setPeriod(next: RepertoirePeriodKey) {
+    if (period.value === next && cachedPeriod.value === next && summary.value && songs.value) {
+      return
+    }
+    period.value = next
+    await refreshAll(next)
+  }
+
   function songDetailFromCache(songId: string): RepertoireSongDetail | null {
-    const library = useOfflineLibraryState()
-    if (!library.setlistsComplete.value) return null
+    if (!setlistsComplete.value) return null
     const today = localTodayKey()
     const song = useSongCache().peekSong(songId)
     const stat = songs.value?.find((item) => item.songId === songId)
@@ -242,7 +150,7 @@ export function useRepertoirePulse() {
       .filter((setlist) =>
         setlist.status === 'published'
         && setlist.serviceDate < today
-        && setlist.items.some((item) => item.songId === songId || item.song.id === songId),
+        && setlist.items.some((item) => item.songId === songId),
       )
       .map((setlist) => ({
         setlistId: setlist.id,
@@ -254,62 +162,50 @@ export function useRepertoirePulse() {
 
     const monthlyMap = new Map<string, number>()
     for (const play of performances) {
-      const ym = play.serviceDate.slice(0, 7)
+      const ym = monthKeyFromIso(play.serviceDate)
       monthlyMap.set(ym, (monthlyMap.get(ym) ?? 0) + 1)
     }
-    const dates = performances.map((play) => play.serviceDate).sort()
     return {
       songId,
       title: song?.title ?? stat?.title ?? performances[0]?.setlistTitle ?? '',
       totalAll: performances.length,
-      firstDate: dates[0] ?? null,
-      lastDate: dates[dates.length - 1] ?? null,
+      firstDate: performances.at(-1)?.serviceDate ?? null,
+      lastDate: performances[0]?.serviceDate ?? null,
       performances,
       monthly: [...monthlyMap.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([ym, count]) => ({ ym, c: count })),
+        .map(([ym, c]) => ({ ym, c })),
     }
   }
 
   async function fetchSongDetail(songId: string): Promise<RepertoireSongDetail | null> {
-    const workspace = useWorkspaceStore()
-    if (!workspace.workspace) return null
+    const workspace = useWorkspaceStore().workspace
+    if (!workspace) return null
+
+    const serveLocal = () => {
+      const cached = songDetailFromCache(songId)
+      if (cached) useOfflineMode().markServingLocal()
+      return cached
+    }
 
     loadingDetail.value = true
     try {
       await ensureOfflineCache()
-      if (isBrowserOffline()) {
-        const cached = songDetailFromCache(songId)
-        if (cached) useOfflineMode().markServingLocal()
-        return cached
-      }
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase.rpc('repertoire_song_detail', {
-        p_workspace_id: workspace.workspace.id,
+      if (isBrowserOffline()) return serveLocal()
+      const { data, error: qError } = await getSupabaseBrowserClient().rpc('repertoire_song_detail', {
+        p_workspace_id: workspace.id,
         p_song_id: songId,
         p_today: localTodayKey(),
       })
       if (qError) throw qError
-      if (!data) return null
-      return mapSongDetail(data as DbRepertoireSongDetail)
+      return data ? mapSongDetail(data as DbRepertoireSongDetail) : null
     } catch (e) {
-      if (!isNetworkFailure(e)) throw e
-      const cached = songDetailFromCache(songId)
-      if (cached) {
-        useOfflineMode().markServingLocal()
-        return cached
-      }
+      const cached = isNetworkFailure(e) ? serveLocal() : null
+      if (cached) return cached
       throw e
     } finally {
       loadingDetail.value = false
     }
-  }
-
-  async function refreshAll() {
-    await Promise.all([
-      fetchSummary({ force: true, period: period.value }),
-      fetchSongs({ force: true, period: period.value }),
-    ])
   }
 
   return {
@@ -321,10 +217,8 @@ export function useRepertoirePulse() {
     loadingDetail,
     error,
     fetchSummary,
-    fetchSongs,
+    refreshAll,
     setPeriod,
     fetchSongDetail,
-    refreshAll,
-    periodBounds: boundsFor,
   }
 }

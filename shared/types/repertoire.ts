@@ -1,32 +1,17 @@
 import type { EntityId } from './common'
 import type { RepertoireStaleTier } from '../repertoire/thresholds'
 
-/** День с числом исполнений (sparse — только дни с активностью). */
-export interface RepertoireActivityDay {
-  d: string
-  c: number
-}
-
 export interface RepertoireSongHint {
   id: EntityId
   title: string
-  lastDate: string
   total: number
-  firstDate: string
-  staleTier?: RepertoireStaleTier | null
 }
-
-/** @deprecated use RepertoireSongHint */
-export type RepertoireStaleHint = RepertoireSongHint
 
 export interface RepertoirePulseSummary {
   executionCount: number
   uniqueSongs: number
   newSongs: number
   staleCount: number
-  from: string
-  to: string
-  staleHint: RepertoireSongHint[]
   frequentHint: RepertoireSongHint[]
 }
 
@@ -34,15 +19,11 @@ export interface RepertoireSongStat {
   songId: EntityId
   title: string
   executionCount: number
-  count30: number
-  count90: number
-  count365: number
   totalAll: number
   firstDate: string
   lastDate: string
   isNewInPeriod: boolean
   staleTier: RepertoireStaleTier | null
-  activity: RepertoireActivityDay[]
 }
 
 export interface RepertoireSongPerformance {
@@ -72,22 +53,10 @@ export interface DbRepertoirePulseSummary {
   unique_songs: number
   new_songs: number
   stale_count: number
-  from: string
-  to: string
-  stale_hint: Array<{
-    id: string
-    title: string
-    last_date: string
-    total: number
-    first_date: string
-    stale_tier?: string | null
-  }>
   frequent_hint: Array<{
     id: string
     title: string
-    last_date: string
     total: number
-    first_date: string
   }>
 }
 
@@ -95,15 +64,11 @@ export interface DbRepertoireSongStat {
   song_id: string
   title: string
   execution_count: number
-  count_30: number
-  count_90: number
-  count_365: number
   total_all: number
   first_date: string
   last_date: string
   is_new_in_period: boolean
   stale_tier: string | null
-  activity: Array<{ d: string; c: number }>
 }
 
 export interface DbRepertoireSongDetail {
@@ -119,7 +84,5 @@ export interface DbRepertoireSongDetail {
   }>
   monthly: Array<{ ym: string; c: number }>
 }
-
-export type RepertoireSongStatus = 'new' | 'active' | 'cooling' | 'stale' | 'dormant'
 
 export type RepertoireSongSort = 'plays' | 'last' | 'first' | 'title'

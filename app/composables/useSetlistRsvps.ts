@@ -1,3 +1,4 @@
+import { appT } from '~/utils/errors'
 import type { DbSetlistRsvp, SetlistRsvp, SetlistRsvpStatus } from '~~/shared/types'
 import { mapSetlistRsvp } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
@@ -14,56 +15,47 @@ import {
 export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
   const rsvps = ref<SetlistRsvp[]>([])
   const loading = ref(false)
-  const error = ref<string | null>(null)
   const saving = ref(false)
+  const library = useOfflineLibraryState()
+  const offline = useOfflineMode()
+  const workspace = useWorkspaceStore()
 
-  async function fetchRsvps(opts?: { quiet?: boolean }) {
+  async function fetchRsvps(quiet = false): Promise<void> {
     const id = toValue(setlistId)
     if (!id) {
       rsvps.value = []
-      return []
+      return
     }
 
-    if (!opts?.quiet) loading.value = true
-    error.value = null
+    if (!quiet) loading.value = true
     await ensureOfflineCache()
-    const libraryState = useOfflineLibraryState()
-    const cached = libraryState.rsvps.value[id]
-      ?? (libraryState.setlistsComplete.value ? [] : undefined)
-    if (cached) rsvps.value = cached
-    if (cached && (isBrowserOffline() || !opts?.quiet)) {
+    const cached = library.rsvps.value[id] ?? (library.setlistsComplete.value ? [] : undefined)
+    if (cached) {
+      rsvps.value = cached
       if (isBrowserOffline()) {
-        useOfflineMode().markServingLocal()
-        if (!opts?.quiet) loading.value = false
-        return rsvps.value
-      }
-      if (!opts?.quiet) {
+        offline.markServingLocal()
         loading.value = false
-        void fetchRsvps({ quiet: true })
-        return rsvps.value
+        return
+      }
+      if (!quiet) {
+        loading.value = false
+        void fetchRsvps(true).catch(() => {})
+        return
       }
     }
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase
+      const { data, error } = await getSupabaseBrowserClient()
         .from('setlist_rsvps')
         .select('*')
         .eq('setlist_id', id)
-      if (qError) throw qError
+      if (error) throw error
       rsvps.value = ((data ?? []) as DbSetlistRsvp[]).map(mapSetlistRsvp)
-      const library = useOfflineLibraryState()
       library.rsvps.value = { ...library.rsvps.value, [id]: rsvps.value }
       scheduleOfflinePersist()
-      return rsvps.value
     } catch (e) {
-      if (isNetworkFailure(e)) {
-        rsvps.value = useOfflineLibraryState().rsvps.value[id] ?? rsvps.value
-        useOfflineMode().markServingLocal()
-        error.value = null
-        return rsvps.value
-      }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить ответы'
-      throw e
+      if (!isNetworkFailure(e)) throw e
+      rsvps.value = library.rsvps.value[id] ?? rsvps.value
+      offline.markServingLocal()
     } finally {
       loading.value = false
     }
@@ -71,54 +63,24 @@ export function useSetlistRsvps(setlistId: MaybeRefOrGetter<string>) {
 
   async function upsertOwnStatus(status: SetlistRsvpStatus) {
     assertWritable()
-    const workspace = useWorkspaceStore()
     const memberId = workspace.membership?.id
     const id = toValue(setlistId)
-    if (!memberId || !id) {
-      throw new Error('Нет членства в команде')
-    }
+    if (!memberId || !id) throw new Error(appT('errors.noWorkspace'))
 
     saving.value = true
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase
+      const { data, error } = await getSupabaseBrowserClient()
         .from('setlist_rsvps')
-        .upsert(
-          {
-            setlist_id: id,
-            member_id: memberId,
-            status,
-          },
-          { onConflict: 'setlist_id,member_id' },
-        )
+        .upsert({ setlist_id: id, member_id: memberId, status }, { onConflict: 'setlist_id,member_id' })
         .select('*')
         .single()
-      if (qError) throw qError
-
+      if (error) throw error
       const mapped = mapSetlistRsvp(data as DbSetlistRsvp)
-      const idx = rsvps.value.findIndex((r) => r.memberId === memberId)
-      if (idx >= 0) {
-        rsvps.value = rsvps.value.map((r, i) => (i === idx ? mapped : r))
-      } else {
-        rsvps.value = [...rsvps.value, mapped]
-      }
-      return mapped
+      rsvps.value = [...rsvps.value.filter((r) => r.memberId !== memberId), mapped]
     } finally {
       saving.value = false
     }
   }
 
-  function statusForMember(memberId: string): SetlistRsvpStatus | null {
-    return rsvps.value.find((r) => r.memberId === memberId)?.status ?? null
-  }
-
-  return {
-    rsvps,
-    loading,
-    error,
-    saving,
-    fetchRsvps,
-    upsertOwnStatus,
-    statusForMember,
-  }
+  return { rsvps, loading, saving, fetchRsvps, upsertOwnStatus }
 }

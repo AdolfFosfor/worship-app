@@ -1,36 +1,26 @@
 import { postEvent, retrieveLaunchParams, supports } from '@tma.js/sdk-vue'
 
 function isPortrait(): boolean {
-  if (typeof window === 'undefined') {
-    return true
-  }
-  if (window.matchMedia('(orientation: portrait)').matches) {
-    return true
-  }
-  return window.innerHeight >= window.innerWidth
+  return window.matchMedia('(orientation: portrait)').matches || window.innerHeight >= window.innerWidth
 }
 
-function lockViaTelegram(): boolean {
+function setTelegramLock(locked: boolean): boolean {
   try {
-    const { tgWebAppVersion } = retrieveLaunchParams()
-    if (!supports('web_app_toggle_orientation_lock', tgWebAppVersion)) {
-      return false
-    }
-    postEvent('web_app_toggle_orientation_lock', { locked: true })
+    if (!supports('web_app_toggle_orientation_lock', retrieveLaunchParams().tgWebAppVersion)) return false
+    postEvent('web_app_toggle_orientation_lock', { locked })
     return true
   } catch {
     return false
   }
 }
 
-function lockViaScreenApi(): void {
+function lockViaScreenApi() {
   try {
     const orientation = screen.orientation as ScreenOrientation & {
       lock?: (orientation: OrientationLockType) => Promise<void>
     }
-    void orientation.lock?.('portrait').catch(() => {
-      // Нужен fullscreen / PWA — в обычном WebView часто недоступно.
-    })
+    // Нужен fullscreen / PWA — в обычном WebView часто недоступно.
+    void orientation.lock?.('portrait').catch(() => undefined)
   } catch {
     // ignore
   }
@@ -42,40 +32,24 @@ function lockViaScreenApi(): void {
  */
 export function lockPortraitOrientation(): () => void {
   let locked = false
-  let disposed = false
+  const listeners = new AbortController()
 
   const tryLock = () => {
-    if (disposed || locked || !isPortrait()) {
-      return
-    }
-    const viaTg = lockViaTelegram()
+    if (listeners.signal.aborted || locked || !isPortrait()) return
+    locked = setTelegramLock(true)
     lockViaScreenApi()
-    locked = viaTg
+  }
+  const onOrient = () => {
+    if (!locked) window.setTimeout(tryLock, 120)
   }
 
   tryLock()
-
-  const onOrient = () => {
-    window.setTimeout(tryLock, 120)
-  }
-
-  window.addEventListener('orientationchange', onOrient)
-  window.visualViewport?.addEventListener('resize', onOrient)
+  const opts = { signal: listeners.signal }
+  window.addEventListener('orientationchange', onOrient, opts)
+  window.visualViewport?.addEventListener('resize', onOrient, opts)
 
   return () => {
-    disposed = true
-    window.removeEventListener('orientationchange', onOrient)
-    window.visualViewport?.removeEventListener('resize', onOrient)
-    if (!locked) {
-      return
-    }
-    try {
-      const { tgWebAppVersion } = retrieveLaunchParams()
-      if (supports('web_app_toggle_orientation_lock', tgWebAppVersion)) {
-        postEvent('web_app_toggle_orientation_lock', { locked: false })
-      }
-    } catch {
-      // ignore
-    }
+    listeners.abort()
+    if (locked) setTelegramLock(false)
   }
 }

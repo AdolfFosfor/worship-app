@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RepertoirePeriodKey } from '~~/shared/repertoire/thresholds'
 import type { RepertoireMonthlyBucket } from '~~/shared/types'
+import { formatIsoDate } from '~/utils/dates'
 import {
   fillMonthlyHistory,
   monthlyBarHeightPct,
@@ -11,14 +12,9 @@ const props = defineProps<{
   monthly: RepertoireMonthlyBucket[]
   period: RepertoirePeriodKey
   firstDate?: string | null
-  locale?: string
 }>()
 
-const LOCALE_TAG: Record<string, string> = {
-  ru: 'ru-RU',
-  ro: 'ro-RO',
-  en: 'en-GB',
-}
+const { locale } = useAppLocale()
 
 const series = computed(() =>
   fillMonthlyHistory(props.monthly, props.period, {
@@ -47,21 +43,10 @@ const bars = computed(() =>
 )
 
 function formatMonthLabel(ym: string): string {
-  const tag = LOCALE_TAG[props.locale ?? 'en'] ?? props.locale ?? 'en-GB'
-  const date = new Date(`${ym}-01T12:00:00`)
-  if (Number.isNaN(date.getTime())) return ym
-
-  if (compact.value && spansYears.value) {
-    const month = new Intl.DateTimeFormat(tag, { month: 'short' }).format(date)
-    const year = String(date.getFullYear()).slice(2)
-    return `${month.replace(/\.$/, '')}’${year}`
-  }
-
-  if (compact.value) {
-    return new Intl.DateTimeFormat(tag, { month: 'short' }).format(date).replace(/\.$/, '')
-  }
-
-  return new Intl.DateTimeFormat(tag, { month: 'short' }).format(date)
+  const month = formatIsoDate(`${ym}-01`, locale.value, 'monthShort')
+  if (!compact.value) return month
+  const short = month.replace(/\.$/, '')
+  return spansYears.value ? `${short}’${ym.slice(2, 4)}` : short
 }
 </script>
 

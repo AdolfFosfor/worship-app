@@ -1,4 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { DEV_MOCK_HASH } from '~~/shared/devMock'
+
+const MAX_AGE_SEC = 86400
 
 export interface TelegramWebAppUser {
   id: number
@@ -11,81 +14,49 @@ export interface TelegramWebAppUser {
   photo_url?: string
 }
 
-export interface ValidatedTelegramInitData {
-  user: TelegramWebAppUser
-  authDate: number
-  raw: string
+function unauthorized(statusMessage: string) {
+  return createError({ statusCode: 401, statusMessage })
 }
 
 function buildDataCheckString(params: URLSearchParams): string {
-  const pairs: string[] = []
-  for (const key of [...params.keys()].sort()) {
-    if (key === 'hash') continue
-    pairs.push(`${key}=${params.get(key)}`)
-  }
-  return pairs.join('\n')
+  return [...params.keys()]
+    .filter((key) => key !== 'hash')
+    .sort()
+    .map((key) => `${key}=${params.get(key)}`)
+    .join('\n')
 }
 
 /**
  * Validates Telegram Mini App initData per Bot API.
- * Dev mock hash `dev_mock_hash` is accepted only when `allowDevMock` is true.
+ * Dev mock hash is accepted only when `allowDevMock` is true.
  */
-export function validateTelegramInitData(
-  initDataRaw: string,
-  botToken: string,
-  options: { allowDevMock?: boolean; maxAgeSec?: number } = {},
-): ValidatedTelegramInitData {
-  const { allowDevMock = false, maxAgeSec = 86400 } = options
+export function validateTelegramInitData(initDataRaw: string, botToken: string, allowDevMock: boolean): TelegramWebAppUser {
   const params = new URLSearchParams(initDataRaw)
   const hash = params.get('hash')
   const userRaw = params.get('user')
   const authDateRaw = params.get('auth_date')
+  if (!hash || !userRaw || !authDateRaw) throw unauthorized('Invalid Telegram init data')
 
-  if (!hash || !userRaw || !authDateRaw) {
-    throw createError({ statusCode: 401, statusMessage: 'Invalid Telegram init data' })
-  }
-
-  const isDevMock = allowDevMock && hash === 'dev_mock_hash'
-
+  const isDevMock = allowDevMock && hash === DEV_MOCK_HASH
   if (!isDevMock) {
     const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest()
-    const calculated = createHmac('sha256', secretKey)
-      .update(buildDataCheckString(params))
-      .digest('hex')
-
-    const a = Buffer.from(calculated, 'hex')
+    const a = createHmac('sha256', secretKey).update(buildDataCheckString(params)).digest()
     const b = Buffer.from(hash, 'hex')
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      throw createError({ statusCode: 401, statusMessage: 'Telegram init data hash mismatch' })
-    }
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw unauthorized('Telegram init data hash mismatch')
   }
 
   const authDate = Number(authDateRaw)
-  if (!Number.isFinite(authDate)) {
-    throw createError({ statusCode: 401, statusMessage: 'Invalid auth_date' })
-  }
-
-  if (!isDevMock && maxAgeSec > 0) {
-    const age = Math.floor(Date.now() / 1000) - authDate
-    if (age > maxAgeSec) {
-      throw createError({ statusCode: 401, statusMessage: 'Telegram init data expired' })
-    }
+  if (!Number.isFinite(authDate)) throw unauthorized('Invalid auth_date')
+  if (!isDevMock && Math.floor(Date.now() / 1000) - authDate > MAX_AGE_SEC) {
+    throw unauthorized('Telegram init data expired')
   }
 
   let user: TelegramWebAppUser
   try {
     user = JSON.parse(userRaw) as TelegramWebAppUser
   } catch {
-    throw createError({ statusCode: 401, statusMessage: 'Invalid Telegram user payload' })
+    throw unauthorized('Invalid Telegram user payload')
   }
-
-  if (!user?.id || !user.first_name) {
-    throw createError({ statusCode: 401, statusMessage: 'Incomplete Telegram user' })
-  }
-
-  return { user, authDate, raw: initDataRaw }
-}
-
-export function telegramEmail(telegramId: number): string {
-  return `tg_${telegramId}@telegram.local`
+  if (!user?.id || !user.first_name) throw unauthorized('Incomplete Telegram user')
+  return user
 }

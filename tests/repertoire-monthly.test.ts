@@ -4,9 +4,10 @@ import {
   fillMonthlyHistory,
   monthlyBarHeightPct,
   monthlySeriesMax,
-  monthlySeriesSum,
   monthsInclusive,
 } from '../app/utils/repertoire/monthly'
+
+const monthlySeriesSum = (series: { c: number }[]) => series.reduce((acc, row) => acc + row.c, 0)
 
 const egypt = [
   { ym: '2024-03', c: 1 },

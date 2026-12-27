@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorMessage } from '~/utils/errors'
 import type { SiteImportResult } from '~~/shared/songs/siteImport'
 import { icons } from '~/utils/icons'
 import {
@@ -18,7 +19,7 @@ export type PlainSheetImportMeta = {
 const props = defineProps<{
   modelValue: string
   /** Селектор места для кнопки импорта */
-  importTo?: string
+  importTo: string
 }>()
 
 const emit = defineEmits<{
@@ -27,7 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
-const toast = useToast()
+const { notify, showError, showSuccess } = useAppToast()
 const haptics = useHaptics()
 const { requireConfirm } = useAppConfirm()
 
@@ -36,12 +37,11 @@ const importing = ref(false)
 const importOpen = ref(false)
 
 const route = useRoute()
-watch(() => route.path, () => {
+const closeImport = () => {
   importOpen.value = false
-})
-onDeactivated(() => {
-  importOpen.value = false
-})
+}
+watch(() => route.path, closeImport)
+onDeactivated(closeImport)
 
 const lines = computed(() => parsePlainSheet(props.modelValue))
 
@@ -76,7 +76,7 @@ function pickPdf() {
 
 function applyImport(text: string, meta?: PlainSheetImportMeta) {
   emit('imported', text, meta)
-  toast.add({ severity: 'success', summary: t('lyrics.importSuccess'), life: 2000 })
+  showSuccess(t('lyrics.importSuccess'))
   haptics.success()
 }
 
@@ -96,12 +96,7 @@ function requestImport(text: string, meta?: PlainSheetImportMeta) {
 function onSiteImport(result: SiteImportResult) {
   const text = prepareImportedPlainSheet(result.sheet)
   if (!text) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: t('song.importSiteEmpty'),
-      life: 4000,
-    })
+    showError(null, 'song.importSiteEmpty')
     return
   }
   requestImport(text, {
@@ -121,12 +116,7 @@ const textarea = ref<HTMLTextAreaElement | null>(null)
 
 function onPasteUnavailable() {
   textarea.value?.focus({ preventScroll: true })
-  toast.add({
-    severity: 'warn',
-    summary: t('song.importPasteUnavailable'),
-    detail: t('song.importPasteFallback'),
-    life: 4000,
-  })
+  notify('warn', t('song.importPasteUnavailable'), t('song.importPasteFallback'))
 }
 
 async function onFileChange(event: Event) {
@@ -136,12 +126,7 @@ async function onFileChange(event: Event) {
   if (!file) return
 
   if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: t('lyrics.importFailed'),
-      life: 4000,
-    })
+    showError(null, 'lyrics.importFailed')
     return
   }
 
@@ -150,13 +135,8 @@ async function onFileChange(event: Event) {
     const { importPdfPlainSheet } = await import('~/utils/music/import/importPdfPlainSheet')
     requestImport(await importPdfPlainSheet(file))
   } catch (e) {
-    const code = e instanceof Error ? e.message : ''
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: code === 'PDF_EMPTY' ? t('lyrics.importEmpty') : t('lyrics.importFailed'),
-      life: 4000,
-    })
+    const code = errorMessage(e, '')
+    showError(null, code === 'PDF_EMPTY' ? 'lyrics.importEmpty' : 'lyrics.importFailed')
   } finally {
     importing.value = false
   }
@@ -174,7 +154,7 @@ async function onFileChange(event: Event) {
       aria-hidden="true"
       @change="onFileChange"
     >
-    <Teleport :to="importTo || 'body'" :disabled="!importTo" defer>
+    <Teleport :to="importTo" defer>
       <button
         type="button"
         class="app-fact plain-editor__import app-ring-hover"
@@ -275,8 +255,7 @@ async function onFileChange(event: Event) {
   margin: 0;
   padding: var(--app-space-3);
   border: 0;
-  font-family:
-    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 16px;
   font-weight: 400;
   line-height: 1.5;

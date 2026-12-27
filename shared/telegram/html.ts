@@ -25,27 +25,9 @@ export function code(text: string): string {
   return `<code>${escapeHtml(text)}</code>`
 }
 
-export function link(text: string, url: string): string {
-  if (!/^https?:\/\//i.test(url)) return escapeHtml(text)
-  return `<a href="${escapeHtml(url)}">${escapeHtml(text)}</a>`
-}
-
 /** Join non-empty lines with `\n`. Skips null/undefined/false/''. */
 export function lines(
   ...parts: Array<string | null | undefined | false>
 ): string {
   return parts.filter((p): p is string => typeof p === 'string' && p.length > 0).join('\n')
-}
-
-/** Blank line between blocks (visual separator without decorative characters). */
-export function sep(): string {
-  return ''
-}
-
-/** Middle-dot join for meta chips: `a · b · c`. */
-export function joinMeta(...parts: Array<string | null | undefined | false>): string {
-  return parts
-    .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
-    .map((p) => p.trim())
-    .join(' · ')
 }

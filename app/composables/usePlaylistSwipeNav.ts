@@ -7,8 +7,6 @@ import type { MaybeRefOrGetter } from 'vue'
 
 const SWIPE_MIN = 48
 const WHEEL_STEP = 80
-/** Зона edge-swipe-back — не стартуем playlist-свайп с левого края */
-const EDGE_RESERVE_PX = 24
 
 function isUiControlTarget(target: EventTarget | null) {
   return (
@@ -21,11 +19,6 @@ export function usePlaylistSwipeNav(options: {
   enabled: MaybeRefOrGetter<boolean>
   onPrev: () => void
   onNext: () => void
-  /**
-   * true — не резервировать левый край под edge-swipe-back
-   * (fullscreen / data-no-edge-swipe уже гасит shell).
-   */
-  ignoreEdgeReserve?: MaybeRefOrGetter<boolean>
 }) {
   let touchX = 0
   let touchY = 0
@@ -39,10 +32,6 @@ export function usePlaylistSwipeNav(options: {
     return Boolean(toValue(options.enabled))
   }
 
-  function reserveEdge() {
-    return !toValue(options.ignoreEdgeReserve)
-  }
-
   function onTouchStart(event: TouchEvent) {
     if (!isEnabled()) return
     if (isUiControlTarget(event.target)) {
@@ -52,7 +41,6 @@ export function usePlaylistSwipeNav(options: {
     }
     const t0 = event.touches[0]
     if (!t0) return
-    if (reserveEdge() && t0.clientX < EDGE_RESERVE_PX) return
 
     touchActive = true
     touchLockedH = false

@@ -7,7 +7,7 @@ definePageMeta({
 const route = useRoute()
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
-const toast = useToast()
+const { showError, showSuccess } = useAppToast()
 const { t } = useAppLocale()
 const { viewOnly } = useOfflineMode()
 const code = computed(() => String(route.params.code ?? '').trim())
@@ -15,19 +15,10 @@ const code = computed(() => String(route.params.code ?? '').trim())
 const busy = ref(false)
 const done = ref(false)
 
-async function goHome() {
-  await navigateTo('/')
-}
-
 async function accept() {
   if (viewOnly.value || busy.value || done.value) return
   if (!code.value) {
-    toast.add({
-      severity: 'error',
-      summary: t('invite.title'),
-      detail: t('invite.noCode'),
-      life: 4000,
-    })
+    showError(null, 'invite.noCode', 'invite.title')
     return
   }
   if (!auth.isAuthenticated) {
@@ -39,20 +30,10 @@ async function accept() {
   try {
     await workspace.joinByInviteCode(code.value)
     done.value = true
-    toast.add({
-      severity: 'success',
-      summary: t('common.done'),
-      detail: t('invite.joined'),
-      life: 2500,
-    })
-    await goHome()
+    showSuccess(t('common.done'), { detail: t('invite.joined'), life: 2500 })
+    await navigateTo('/')
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('invite.title'),
-      detail: e instanceof Error ? e.message : t('invite.error'),
-      life: 4000,
-    })
+    showError(e, 'invite.error', 'invite.title')
   } finally {
     busy.value = false
   }
@@ -65,9 +46,10 @@ onMounted(() => {
 watch(
   () => auth.isAuthenticated,
   (ok) => {
-    if (ok && !done.value && !busy.value) void accept()
+    if (ok) void accept()
   },
 )
+
 useAppHeader(() => ({
   title: t('invite.title'),
 }))

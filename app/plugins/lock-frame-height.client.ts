@@ -4,8 +4,6 @@
  */
 
 export default defineNuxtPlugin(() => {
-  if (!import.meta.client) return
-
   const root = document.documentElement
   let locked = 0
 
@@ -22,7 +20,7 @@ export default defineNuxtPlugin(() => {
 
   const apply = () => {
     const candidate = readCandidate()
-    if (!candidate || candidate < 80) return
+    if (candidate < 80) return
     // Только рост — никогда не сжимаем при открытии KB.
     if (candidate > locked + 1) {
       locked = candidate

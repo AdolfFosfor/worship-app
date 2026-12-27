@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { AppLocale } from '~~/shared/i18n/locales'
 import { authErrorMessage } from '~/utils/authError'
 import { resolveAuthDisplayName } from '~/stores/auth'
 import { resolveDevAccount, switchDevMockAccount } from '~/utils/devAccount'
@@ -7,7 +6,7 @@ import { resolveDevAccount, switchDevMockAccount } from '~/utils/devAccount'
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const telegram = useTelegramApp()
-const toast = useToast()
+const { notify, showSuccess } = useAppToast()
 const { locale, localeOptions, setLocale, t } = useAppLocale()
 const { viewOnly } = useOfflineMode()
 const isDev = import.meta.dev
@@ -20,18 +19,16 @@ const busyEmail = ref(false)
 const busyTelegram = ref(false)
 const lastError = ref<string | null>(null)
 
-const needsEmail = computed(() => !auth.user?.hasRealEmail)
-const needsTelegram = computed(() => !auth.user?.telegramId)
 const canLinkTelegramNow = computed(
   () => Boolean(telegram.getInitDataRaw()) || telegram.isMocked.value,
 )
 
 const nameHint = computed(() => {
   if (!auth.user) return ''
-  if (auth.user.displayName) return t('settings.displayNameHint')
-  const fromTg = [auth.user.firstName, auth.user.lastName].filter(Boolean).join(' ')
-  if (fromTg) return t('settings.displayNameHintTelegram', { name: fromTg })
-  return t('settings.displayNameHint')
+  const fromTg = auth.user.displayName
+    ? ''
+    : [auth.user.firstName, auth.user.lastName].filter(Boolean).join(' ')
+  return fromTg ? t('settings.displayNameHintTelegram', { name: fromTg }) : t('settings.displayNameHint')
 })
 
 const nameDirty = computed(() => {
@@ -55,8 +52,10 @@ onMounted(async () => {
   syncDisplayNameFromAuth()
 })
 
-function onLocaleChange(next: AppLocale) {
-  setLocale(next)
+function fail(summaryKey: string, e: unknown, fallbackKey: string, life: number) {
+  const detail = authErrorMessage(e, fallbackKey)
+  lastError.value = detail
+  notify('error', t(summaryKey), detail, life)
 }
 
 async function submitDisplayName() {
@@ -72,20 +71,9 @@ async function submitDisplayName() {
         displayName: saved,
       }
     }
-    toast.add({
-      severity: 'success',
-      summary: t('settings.displayNameSaved'),
-      life: 2500,
-    })
+    showSuccess(t('settings.displayNameSaved'), { life: 2500 })
   } catch (e) {
-    const detail = authErrorMessage(e, 'settings.errorSaveName')
-    lastError.value = detail
-    toast.add({
-      severity: 'error',
-      summary: t('settings.displayName'),
-      detail,
-      life: 6000,
-    })
+    fail('settings.displayName', e, 'settings.errorSaveName', 6000)
   } finally {
     busyName.value = false
   }
@@ -98,21 +86,9 @@ async function submitEmail() {
   try {
     await auth.linkEmail(emailInput.value.trim())
     emailInput.value = ''
-    toast.add({
-      severity: 'success',
-      summary: t('settings.emailBound'),
-      detail: t('settings.emailBoundDetail'),
-      life: 5000,
-    })
+    showSuccess(t('settings.emailBound'), { detail: t('settings.emailBoundDetail'), life: 5000 })
   } catch (e) {
-    const detail = authErrorMessage(e, 'settings.errorBindEmail')
-    lastError.value = detail
-    toast.add({
-      severity: 'error',
-      summary: t('settings.email'),
-      detail,
-      life: 8000,
-    })
+    fail('settings.email', e, 'settings.errorBindEmail', 8000)
   } finally {
     busyEmail.value = false
   }
@@ -120,39 +96,23 @@ async function submitEmail() {
 
 async function submitTelegram() {
   if (viewOnly.value) return
-  const raw = (await telegram.waitForInitDataRaw(1200)) || telegram.getInitDataRaw()
+  const raw = await telegram.waitForInitDataRaw(1200)
   if (!raw) {
-    toast.add({
-      severity: 'warn',
-      summary: t('settings.telegram'),
-      detail: t('settings.telegramNeedClient'),
-      life: 5000,
-    })
+    notify('warn', t('settings.telegram'), t('settings.telegramNeedClient'), 5000)
     return
   }
   busyTelegram.value = true
   lastError.value = null
   try {
     await auth.linkTelegram(raw)
-    toast.add({
-      severity: 'success',
-      summary: t('settings.telegram'),
-      detail: t('settings.telegramBoundDetail'),
-      life: 5000,
-    })
+    showSuccess(t('settings.telegram'), { detail: t('settings.telegramBoundDetail'), life: 5000 })
   } catch (e) {
-    const detail = authErrorMessage(e, 'settings.errorBindTelegram')
-    lastError.value = detail
-    toast.add({
-      severity: 'error',
-      summary: t('settings.telegram'),
-      detail,
-      life: 8000,
-    })
+    fail('settings.telegram', e, 'settings.errorBindTelegram', 8000)
   } finally {
     busyTelegram.value = false
   }
 }
+
 useAppHeader(() => ({
   title: t('settings.title'),
 }))
@@ -251,7 +211,7 @@ useAppHeader(() => ({
           :disabled="viewOnly || !canLinkTelegramNow"
           @click="submitTelegram"
         />
-        <p v-if="needsEmail && needsTelegram" class="settings-block__hint">
+        <p v-if="!auth.user?.hasRealEmail" class="settings-block__hint">
           {{ t('settings.telegramBothHint') }}
         </p>
       </template>
@@ -265,7 +225,7 @@ useAppHeader(() => ({
         :options="localeOptions"
         option-label="label"
         option-value="value"
-        @update:model-value="onLocaleChange($event as AppLocale)"
+        @update:model-value="setLocale"
       />
       <p class="settings-block__hint">
         {{

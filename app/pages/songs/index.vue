@@ -1,134 +1,59 @@
 <script setup lang="ts">
-import type { Setlist, Song } from '~~/shared/types'
+import type { Song } from '~~/shared/types'
 import {
   emptySongLibraryFilters,
-  libraryFiltersActive,
-  songThemeMessageKey,
-  type SongActivity,
+  libraryFiltersCount,
   type SongLibraryFilters,
-  type SongTempo,
-  songTypeMessageKey,
 } from '~~/shared/songs/library'
 import { icons } from '~/utils/icons'
-import { songDisplaySoundingKey } from '~/utils/music/displayMode'
-import { formatKeyDisplay } from '~/utils/music/keys'
-import { pluralForm } from '~/utils/i18n/plural'
+import { songDisplaySoundingKey, songMetaLine } from '~/utils/music/displayMode'
 
 const workspace = useWorkspaceStore()
-const { t, sessionTitle, locale } = useAppLocale()
+const { t, tCount } = useAppLocale()
 const { songs, facets, loading, error, fetchSongs, fetchLibraryFacets, deleteSong } = useSongs()
-const { syncSongsOnActivate } = useSongsRevision()
-const { listUpcomingSetlistsForSong, addSongToSetlist } = useSetlists()
-const toast = useToast()
+const { syncOnActivate: syncSongsOnActivate } = useSongsRevision()
+const { showError, showSuccess } = useAppToast()
 const { requireDanger } = useAppConfirm()
 const swipeHoldId = ref<string | null>(null)
+const addToSetlist = ref<{ open: (songId: string) => Promise<void> } | null>(null)
 
 function songMeta(song: Song) {
-  const parts = [formatKeyDisplay(songDisplaySoundingKey(song, workspace.baktishtStyle))]
-  if (song.bpm) parts.push(String(song.bpm))
-  if (song.timeSignature) parts.push(song.timeSignature)
-  return parts.join(' · ')
+  return songMetaLine(song, songDisplaySoundingKey(song, workspace.baktishtStyle))
 }
 
 const query = ref('')
 const filters = ref<SongLibraryFilters>(emptySongLibraryFilters())
 const filtersOpen = ref(false)
 
-const filtersActive = computed(() => libraryFiltersActive(filters.value))
+const filterCount = computed(() => libraryFiltersCount(filters.value))
+const filtersActive = computed(() => filterCount.value > 0)
 const searchActive = computed(() => query.value.trim().length > 0)
-const showResultMeta = computed(
+/** В пустой библиотеке без поиска/фильтров мета и кнопка фильтров скрыты. */
+const hasLibraryContext = computed(
   () => songs.value.length > 0 || filtersActive.value || searchActive.value,
 )
 
-const foundLabel = computed(() =>
-  t(`songs.found_${pluralForm(songs.value.length, locale.value)}`, { count: songs.value.length }),
+const foundLabel = computed(() => tCount('setlists.songsCount', songs.value.length))
+
+const filterGroups = useSongFilterGroups()
+
+const activeFilters = computed(() =>
+  filterGroups.flatMap(({ field, kind, label }) =>
+    (filters.value[field] as string[]).map((value) => ({
+      id: `${kind}:${value}`,
+      field,
+      kind,
+      value,
+      label: label(value),
+    })),
+  ),
 )
 
-const filterCount = computed(() => {
+function removeFilter(chip: (typeof activeFilters.value)[number]) {
   const current = filters.value
-  return (
-    current.types.length +
-    current.themes.length +
-    current.tempos.length +
-    current.keys.length +
-    current.timeSignatures.length +
-    current.activity.length
-  )
-})
-
-type ActiveFilter =
-  | { id: string; label: string; kind: 'type'; value: string }
-  | { id: string; label: string; kind: 'theme'; value: string }
-  | { id: string; label: string; kind: 'tempo'; value: SongTempo }
-  | { id: string; label: string; kind: 'key'; value: string }
-  | { id: string; label: string; kind: 'meter'; value: string }
-  | { id: string; label: string; kind: 'activity'; value: SongActivity }
-
-const activeFilters = computed<ActiveFilter[]>(() => {
-  const current = filters.value
-  return [
-    ...current.types.map((value) => {
-      const key = songTypeMessageKey(value)
-      return {
-        id: `type:${value}`,
-        label: key ? t(key) : value,
-        kind: 'type' as const,
-        value,
-      }
-    }),
-    ...current.themes.map((value) => {
-      const key = songThemeMessageKey(value)
-      return {
-        id: `theme:${value}`,
-        label: key ? t(key) : value,
-        kind: 'theme' as const,
-        value,
-      }
-    }),
-    ...current.tempos.map((value) => ({
-      id: `tempo:${value}`,
-      label: t(`songs.tempo.${value}`),
-      kind: 'tempo' as const,
-      value,
-    })),
-    ...current.keys.map((value) => ({
-      id: `key:${value}`,
-      label: value,
-      kind: 'key' as const,
-      value,
-    })),
-    ...current.timeSignatures.map((value) => ({
-      id: `meter:${value}`,
-      label: value,
-      kind: 'meter' as const,
-      value,
-    })),
-    ...current.activity.map((value) => ({
-      id: `activity:${value}`,
-      label: t(`songs.activity.${value}`),
-      kind: 'activity' as const,
-      value,
-    })),
-  ]
-})
-
-function without<T>(list: T[], value: T): T[] {
-  return list.filter((item) => item !== value)
-}
-
-function removeFilter(chip: ActiveFilter) {
-  const current = filters.value
-  if (chip.kind === 'type') filters.value = { ...current, types: without(current.types, chip.value) }
-  else if (chip.kind === 'theme') {
-    filters.value = { ...current, themes: without(current.themes, chip.value) }
-  } else if (chip.kind === 'tempo') {
-    filters.value = { ...current, tempos: without(current.tempos, chip.value) }
-  } else if (chip.kind === 'key') {
-    filters.value = { ...current, keys: without(current.keys, chip.value) }
-  } else if (chip.kind === 'meter') {
-    filters.value = { ...current, timeSignatures: without(current.timeSignatures, chip.value) }
-  } else {
-    filters.value = { ...current, activity: without(current.activity, chip.value) }
+  filters.value = {
+    ...current,
+    [chip.field]: (current[chip.field] as string[]).filter((item) => item !== chip.value),
   }
 }
 
@@ -138,17 +63,12 @@ function resetFilters() {
 
 async function load(opts?: { quiet?: boolean }) {
   try {
+    const params = { search: query.value, filters: filters.value }
     if (opts?.quiet) {
-      await fetchSongs(
-        { search: query.value, filters: filters.value },
-        { quiet: true },
-      )
+      await fetchSongs(params, { quiet: true })
       void fetchLibraryFacets()
     } else {
-      await Promise.all([
-        fetchSongs({ search: query.value, filters: filters.value }),
-        fetchLibraryFacets(),
-      ])
+      await Promise.all([fetchSongs(params), fetchLibraryFacets()])
     }
     markSongsSynced()
     // Список рисуется после fetch — догоняем сохранённый scrollTop
@@ -161,51 +81,13 @@ async function load(opts?: { quiet?: boolean }) {
   }
 }
 
-const debouncedSearch = useDebounceFn(() => {
-  void load()
-}, 250)
+const debouncedSearch = useDebounceFn(() => void load(), 250)
 
-watch(query, () => {
-  void debouncedSearch()
-})
+watch(query, () => void debouncedSearch())
+watch(filters, () => void load())
 
-watch(filters, () => {
-  void load()
-})
-
-const { markSongsSynced } = syncSongsOnActivate(() => load({ quiet: true }))
+const markSongsSynced = syncSongsOnActivate(() => load({ quiet: true }))
 useAppPullRefresh(() => load({ quiet: true }))
-
-const pickerVisible = ref(false)
-const pickerLoading = ref(false)
-const pickerBusy = ref(false)
-const pendingSong = ref<Song | null>(null)
-const upcomingSetlists = ref<Setlist[]>([])
-const alreadyInSetlists = ref<Setlist[]>([])
-const createSetlistOpen = ref(false)
-const createSetlistSheet = ref<{ open: () => void } | null>(null)
-
-function clearSwipeHold(id: string) {
-  if (swipeHoldId.value === id) swipeHoldId.value = null
-}
-
-watch(pickerVisible, (visible) => {
-  // Не зависеть от pendingSong: его обнуляют до закрытия sheet
-  if (!visible) swipeHoldId.value = null
-})
-
-function setlistToastDetail(serviceDate: string) {
-  try {
-    const tag = ({ ru: 'ru-RU', ro: 'ro-RO', en: 'en-GB' })[locale.value] ?? 'en-GB'
-    return new Intl.DateTimeFormat(tag, {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    }).format(new Date(`${serviceDate}T12:00:00`))
-  } catch {
-    return serviceDate
-  }
-}
 
 function confirmDeleteSong(song: Song) {
   if (!workspace.canEditSongs) return
@@ -213,127 +95,36 @@ function confirmDeleteSong(song: Song) {
   requireDanger({
     title: t('songs.deleteConfirmTitle'),
     message: t('songs.deleteConfirmMessage'),
-    acceptLabel: t('common.delete'),
     accept: async () => {
       try {
         await deleteSong(song.id)
-        toast.add({ severity: 'success', summary: t('common.deleted'), life: 2000 })
+        showSuccess(t('common.deleted'))
       } catch (e) {
-        toast.add({
-          severity: 'error',
-          summary: t('common.error'),
-          detail: e instanceof Error ? e.message : t('common.deleteFailed'),
-          life: 4000,
-        })
+        showError(e, 'common.deleteFailed')
       }
     },
-    onHide: () => clearSwipeHold(song.id),
+    onHide: () => {
+      if (swipeHoldId.value === song.id) swipeHoldId.value = null
+    },
   })
 }
 
-async function openAddToSetlist(song: Song) {
+function openAddToSetlist(song: Song) {
   if (!workspace.canEditSetlists) return
   swipeHoldId.value = song.id
-  pendingSong.value = song
-  pickerLoading.value = true
-  try {
-    const listed = await listUpcomingSetlistsForSong(song.id)
-    upcomingSetlists.value = listed.available
-    alreadyInSetlists.value = listed.alreadyIn
-    pickerVisible.value = true
-  } catch (e) {
-    pendingSong.value = null
-    clearSwipeHold(song.id)
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('setlists.loadFailed'),
-      life: 4000,
-    })
-  } finally {
-    pickerLoading.value = false
-  }
+  void addToSetlist.value?.open(song.id)
 }
-
-function openCreateSetlistFromPicker() {
-  pickerVisible.value = false
-  createSetlistSheet.value?.open()
-}
-
-async function addPendingToSetlist(setlist: Setlist) {
-  const song = pendingSong.value
-  if (!song || pickerBusy.value) return
-  pickerBusy.value = true
-  const title = sessionTitle(setlist.title)
-  try {
-    await addSongToSetlist(setlist.id, song.id)
-    pickerVisible.value = false
-    pendingSong.value = null
-    toast.add({
-      severity: 'success',
-      summary: t('setlist.added', { title }),
-      detail: setlistToastDetail(setlist.serviceDate),
-      life: 2500,
-    })
-  } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.addFailed'),
-      life: 4000,
-    })
-  } finally {
-    pickerBusy.value = false
-  }
-}
-
-async function onSetlistCreatedFromPicker(setlist: Setlist) {
-  const song = pendingSong.value
-  if (!song) return
-  try {
-    await addSongToSetlist(setlist.id, song.id)
-    pendingSong.value = null
-    toast.add({
-      severity: 'success',
-      summary: t('setlist.added', { title: sessionTitle(setlist.title) }),
-      detail: setlistToastDetail(setlist.serviceDate),
-      life: 2500,
-    })
-  } catch (e) {
-    pendingSong.value = null
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail: e instanceof Error ? e.message : t('common.addFailed'),
-      life: 4000,
-    })
-  }
-}
-
-const canSwipeDelete = computed(() => workspace.canEditSongs)
-const canSwipeAdd = computed(() => workspace.canEditSetlists)
-
-/** В пустой библиотеке без поиска/фильтров кнопку не показываем. */
-const filterActionAvailable = computed(
-  () => songs.value.length > 0 || filtersActive.value || searchActive.value,
-)
 
 const {
   limit: songsRevealLimit,
   hasMore: songsHasMore,
   sentinel: songsRevealSentinel,
   reset: resetSongsReveal,
-} = useShellRevealWindow(() => songs.value.length, {
-  initial: 20,
-  step: 20,
-  estimateRowPx: 58,
-})
+} = useShellRevealWindow(() => songs.value.length, 58)
 
 const visibleSongs = computed(() => songs.value.slice(0, songsRevealLimit.value))
 
-watch([query, filters], () => {
-  resetSongsReveal()
-}, { deep: true })
+watch([query, filters], resetSongsReveal, { deep: true })
 
 useAppHeader(() => ({
   title: t('songs.title'),
@@ -356,14 +147,13 @@ onMounted(() => {
       </NuxtLink>
       <Transition name="header-action">
         <button
-          v-if="filterActionAvailable"
+          v-if="hasLibraryContext"
           key="songs-filter"
           type="button"
           class="app-header-action songs-filter-action"
           :class="{ 'songs-filter-action--on': filtersActive }"
           :aria-label="t('songs.filters')"
           :aria-expanded="filtersOpen"
-          aria-controls="song-filters-sheet"
           @click="filtersOpen = true"
         >
           <AppIcon :name="icons.filter" />
@@ -387,16 +177,9 @@ onMounted(() => {
     </AppHeaderTrailing>
 
     <div class="songs-toolbar">
-      <div class="songs-search">
-        <AppIcon :name="icons.search" class="songs-search__icon" />
-        <InputText
-          v-model="query"
-          class="w-full songs-search__input"
-          :placeholder="t('songs.searchPlaceholder')"
-        />
-      </div>
+      <AppSearchInput v-model="query" :placeholder="t('songs.searchPlaceholder')" />
 
-      <div v-if="showResultMeta" class="songs-meta">
+      <div v-if="hasLibraryContext" class="songs-meta">
         <span>{{ foundLabel }}</span>
         <button
           v-if="filtersActive"
@@ -414,7 +197,7 @@ onMounted(() => {
           :key="chip.id"
           type="button"
           class="songs-active__chip"
-          :class="`songs-active__chip--${chip.kind}`"
+          :class="`app-tone--${chip.kind}`"
           :aria-label="t('songs.removeFilter', { label: chip.label })"
           @click="removeFilter(chip)"
         >
@@ -447,14 +230,13 @@ onMounted(() => {
       </template>
     </AppEmptyState>
     <template v-else>
-      <AppSurfaceList>
+      <div class="app-list-cards">
         <SwipeDeleteRow
           v-for="song in visibleSongs"
           :key="song.id"
-          class="songs-swipe"
-          :disabled="!canSwipeDelete && !canSwipeAdd"
-          :end-enabled="canSwipeDelete"
-          :start-enabled="canSwipeAdd"
+          :disabled="!workspace.canEditSongs && !workspace.canEditSetlists"
+          :end-enabled="workspace.canEditSongs"
+          :start-enabled="workspace.canEditSetlists"
           :held="swipeHoldId === song.id"
           @end="confirmDeleteSong(song)"
           @start="openAddToSetlist(song)"
@@ -464,10 +246,9 @@ onMounted(() => {
             :title="song.title"
             :subtitle="song.artist || undefined"
             :meta="songMeta(song)"
-            chevron
           />
         </SwipeDeleteRow>
-      </AppSurfaceList>
+      </div>
       <div
         v-if="songsHasMore"
         ref="songsRevealSentinel"
@@ -476,22 +257,8 @@ onMounted(() => {
       />
     </template>
 
-    <AddToSetlistSheet
-      v-model:open="pickerVisible"
-      :setlists="upcomingSetlists"
-      :already-in="alreadyInSetlists"
-      :loading="pickerLoading"
-      :busy="pickerBusy"
-      @select="addPendingToSetlist"
-      @create="openCreateSetlistFromPicker"
-    />
+    <AddToSetlistSheet ref="addToSetlist" @closed="swipeHoldId = null" />
 
-    <CreateSetlistSheet
-      ref="createSetlistSheet"
-      v-model:open="createSetlistOpen"
-      :navigate-on-create="false"
-      @created="onSetlistCreatedFromPicker"
-    />
     <SongFiltersSheet
       v-model:open="filtersOpen"
       v-model:filters="filters"
@@ -502,11 +269,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.songs-search {
-  position: relative;
-  width: 100%;
-}
-
 .songs-toolbar {
   display: flex;
   flex-direction: column;
@@ -551,6 +313,7 @@ onMounted(() => {
 }
 
 .songs-active__chip {
+  --chip-tone: var(--app-accent-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -559,6 +322,8 @@ onMounted(() => {
   padding: 0 0.75rem;
   border: 1px solid transparent;
   border-radius: var(--app-control-radius);
+  background: color-mix(in srgb, var(--chip-tone) 16%, transparent);
+  color: var(--chip-tone);
   font: inherit;
   font-size: var(--app-text-xs);
   font-weight: 650;
@@ -592,47 +357,7 @@ onMounted(() => {
   padding-inline: var(--app-page-inline);
 }
 
-.songs-active__chip {
-  --chip-tone: var(--app-accent-text);
-  border-color: transparent;
-  background: color-mix(in srgb, var(--chip-tone) 16%, transparent);
-  color: var(--chip-tone);
-}
-
-.songs-active__chip--type {
-  --chip-tone: #8b5cf6;
-}
-
-.songs-active__chip--theme {
-  --chip-tone: #ec4899;
-}
-
-.songs-active__chip--tempo {
-  --chip-tone: var(--app-warn);
-}
-
-.songs-active__chip--meter {
-  --chip-tone: #06b6d4;
-}
-
-:global(html.app-dark) .songs-active__chip--type {
-  --chip-tone: #a78bfa;
-}
-
-:global(html.app-dark) .songs-active__chip--theme {
-  --chip-tone: #f472b6;
-}
-
-:global(html.app-dark) .songs-active__chip--meter {
-  --chip-tone: #22d3ee;
-}
-
-:global(html.app-dark) .songs-active__chip--type,
-:global(html.app-dark) .songs-active__chip--theme,
-:global(html.app-dark) .songs-active__chip--tempo,
-:global(html.app-dark) .songs-active__chip--meter,
-:global(html.app-dark) .songs-active__chip--key,
-:global(html.app-dark) .songs-active__chip--activity {
+:global(html.app-dark) .songs-active__chip {
   background: color-mix(in srgb, var(--chip-tone) 20%, transparent);
 }
 
@@ -642,27 +367,4 @@ onMounted(() => {
     padding-inline: var(--app-space-6);
   }
 }
-
-.songs-search__icon {
-  position: absolute;
-  left: 0.9rem;
-  top: 50%;
-  z-index: 1;
-  width: 1.1rem;
-  height: 1.1rem;
-  transform: translateY(-50%);
-  color: var(--app-muted);
-  pointer-events: none;
-}
-
-.songs-search :deep(.songs-search__input),
-.songs-search :deep(input) {
-  min-height: 2.75rem;
-  padding-left: 2.5rem;
-  padding-block: 0.7rem;
-  border-radius: var(--app-control-radius) !important;
-  border: 1px solid var(--app-border) !important;
-  background: var(--app-surface) !important;
-}
-
 </style>

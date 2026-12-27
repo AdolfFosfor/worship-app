@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import type { MemberRole } from '~~/shared/types'
+import type { AppActionMenuItem } from '~/components/AppActionMenu.vue'
 import { icons } from '~/utils/icons'
 
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const telegram = useTelegramApp()
-const toast = useToast()
+const { showError, showSuccess } = useAppToast()
 const { requireDanger } = useAppConfirm()
 const { t } = useAppLocale()
 const { viewOnly } = useOfflineMode()
+const { memberRole } = useMemberLabels()
 
 const actionsMenuOpen = ref(false)
 
@@ -29,41 +30,16 @@ const telegramLabel = computed(() => {
   return `ID ${auth.user.telegramId}`
 })
 
-function localizedRoleLabel(member: {
-  role: MemberRole
-  roleTitle?: string | null
-}) {
-  const title = member.roleTitle?.trim()
-  if (title) return title
-  return t(`members.role.${member.role}`)
-}
+const rolePill = computed(() => (workspace.membership ? memberRole(workspace.membership) : null))
 
 const teamSubtitle = computed(() => {
-  if (!workspace.workspace || !workspace.membership) return t('account.noTeam')
-  const role = localizedRoleLabel(workspace.membership)
-  return `${workspace.workspace.name} · ${role}`
+  if (!workspace.workspace || !rolePill.value) return t('account.noTeam')
+  return `${workspace.workspace.name} · ${rolePill.value}`
 })
 
-const photoUrl = computed(
-  () => auth.user?.photoUrl || telegram.user.value?.photo_url || null,
-)
-
-const avatarInitials = computed(() => {
-  const name = auth.displayLabel.trim()
-  const parts = name.split(/\s+/).filter(Boolean)
-  if (!parts.length) return '?'
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase()
-  return `${parts[0]!.slice(0, 1)}${parts[1]!.slice(0, 1)}`.toUpperCase()
-})
-
-const rolePill = computed(() => {
-  if (!workspace.membership) return null
-  return localizedRoleLabel(workspace.membership)
-})
+const photoUrl = computed(() => auth.user?.photoUrl || telegram.user.value?.photo_url || null)
 
 function confirmLeaveTeam() {
-  if (viewOnly.value) return
-  actionsMenuOpen.value = false
   const name = workspace.workspace?.name ?? t('account.team')
   requireDanger({
     title: t('account.leaveTeamConfirmTitle', { name }),
@@ -72,27 +48,16 @@ function confirmLeaveTeam() {
     accept: async () => {
       try {
         const result = await workspace.leaveWorkspace()
-        toast.add({
-          severity: 'success',
-          summary: t('common.done'),
-          detail: result.hasWorkspace ? t('account.switchedTeam') : t('account.leftTeam'),
-          life: 2500,
-        })
+        showSuccess(t('common.done'), { detail: result.hasWorkspace ? t('account.switchedTeam') : t('account.leftTeam'), life: 2500 })
         await navigateTo(result.hasWorkspace ? '/' : '/onboarding')
       } catch (e) {
-        toast.add({
-          severity: 'error',
-          summary: t('account.team'),
-          detail: e instanceof Error ? e.message : t('common.error'),
-          life: 4000,
-        })
+        showError(e, 'common.error', 'account.team')
       }
     },
   })
 }
 
 function confirmSignOut() {
-  actionsMenuOpen.value = false
   requireDanger({
     title: t('account.signOutConfirmTitle'),
     message: t('account.signOutConfirmMessage'),
@@ -102,16 +67,33 @@ function confirmSignOut() {
         await auth.signOut()
         await navigateTo('/login')
       } catch (e) {
-        toast.add({
-          severity: 'error',
-          summary: t('account.signOut'),
-          detail: e instanceof Error ? e.message : t('common.error'),
-          life: 4000,
-        })
+        showError(e, 'common.error', 'account.signOut')
       }
     },
   })
 }
+
+const menuItems = computed(() => {
+  const items: AppActionMenuItem[] = []
+  if (workspace.hasWorkspace && !viewOnly.value) {
+    items.push({
+      id: 'leave',
+      label: t('account.leaveTeam'),
+      icon: icons.users,
+      tone: 'var(--app-ink)',
+      run: confirmLeaveTeam,
+    })
+  }
+  items.push({
+    id: 'signout',
+    label: t('account.signOut'),
+    icon: icons.logout,
+    tone: 'var(--app-destructive)',
+    danger: true,
+    run: confirmSignOut,
+  })
+  return items
+})
 
 useAppPullRefresh(() => workspace.loadCurrent({ quiet: true }))
 
@@ -135,52 +117,10 @@ useAppHeader(() => ({
       </button>
     </AppHeaderTrailing>
 
-    <AppMenuSheet
-      v-model:open="actionsMenuOpen"
-      :label="t('account.actionsMenuAria')"
-    >
-      <div
-        class="app-create-menu"
-        role="menu"
-        :aria-label="t('account.actionsMenuAria')"
-      >
-        <button
-          v-if="workspace.hasWorkspace && !viewOnly"
-          type="button"
-          class="app-create-menu__item account-menu__item--leave"
-          role="menuitem"
-          @click="confirmLeaveTeam"
-        >
-          <span class="app-create-menu__icon" aria-hidden="true">
-            <AppIcon :name="icons.users" :size="16" />
-          </span>
-          <span class="app-create-menu__label">{{ t('account.leaveTeam') }}</span>
-        </button>
-        <button
-          type="button"
-          class="app-create-menu__item account-menu__item--signout"
-          role="menuitem"
-          @click="confirmSignOut"
-        >
-          <span class="app-create-menu__icon" aria-hidden="true">
-            <AppIcon :name="icons.logout" :size="16" />
-          </span>
-          <span class="app-create-menu__label">{{ t('account.signOut') }}</span>
-        </button>
-      </div>
-    </AppMenuSheet>
+    <AppActionMenu v-model:open="actionsMenuOpen" :label="t('account.actionsMenuAria')" :items="menuItems" />
 
     <section class="account-hero app-panel app-panel--accent">
-      <div class="account-hero__avatar" aria-hidden="true">
-        <img
-          v-if="photoUrl"
-          :src="photoUrl"
-          alt=""
-          class="account-hero__photo"
-          referrerpolicy="no-referrer"
-        >
-        <span v-else>{{ avatarInitials }}</span>
-      </div>
+      <AppAvatar :name="auth.displayLabel" :src="photoUrl" size="3.75rem" font-size="var(--app-text-md)" />
       <div class="account-hero__body">
         <p class="account-hero__name">{{ auth.displayLabel }}</p>
         <p class="account-hero__meta">{{ emailLabel }}</p>
@@ -193,17 +133,16 @@ useAppHeader(() => ({
       </div>
     </section>
 
-    <AppSurfaceList>
-      <AppListRow :title="t('account.team')" :subtitle="teamSubtitle" to="/members" chevron />
+    <div class="app-list-cards">
+      <AppListRow :title="t('account.team')" :subtitle="teamSubtitle" to="/members" />
       <AppListRow :title="t('settings.email')" :subtitle="emailLabel" />
       <AppListRow :title="t('settings.telegram')" :subtitle="telegramLabel" />
       <AppListRow
         :title="t('account.settings')"
         :subtitle="t('account.settingsSubtitle')"
         to="/account/settings"
-        chevron
       />
-    </AppSurfaceList>
+    </div>
   </div>
 </template>
 
@@ -213,29 +152,6 @@ useAppHeader(() => ({
   align-items: center;
   gap: var(--app-space-4);
   padding: var(--app-space-5);
-}
-
-.account-hero__avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 3.75rem;
-  height: 3.75rem;
-  flex-shrink: 0;
-  overflow: hidden;
-  border-radius: var(--app-radius-full);
-  background: var(--app-accent-muted);
-  color: var(--app-accent-text);
-  font-size: var(--app-text-md);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.account-hero__photo {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
 }
 
 .account-hero__body {
@@ -268,17 +184,5 @@ useAppHeader(() => ({
   flex-wrap: wrap;
   gap: var(--app-space-2);
   margin-top: var(--app-space-1);
-}
-
-.account-menu__item--leave {
-  --create-tone: var(--app-ink);
-}
-
-.account-menu__item--signout {
-  --create-tone: var(--app-destructive);
-}
-
-.account-menu__item--signout .app-create-menu__label {
-  color: var(--app-destructive);
 }
 </style>

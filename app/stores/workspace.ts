@@ -1,18 +1,14 @@
+import { appT } from '~/utils/errors'
 import { defineStore } from 'pinia'
-import type {
-  DbWorkspace,
-  DbWorkspaceMember,
-  MemberRole,
-  Workspace,
-  WorkspaceMember,
-} from '~~/shared/types'
 import {
-  canManageMembers,
   canManageSetlists,
-  canManageSongs,
+  type DbWorkspace,
+  type DbWorkspaceMember,
+  type Workspace,
+  type WorkspaceMember,
 } from '~~/shared/types'
 import { mapMember, mapWorkspace } from '~/utils/mappers'
-import { readActiveWorkspaceId, writeActiveWorkspaceId } from '~/utils/activeWorkspace'
+import { localStore } from '~/utils/storage'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { resolveAuthDisplayName, useAuthStore } from '~/stores/auth'
 import { isBrowserOffline, isNetworkFailure } from '~/utils/offline/network'
@@ -25,94 +21,77 @@ import {
   useOfflineMode,
 } from '~/composables/useOfflineMode'
 
+const ACTIVE_WORKSPACE_KEY = 'worship-active-workspace'
+
 export const useWorkspaceStore = defineStore('workspace', () => {
+  const auth = useAuthStore()
   const workspace = ref<Workspace | null>(null)
   const membership = ref<WorkspaceMember | null>(null)
   const loading = ref(false)
-  const error = ref<string | null>(null)
 
-  const role = computed<MemberRole | null>(() => membership.value?.role ?? null)
-  const canEditSongs = computed(() => canManageSongs(role.value) && !isLocalViewOnly())
-  const canEditSetlists = computed(() => canManageSetlists(role.value) && !isLocalViewOnly())
-  const canEditMembers = computed(() => canManageMembers(role.value) && !isLocalViewOnly())
+  const canEditSetlists = computed(() => canManageSetlists(membership.value?.role) && !isLocalViewOnly())
+  const canEditSongs = computed(() => canEditSetlists.value)
+  const canEditMembers = computed(() => membership.value?.role === 'administrator' && !isLocalViewOnly())
   /** Переименование команды — только администратор (RLS workspaces_update_admin). */
-  const canEditWorkspace = computed(() => canManageMembers(role.value) && !isLocalViewOnly())
+  const canEditWorkspace = computed(() => canEditMembers.value)
   const hasWorkspace = computed(() => Boolean(workspace.value && membership.value))
   const baktishtStyle = computed(() => workspace.value?.baktishtStyle === true)
 
   function applyWorkspace(ws: Workspace, member: WorkspaceMember) {
     workspace.value = ws
     membership.value = member
-    writeActiveWorkspaceId(ws.id)
+    localStore.set(ACTIVE_WORKSPACE_KEY, ws.id)
   }
 
   function clear() {
     workspace.value = null
     membership.value = null
-    error.value = null
-    writeActiveWorkspaceId(null)
+    localStore.remove(ACTIVE_WORKSPACE_KEY)
   }
 
-  async function loadMembershipForWorkspace(
-    workspaceId: string,
-    userId: string,
-  ): Promise<WorkspaceMember | null> {
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase
-      .from('workspace_members')
-      .select('*')
-      .eq('workspace_id', workspaceId)
-      .eq('user_id', userId)
-      .maybeSingle()
-    if (qError) throw qError
-    return data ? mapMember(data as DbWorkspaceMember) : null
-  }
-
-  async function loadCurrent(options?: { quiet?: boolean }) {
-    const auth = useAuthStore()
-    if (!auth.user) {
-      clear()
-      return null
-    }
-
-    if (!options?.quiet) loading.value = true
-    error.value = null
-    await ensureOfflineCache()
-    if (workspace.value && membership.value) {
-      if (isBrowserOffline()) {
-        useOfflineMode().markServingLocal()
-        if (!options?.quiet) loading.value = false
-        return { workspace: workspace.value, membership: membership.value }
-      }
-      // Повторный вход: сразу отдаём сохранённую команду, сеть догоняет фоном.
-      if (!options?.quiet) {
-        loading.value = false
-        void loadCurrent({ quiet: true }).catch(() => undefined)
-        return { workspace: workspace.value, membership: membership.value }
-      }
-    }
+  async function withLoading<T>(run: () => Promise<T>): Promise<T> {
+    loading.value = true
     try {
+      return await run()
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function loadCurrent(options?: { quiet?: boolean }): Promise<void> {
+    const userId = auth.user?.id
+    if (!userId) return clear()
+
+    const quiet = Boolean(options?.quiet)
+    if (!quiet) loading.value = true
+    try {
+      await ensureOfflineCache()
+      if (hasWorkspace.value) {
+        if (isBrowserOffline()) {
+          useOfflineMode().markServingLocal()
+          return
+        }
+        // Повторный вход: сразу отдаём сохранённую команду, сеть догоняет фоном.
+        if (!quiet) {
+          void loadCurrent({ quiet: true }).catch(() => undefined)
+          return
+        }
+      }
+
       const supabase = getSupabaseBrowserClient()
       // Newest first — invite join should win over an older empty team
-      const { data, error: qError } = await supabase
+      const { data, error } = await supabase
         .from('workspace_members')
         .select('*')
-        .eq('user_id', auth.user.id)
+        .eq('user_id', userId)
         .order('created_at', { ascending: false })
-
-      if (qError) throw qError
+      if (error) throw error
 
       const rows = (data ?? []) as DbWorkspaceMember[]
-      if (!rows.length) {
-        clear()
-        return null
-      }
+      if (!rows.length) return clear()
 
-      const preferredId = readActiveWorkspaceId()
-      const memberRow =
-        (preferredId ? rows.find((row) => row.workspace_id === preferredId) : undefined) ??
-        rows[0]!
-
+      const preferredId = localStore.get(ACTIVE_WORKSPACE_KEY)
+      const memberRow = rows.find((row) => row.workspace_id === preferredId) ?? rows[0]!
       membership.value = mapMember(memberRow)
 
       const { data: ws, error: wsError } = await supabase
@@ -122,165 +101,124 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         .single()
       if (wsError) throw wsError
 
-      workspace.value = mapWorkspace(ws as DbWorkspace)
-      writeActiveWorkspaceId(workspace.value.id)
+      applyWorkspace(mapWorkspace(ws as DbWorkspace), membership.value)
       useOfflineMode().markNetworkOk()
       scheduleOfflinePersist()
-      return { workspace: workspace.value, membership: membership.value }
     } catch (e) {
-      if (isNetworkFailure(e) && auth.user) {
-        const snapshot = await hydrateOfflineSnapshot(auth.user.id)
-        if (snapshot) {
-          useOfflineMode().markServingLocal()
-          error.value = null
-          return { workspace: workspace.value, membership: membership.value }
+      if (isNetworkFailure(e) && (await hydrateOfflineSnapshot(userId))) {
+        useOfflineMode().markServingLocal()
+        return
+      }
+      throw e
+    } finally {
+      if (!quiet) loading.value = false
+    }
+  }
+
+  async function enterWorkspace(
+    rpc: 'create_workspace' | 'join_workspace_by_invite',
+    args: Record<string, string>,
+    missingKey: string,
+    openFailedKey: string,
+  ) {
+    assertWritable()
+    const user = auth.user
+    if (!user) throw new Error(appT('errors.noSession'))
+
+    await withLoading(async () => {
+      try {
+        const supabase = getSupabaseBrowserClient()
+        const { data, error } = await supabase.rpc(rpc, {
+          ...args,
+          p_display_name: resolveAuthDisplayName(user),
+        })
+        if (error) throw error
+        if (!data) throw new Error(appT(missingKey))
+
+        const row = data as DbWorkspace
+        localStore.set(ACTIVE_WORKSPACE_KEY, row.id)
+
+        const { data: member, error: memberError } = await supabase
+          .from('workspace_members')
+          .select('*')
+          .eq('workspace_id', row.id)
+          .eq('user_id', user.id)
+          .maybeSingle()
+        if (memberError) throw memberError
+        if (!member) throw new Error(appT(openFailedKey))
+
+        applyWorkspace(mapWorkspace(row), mapMember(member as DbWorkspaceMember))
+      } catch (e) {
+        // Avoid half-applied UI state (workspace without membership)
+        if (!hasWorkspace.value) {
+          workspace.value = null
+          membership.value = null
         }
+        throw e
       }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить команду'
-      throw e
-    } finally {
-      if (!options?.quiet) loading.value = false
-    }
+    })
   }
 
-  async function createWorkspace(name: string) {
-    assertWritable()
-    const auth = useAuthStore()
-    if (!auth.user) throw new Error('Not authenticated')
-
-    loading.value = true
-    error.value = null
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const displayName = resolveAuthDisplayName(auth.user)
-
-      const { data: ws, error: rpcError } = await supabase.rpc('create_workspace', {
-        p_name: name.trim(),
-        p_display_name: displayName,
-      })
-
-      if (rpcError) throw rpcError
-      if (!ws) throw new Error('Не удалось создать команду')
-
-      const workspaceRow = ws as DbWorkspace
-      writeActiveWorkspaceId(workspaceRow.id)
-
-      const member = await loadMembershipForWorkspace(workspaceRow.id, auth.user.id)
-      if (!member) throw new Error('Не удалось загрузить участника после создания')
-
-      applyWorkspace(mapWorkspace(workspaceRow), member)
-      return workspace.value
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось создать команду'
-      throw e
-    } finally {
-      loading.value = false
-    }
+  function createWorkspace(name: string) {
+    return enterWorkspace('create_workspace', { p_name: name.trim() }, 'common.genericError', 'common.loadFailed')
   }
 
-  async function joinByInviteCode(code: string) {
+  function joinByInviteCode(code: string) {
+    return enterWorkspace(
+      'join_workspace_by_invite',
+      { p_code: code.trim().toUpperCase() },
+      'errors.inviteNotFound',
+      'errors.workspaceOpenFailed',
+    )
+  }
+
+  function requireAdminWorkspace(): Workspace {
     assertWritable()
-    const auth = useAuthStore()
-    if (!auth.user) throw new Error('Not authenticated')
+    if (!workspace.value) throw new Error(appT('errors.noWorkspace'))
+    if (!canEditWorkspace.value) throw new Error(appT('common.genericError'))
+    return workspace.value
+  }
 
-    loading.value = true
-    error.value = null
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const displayName = resolveAuthDisplayName(auth.user)
-
-      const { data: ws, error: rpcError } = await supabase.rpc('join_workspace_by_invite', {
-        p_code: code.trim().toUpperCase(),
-        p_display_name: displayName,
-      })
-
-      if (rpcError) throw rpcError
-      if (!ws) throw new Error('Код приглашения не найден')
-
-      const workspaceRow = ws as DbWorkspace
-      writeActiveWorkspaceId(workspaceRow.id)
-
-      const member = await loadMembershipForWorkspace(workspaceRow.id, auth.user.id)
-      if (!member) {
-        throw new Error('Вы добавлены, но команду не удалось открыть. Обновите приложение.')
-      }
-
-      applyWorkspace(mapWorkspace(workspaceRow), member)
-      return workspace.value
-    } catch (e) {
-      // Avoid half-applied UI state (workspace without membership)
-      if (!membership.value || !workspace.value) {
-        workspace.value = null
-        membership.value = null
-      }
-      error.value = e instanceof Error ? e.message : 'Не удалось присоединиться'
-      throw e
-    } finally {
-      loading.value = false
-    }
+  async function patchWorkspace(id: string, patch: Record<string, unknown>) {
+    const { data, error } = await getSupabaseBrowserClient()
+      .from('workspaces')
+      .update(patch)
+      .eq('id', id)
+      .select('*')
+      .single()
+    if (error) throw error
+    workspace.value = mapWorkspace(data as DbWorkspace)
   }
 
   async function updateWorkspaceName(name: string) {
-    assertWritable()
-    if (!workspace.value) throw new Error('No workspace')
-    if (!canEditWorkspace.value) throw new Error('Forbidden')
-
+    const current = requireAdminWorkspace()
     const next = name.replace(/\s+/g, ' ').trim()
-    if (!next) throw new Error('Empty name')
-    if (next === workspace.value.name) return workspace.value
-
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase
-      .from('workspaces')
-      .update({ name: next })
-      .eq('id', workspace.value.id)
-      .select('*')
-      .single()
-    if (qError) throw qError
-
-    workspace.value = mapWorkspace(data as DbWorkspace)
-    return workspace.value
+    if (!next) throw new Error(appT('errors.nameRequired'))
+    if (next !== current.name) await patchWorkspace(current.id, { name: next })
   }
 
   async function updateBaktishtStyle(enabled: boolean) {
-    assertWritable()
-    if (!workspace.value) throw new Error('No workspace')
-    if (!canEditWorkspace.value) throw new Error('Forbidden')
-
-    const previous = workspace.value
-    if (Boolean(previous.baktishtStyle) === enabled) return previous
+    const previous = requireAdminWorkspace()
+    if (Boolean(previous.baktishtStyle) === enabled) return
 
     workspace.value = { ...previous, baktishtStyle: enabled }
-    const supabase = getSupabaseBrowserClient()
-    const { data, error: qError } = await supabase
-      .from('workspaces')
-      .update({ baktisht_style: enabled })
-      .eq('id', previous.id)
-      .select('*')
-      .single()
-    if (qError) {
+    try {
+      await patchWorkspace(previous.id, { baktisht_style: enabled })
+    } catch (e) {
       if (workspace.value?.id === previous.id) workspace.value = previous
-      throw qError
+      throw e
     }
-
-    workspace.value = mapWorkspace(data as DbWorkspace)
-    scheduleOfflinePersist()
-    return workspace.value
   }
 
   async function chooseDisplayMode(plain: boolean) {
-    assertWritable()
     const member = membership.value
-    if (!workspace.value || !member) throw new Error('No workspace')
-    if (!canEditWorkspace.value) throw new Error('Forbidden')
-
+    if (!member) throw new Error(appT('errors.noWorkspace'))
     await updateBaktishtStyle(plain)
-    const supabase = getSupabaseBrowserClient()
-    const { error: qError } = await supabase
+    const { error } = await getSupabaseBrowserClient()
       .from('workspace_members')
       .update({ display_mode_prompt_seen: true })
       .eq('id', member.id)
-    if (qError) throw qError
+    if (error) throw error
 
     if (membership.value?.id === member.id) {
       membership.value = { ...membership.value, displayModePromptSeen: true }
@@ -290,65 +228,41 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function leaveWorkspace() {
     assertWritable()
-    const auth = useAuthStore()
-    if (!auth.user || !workspace.value || !membership.value) {
-      throw new Error('Нет активной команды')
-    }
+    const userId = auth.user?.id
+    const workspaceId = workspace.value?.id
+    const member = membership.value
+    if (!userId || !workspaceId || !member) throw new Error(appT('errors.noWorkspace'))
 
-    loading.value = true
-    error.value = null
-    try {
+    return withLoading(async () => {
       const supabase = getSupabaseBrowserClient()
-      const workspaceId = workspace.value.id
-      const membershipId = membership.value.id
-
-      if (membership.value.role === 'administrator') {
+      if (member.role === 'administrator') {
+        const countMembers = () =>
+          supabase.from('workspace_members').select('*', { count: 'exact', head: true }).eq('workspace_id', workspaceId)
         const [{ count: total }, { count: admins }] = await Promise.all([
-          supabase
-            .from('workspace_members')
-            .select('*', { count: 'exact', head: true })
-            .eq('workspace_id', workspaceId),
-          supabase
-            .from('workspace_members')
-            .select('*', { count: 'exact', head: true })
-            .eq('workspace_id', workspaceId)
-            .eq('role', 'administrator'),
+          countMembers(),
+          countMembers().eq('role', 'administrator'),
         ])
-
-        if ((admins ?? 0) <= 1 && (total ?? 0) > 1) {
-          throw new Error('Назначьте другого администратора перед выходом')
-        }
+        if ((admins ?? 0) <= 1 && (total ?? 0) > 1) throw new Error(appT('errors.lastAdmin'))
       }
 
-      const { error: delError } = await supabase
+      const { error } = await supabase
         .from('workspace_members')
         .delete()
-        .eq('id', membershipId)
-        .eq('user_id', auth.user.id)
+        .eq('id', member.id)
+        .eq('user_id', userId)
+      if (error) throw error
 
-      if (delError) throw delError
-
-      writeActiveWorkspaceId(null)
-      workspace.value = null
-      membership.value = null
-
+      clear()
       // Switch to another team if the user still belongs somewhere
       await loadCurrent({ quiet: true })
       return { hasWorkspace: hasWorkspace.value }
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось выйти из команды'
-      throw e
-    } finally {
-      loading.value = false
-    }
+    })
   }
 
   return {
     workspace,
     membership,
-    role,
     loading,
-    error,
     hasWorkspace,
     baktishtStyle,
     canEditSongs,
@@ -359,7 +273,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     createWorkspace,
     joinByInviteCode,
     updateWorkspaceName,
-    updateBaktishtStyle,
     chooseDisplayMode,
     leaveWorkspace,
     clear,

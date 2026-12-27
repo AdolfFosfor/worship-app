@@ -39,11 +39,6 @@ export function useCopyDragModifier(isDraggingCopyable: MaybeRefOrGetter<boolean
     }
   }
 
-  /** Пометить copy на уже идущем жесте (после mid-drag ⌥). */
-  function forceArm() {
-    armed.value = true
-  }
-
   function reset() {
     armed.value = false
   }
@@ -54,13 +49,5 @@ export function useCopyDragModifier(isDraggingCopyable: MaybeRefOrGetter<boolean
     () => toValue(isDraggingCopyable) && wantsCopy.value,
   )
 
-  return {
-    pressed,
-    armed,
-    wantsCopy,
-    isDuplicating,
-    armFromPointerEvent,
-    forceArm,
-    reset,
-  }
+  return { wantsCopy, isDuplicating, armFromPointerEvent, reset }
 }

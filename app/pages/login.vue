@@ -5,7 +5,8 @@ import {
   DEV_SESSION_EMAIL,
   readDevSessionEmail,
   rememberDevSessionEmail,
-} from '~/utils/devSessionEmail'
+} from '~/utils/devAccount'
+import { safeInternalPath } from '~/utils/safeInternalPath'
 
 definePageMeta({
   hideNav: true,
@@ -16,7 +17,7 @@ useAppHeader({ visible: false })
 
 const auth = useAuthStore()
 const telegram = useTelegramApp()
-const toast = useToast()
+const { notify, showSuccess } = useAppToast()
 const config = useRuntimeConfig()
 const route = useRoute()
 const { t } = useAppLocale()
@@ -32,12 +33,8 @@ const showTelegram = computed(() => telegram.isTelegramEnvironment.value)
 const allowDevSession = computed(
   () => Boolean(config.public.allowTelegramDevMock) && !showTelegram.value,
 )
-/** В настоящем TMA — только Telegram, без email/dev. */
-const showEmailForm = computed(() => !showTelegram.value)
-
 function loginRedirectTarget() {
-  const redirect = route.query.redirect
-  return typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/'
+  return safeInternalPath(route.query.redirect, '/')
 }
 
 async function loginTelegram() {
@@ -49,7 +46,7 @@ async function loginTelegram() {
       await navigateTo(loginRedirectTarget())
       return
     }
-    const raw = (await telegram.waitForInitDataRaw()) || telegram.getInitDataRaw()
+    const raw = await telegram.waitForInitDataRaw()
     if (!raw) {
       throw new Error(t('auth.telegramRetryHint'))
     }
@@ -57,12 +54,7 @@ async function loginTelegram() {
     await navigateTo(loginRedirectTarget())
   } catch (e) {
     telegramFailed.value = true
-    toast.add({
-      severity: 'error',
-      summary: t('auth.toastTitle'),
-      detail: authErrorMessage(e, 'auth.telegramRetryHint'),
-      life: 6000,
-    })
+    notify('error', t('auth.toastTitle'), authErrorMessage(e, 'auth.telegramRetryHint'), 6000)
   } finally {
     busy.value = false
   }
@@ -74,19 +66,9 @@ async function loginEmail() {
   try {
     await auth.signInWithEmail(email.value.trim())
     sent.value = true
-    toast.add({
-      severity: 'success',
-      summary: t('auth.magicLinkSent'),
-      detail: t('auth.magicLinkDetail'),
-      life: 5000,
-    })
+    showSuccess(t('auth.magicLinkSent'), { detail: t('auth.magicLinkDetail'), life: 5000 })
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('auth.toastTitle'),
-      detail: authErrorMessage(e, 'common.error'),
-      life: 6000,
-    })
+    notify('error', t('auth.toastTitle'), authErrorMessage(e, 'common.error'), 6000)
   } finally {
     busy.value = false
   }
@@ -96,12 +78,7 @@ async function loginDev() {
   if (!allowDevSession.value) return
   const trimmed = email.value.trim()
   if (!trimmed) {
-    toast.add({
-      severity: 'warn',
-      summary: t('auth.devLoginTitle'),
-      detail: t('settings.emailPlaceholder'),
-      life: 2500,
-    })
+    notify('warn', t('auth.devLoginTitle'), t('settings.emailPlaceholder'), 2500)
     return
   }
   busy.value = true
@@ -112,12 +89,7 @@ async function loginDev() {
     await workspace.loadCurrent()
     await navigateTo(workspace.hasWorkspace ? '/' : '/onboarding')
   } catch (e) {
-    toast.add({
-      severity: 'error',
-      summary: t('auth.devLoginTitle'),
-      detail: authErrorMessage(e, 'common.error'),
-      life: 6000,
-    })
+    notify('error', t('auth.devLoginTitle'), authErrorMessage(e, 'common.error'), 6000)
   } finally {
     busy.value = false
   }
@@ -138,7 +110,7 @@ async function resumeTelegramLogin() {
 }
 
 onMounted(async () => {
-  if (import.meta.client && allowDevSession.value) {
+  if (allowDevSession.value) {
     email.value = readDevSessionEmail()
   }
   if (auth.isAuthenticated) {
@@ -163,15 +135,8 @@ function onLoginVisible() {
   void resumeTelegramLogin()
 }
 
-onMounted(() => {
-  document.addEventListener('visibilitychange', onLoginVisible)
-  window.addEventListener('pageshow', onLoginVisible)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', onLoginVisible)
-  window.removeEventListener('pageshow', onLoginVisible)
-})
+useEventListener(document, 'visibilitychange', onLoginVisible)
+useEventListener(window, 'pageshow', onLoginVisible)
 
 watch(
   () => auth.isAuthenticated,
@@ -201,7 +166,8 @@ watch(
         {{ t('auth.telegramRetryHint') }}
       </p>
 
-      <template v-if="showEmailForm">
+      <!-- В настоящем TMA — только Telegram, без email/dev -->
+      <template v-if="!showTelegram">
         <form class="login__email" @submit.prevent="allowDevSession ? loginDev() : loginEmail()">
           <InputText
             v-model="email"
@@ -248,7 +214,6 @@ watch(
   width: 100%;
 }
 
-.login :deep(.app-page-title),
 .login .app-page-title {
   font-size: var(--app-text-2xl);
   letter-spacing: -0.04em;

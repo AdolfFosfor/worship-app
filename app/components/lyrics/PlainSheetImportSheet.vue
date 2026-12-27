@@ -6,7 +6,7 @@ import {
   type SiteImportResult,
 } from '~~/shared/songs/siteImport'
 import { icons } from '~/utils/icons'
-import { getSupabaseBrowserClient } from '~/utils/supabase/client'
+import { bearer, readAccessToken } from '~/utils/auth/accessToken'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -18,7 +18,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
-const auth = useAuthStore()
 
 const step = ref<'choose' | 'site' | 'holychords'>('choose')
 const url = ref('')
@@ -136,12 +135,10 @@ async function submit() {
   loading.value = true
   error.value = null
   try {
-    const { data } = await getSupabaseBrowserClient().auth.getSession()
-    const token = data.session?.access_token || auth.session?.access_token || ''
     const result = await $fetch<SiteImportResult>('/api/songs/import-url', {
       method: 'POST',
       body: { url: target.url },
-      headers: { Authorization: `Bearer ${token}` },
+      headers: bearer(await readAccessToken()),
     })
     if (id !== requestId) return
     open.value = false
@@ -153,6 +150,12 @@ async function submit() {
     if (id === requestId) loading.value = false
   }
 }
+
+const choices = [
+  { icon: icons.documentText, label: 'lyrics.importPdf', sub: null, run: pickPdf },
+  { icon: icons.link, label: 'song.importSite', sub: 'song.importSiteSub', run: pickSite },
+  { icon: icons.noteClipboard, label: 'song.importHolychords', sub: 'song.importHolychordsSub', run: pickHolychords },
+]
 
 function onConfirm() {
   if (step.value === 'holychords') void pasteFromClipboard()
@@ -170,32 +173,20 @@ function onConfirm() {
     @confirm="onConfirm"
   >
     <div v-if="step === 'choose'" class="import-sheet__list" role="menu" :aria-label="t('song.importSong')">
-      <button type="button" class="import-sheet__item" role="menuitem" @click="pickPdf">
+      <button
+        v-for="choice in choices"
+        :key="choice.label"
+        type="button"
+        class="import-sheet__item"
+        role="menuitem"
+        @click="choice.run"
+      >
         <span class="import-sheet__icon" aria-hidden="true">
-          <AppIcon :name="icons.documentText" :size="18" />
+          <AppIcon :name="choice.icon" :size="18" />
         </span>
         <span class="import-sheet__text">
-          <span class="import-sheet__label">{{ t('lyrics.importPdf') }}</span>
-        </span>
-        <AppIcon class="import-sheet__chevron" :name="icons.chevronRight" :size="18" />
-      </button>
-      <button type="button" class="import-sheet__item" role="menuitem" @click="pickSite">
-        <span class="import-sheet__icon" aria-hidden="true">
-          <AppIcon :name="icons.link" :size="18" />
-        </span>
-        <span class="import-sheet__text">
-          <span class="import-sheet__label">{{ t('song.importSite') }}</span>
-          <span class="import-sheet__sub">{{ t('song.importSiteSub') }}</span>
-        </span>
-        <AppIcon class="import-sheet__chevron" :name="icons.chevronRight" :size="18" />
-      </button>
-      <button type="button" class="import-sheet__item" role="menuitem" @click="pickHolychords">
-        <span class="import-sheet__icon" aria-hidden="true">
-          <AppIcon :name="icons.noteClipboard" :size="18" />
-        </span>
-        <span class="import-sheet__text">
-          <span class="import-sheet__label">{{ t('song.importHolychords') }}</span>
-          <span class="import-sheet__sub">{{ t('song.importHolychordsSub') }}</span>
+          <span class="import-sheet__label">{{ t(choice.label) }}</span>
+          <span v-if="choice.sub" class="import-sheet__sub">{{ t(choice.sub) }}</span>
         </span>
         <AppIcon class="import-sheet__chevron" :name="icons.chevronRight" :size="18" />
       </button>
@@ -233,11 +224,12 @@ function onConfirm() {
     <template v-if="step === 'holychords'">
       <p class="import-sheet__lead">{{ t('song.importHolychordsLead') }}</p>
       <ol class="import-sheet__steps">
-        <li class="import-sheet__step">
-          <span class="import-sheet__num" aria-hidden="true">1</span>
+        <li v-for="n in 3" :key="n" class="import-sheet__step">
+          <span class="import-sheet__num" aria-hidden="true">{{ n }}</span>
           <span class="import-sheet__step-text">
-            {{ t('song.importHolychordsStep1') }}
+            {{ t(`song.importHolychordsStep${n}`) }}
             <a
+              v-if="n === 1"
               class="import-sheet__link"
               href="https://holychords.pro/"
               target="_blank"
@@ -245,22 +237,18 @@ function onConfirm() {
             >holychords.pro</a>
           </span>
         </li>
-        <li class="import-sheet__step">
-          <span class="import-sheet__num" aria-hidden="true">2</span>
-          <span class="import-sheet__step-text">{{ t('song.importHolychordsStep2') }}</span>
-        </li>
-        <li class="import-sheet__step">
-          <span class="import-sheet__num" aria-hidden="true">3</span>
-          <span class="import-sheet__step-text">{{ t('song.importHolychordsStep3') }}</span>
-        </li>
       </ol>
     </template>
   </AppTopSheet>
 </template>
 
 <style scoped>
-.import-sheet__list {
+.import-sheet__list,
+.import-sheet__steps {
   display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   flex-direction: column;
   flex-shrink: 0;
   overflow: hidden;
@@ -288,7 +276,8 @@ function onConfirm() {
   transition: background-color 0.14s ease;
 }
 
-.import-sheet__item + .import-sheet__item::before {
+.import-sheet__item + .import-sheet__item::before,
+.import-sheet__step + .import-sheet__step::before {
   content: '';
   position: absolute;
   top: 0;
@@ -373,35 +362,12 @@ function onConfirm() {
   color: var(--app-muted);
 }
 
-.import-sheet__steps {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-lg);
-  background: var(--app-bg);
-  list-style: none;
-}
-
 .import-sheet__step {
   position: relative;
   display: flex;
   align-items: center;
   gap: 0.7rem;
   padding: 0.7rem 0.8rem;
-}
-
-.import-sheet__step + .import-sheet__step::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0.8rem;
-  right: 0.8rem;
-  height: var(--app-hairline, 1px);
-  background: var(--app-border);
 }
 
 .import-sheet__num {

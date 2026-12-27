@@ -1,20 +1,12 @@
 <script setup lang="ts">
 import type { RepertoireSongStat } from '~~/shared/types'
-import { formatServiceDatePill } from '~/utils/dates'
-import { pluralForm } from '~/utils/i18n/plural'
 import { icons } from '~/utils/icons'
 import { formatSinceLast } from '~/utils/repertoire/status'
 
 const props = withDefaults(
   defineProps<{
     song: RepertoireSongStat
-    from: string
-    to: string
     badge?: string
-    /** Показывать «N дн. назад» вместо даты последнего */
-    sinceMode?: boolean
-    /** @deprecated вертикальный spark больше не используется на hub */
-    showSpark?: boolean
     /** plays за период или totalAll */
     playsMode?: 'period' | 'total'
     /**
@@ -32,13 +24,9 @@ const props = withDefaults(
   }>(),
   {
     badge: undefined,
-    sinceMode: false,
-    showSpark: false,
     playsMode: 'period',
     variant: 'default',
     popularityMax: 0,
-    swipeAdd: false,
-    held: false,
   },
 )
 
@@ -46,25 +34,16 @@ const emit = defineEmits<{
   addToSetlist: []
 }>()
 
-const { t, locale } = useAppLocale()
+const { t, serviceDatePill } = useAppLocale()
 
-function playsLabel(count: number) {
-  return t(`repertoire.playsCount_${pluralForm(count, locale.value)}`, { count })
-}
-
-const lastLabel = computed(() =>
-  formatServiceDatePill(props.song.lastDate, {
-    locale: locale.value,
-    todayPrefix: (date) => t('dates.todayPrefix', { date }),
-  }),
-)
-
-const songLink = computed(() => `/repertoire/songs/${props.song.songId}`)
+const lastLabel = computed(() => serviceDatePill(props.song.lastDate))
 
 const playsShown = computed(() => {
   if (props.playsMode === 'total') return props.song.totalAll
   return props.song.executionCount > 0 ? props.song.executionCount : props.song.totalAll
 })
+
+const playsLabel = computed(() => t('repertoire.playsCount', { count: playsShown.value }))
 
 const barWidth = computed(() => {
   const max = props.popularityMax
@@ -77,7 +56,6 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
 
 <template>
   <SwipeDeleteRow
-    class="song-stat-swipe"
     :disabled="!swipeAdd"
     :end-enabled="false"
     :start-enabled="swipeAdd"
@@ -85,7 +63,7 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
     @start="emit('addToSetlist')"
   >
     <NuxtLink
-      :to="songLink"
+      :to="`/repertoire/songs/${song.songId}`"
       class="song-stat app-press"
       :class="`song-stat--${variant}`"
     >
@@ -95,45 +73,33 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
           <span v-if="badge" class="song-stat__badge">{{ badge }}</span>
         </div>
 
-        <template v-if="variant === 'frequent'">
-          <div class="song-stat__freq">
-            <span class="song-stat__plays">
-              {{ playsLabel(playsShown) }}
-            </span>
-            <div
-              class="song-stat__bar"
-              role="meter"
-              :aria-valuenow="barWidth"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-label="playsLabel(playsShown)"
-            >
-              <span class="song-stat__bar-fill" :style="{ width: `${barWidth}%` }" />
-            </div>
+        <div v-if="variant === 'frequent'" class="song-stat__freq">
+          <span class="song-stat__plays">
+            {{ playsLabel }}
+          </span>
+          <div
+            class="song-stat__bar"
+            role="meter"
+            :aria-valuenow="barWidth"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-label="playsLabel"
+          >
+            <span class="song-stat__bar-fill" :style="{ width: `${barWidth}%` }" />
           </div>
-        </template>
+        </div>
 
-        <template v-else-if="variant === 'stale'">
-          <div class="song-stat__stale-meta">
-            <span>{{ lastLabel }}</span>
-            <span class="song-stat__dot">·</span>
-            <span>{{ sinceLabel }}</span>
-          </div>
-        </template>
+        <div v-else-if="variant === 'stale'" class="song-stat__meta">
+          <span>{{ lastLabel }}</span>
+          <span class="song-stat__dot">·</span>
+          <span>{{ sinceLabel }}</span>
+        </div>
 
-        <template v-else>
-          <div class="song-stat__meta">
-            <span>{{ playsLabel(playsShown) }}</span>
-            <span class="song-stat__dot">·</span>
-            <span>
-              {{
-                sinceMode
-                  ? sinceLabel
-                  : t('repertoire.lastPlayed', { date: lastLabel })
-              }}
-            </span>
-          </div>
-        </template>
+        <div v-else class="song-stat__meta">
+          <span>{{ playsLabel }}</span>
+          <span class="song-stat__dot">·</span>
+          <span>{{ t('repertoire.lastPlayed', { date: lastLabel }) }}</span>
+        </div>
       </div>
 
       <AppIcon :name="icons.chevronRight" class="song-stat__chevron" size="1.05rem" />
@@ -195,8 +161,7 @@ const sinceLabel = computed(() => formatSinceLast(props.song.lastDate, t))
   font-weight: 650;
 }
 
-.song-stat__meta,
-.song-stat__stale-meta {
+.song-stat__meta {
   font-size: var(--app-text-sm);
   font-weight: 450;
   color: var(--app-muted);

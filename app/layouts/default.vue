@@ -11,7 +11,7 @@ const ptr = usePullToRefresh(scrollRef)
 
 const route = useRoute()
 const { t } = useAppLocale()
-const { showLocalBanner } = useOfflineMode()
+const { viewOnly } = useOfflineMode()
 
 const ptrLabel = computed(() => {
   if (ptr.refreshing) return t('ptr.refreshing')
@@ -19,10 +19,7 @@ const ptrLabel = computed(() => {
   return t('ptr.pull')
 })
 
-const hideNav = computed(() => {
-  const meta = route.meta as { hideNav?: boolean }
-  return Boolean(meta.hideNav)
-})
+const hideNav = computed(() => Boolean((route.meta as { hideNav?: boolean }).hideNav))
 </script>
 
 <template>
@@ -55,7 +52,7 @@ const hideNav = computed(() => {
         <AppShellHeader />
 
         <p
-          v-if="showLocalBanner"
+          v-if="viewOnly"
           class="app-offline-banner"
           role="status"
         >
@@ -482,40 +479,18 @@ const hideNav = computed(() => {
 }
 
 /* Severity: один каркас, разные tint/бордер/иконка (как Daylo) */
-.p-toast .p-toast-message-success {
-  border-color: color-mix(in srgb, var(--app-success) 28%, var(--app-border)) !important;
-  background: color-mix(in srgb, var(--app-success) 8%, var(--app-surface)) !important;
+.p-toast .p-toast-message-success { --toast-tone: var(--app-success); }
+.p-toast .p-toast-message-info { --toast-tone: var(--app-accent); --toast-icon: var(--app-info); }
+.p-toast .p-toast-message-warn { --toast-tone: var(--app-warn); }
+.p-toast .p-toast-message-error { --toast-tone: var(--app-danger); }
+
+.p-toast :is(.p-toast-message-success, .p-toast-message-info, .p-toast-message-warn, .p-toast-message-error) {
+  border-color: color-mix(in srgb, var(--toast-tone) 28%, var(--app-border)) !important;
+  background: color-mix(in srgb, var(--toast-tone) 8%, var(--app-surface)) !important;
 }
 
-.p-toast .p-toast-message-success .p-toast-message-icon {
-  color: var(--app-success) !important;
-}
-
-.p-toast .p-toast-message-info {
-  border-color: color-mix(in srgb, var(--app-accent) 28%, var(--app-border)) !important;
-  background: color-mix(in srgb, var(--app-accent) 8%, var(--app-surface)) !important;
-}
-
-.p-toast .p-toast-message-info .p-toast-message-icon {
-  color: var(--app-info) !important;
-}
-
-.p-toast .p-toast-message-warn {
-  border-color: color-mix(in srgb, var(--app-warn) 28%, var(--app-border)) !important;
-  background: color-mix(in srgb, var(--app-warn) 8%, var(--app-surface)) !important;
-}
-
-.p-toast .p-toast-message-warn .p-toast-message-icon {
-  color: var(--app-warn) !important;
-}
-
-.p-toast .p-toast-message-error {
-  border-color: color-mix(in srgb, var(--app-danger) 28%, var(--app-border)) !important;
-  background: color-mix(in srgb, var(--app-danger) 8%, var(--app-surface)) !important;
-}
-
-.p-toast .p-toast-message-error .p-toast-message-icon {
-  color: var(--app-danger) !important;
+.p-toast .p-toast-message-icon {
+  color: var(--toast-icon, var(--toast-tone)) !important;
 }
 
 .p-toast .p-toast-close-button {
@@ -536,15 +511,7 @@ const hideNav = computed(() => {
   -webkit-tap-highlight-color: transparent;
 }
 
-.p-toast .p-toast-close-button:hover,
-.p-toast .p-toast-close-button:active,
-.p-toast .p-toast-close-button:focus,
-.p-toast .p-toast-close-button:focus-visible,
-.p-toast .p-toast-close-button.p-focus,
-.p-toast .p-toast-message-success .p-toast-close-button:focus-visible,
-.p-toast .p-toast-message-info .p-toast-close-button:focus-visible,
-.p-toast .p-toast-message-warn .p-toast-close-button:focus-visible,
-.p-toast .p-toast-message-error .p-toast-close-button:focus-visible {
+.p-toast .p-toast-message .p-toast-close-button:is(:hover, :active, :focus, :focus-visible, .p-focus) {
   border: 0 !important;
   background: var(--app-hover) !important;
   color: var(--app-ink) !important;
@@ -558,86 +525,10 @@ const hideNav = computed(() => {
 }
 
 /*
-  Dialog appendTo=".app-shell": fixed иначе на ПК кроет весь viewport.
-  Absolute — маска и «фулскрин» только внутри колонки приложения.
-*/
-.app-shell > .p-dialog-mask,
-.app-shell .p-dialog-mask {
-  position: absolute !important;
-  inset: 0 !important;
-  width: auto !important;
-  height: auto !important;
-}
-
-.p-dialog-mask {
-  padding-top: var(--app-safe-top);
-  padding-bottom: var(--app-safe-bottom);
-  padding-left: var(--app-safe-left);
-  padding-right: var(--app-safe-right);
-}
-
-.p-dialog {
-  background: var(--app-surface) !important;
-  color: var(--app-ink) !important;
-  border: 0 !important;
-  border-radius: var(--app-radius-xl) !important;
-  box-shadow: var(--app-shadow-soft) !important;
-}
-
-.p-dialog .p-dialog-header {
-  align-items: center !important;
-  gap: var(--app-space-2) !important;
-  padding: 0.7rem var(--app-page-inline) !important;
-  min-height: 0 !important;
-}
-
-.p-dialog .p-dialog-title {
-  font-size: var(--app-text-lg) !important;
-  font-weight: 700 !important;
-  letter-spacing: -0.02em !important;
-  line-height: 1.25 !important;
-}
-
-.p-dialog .p-dialog-title,
-.p-dialog .p-dialog-content,
-.p-dialog .p-confirm-dialog-message {
-  color: var(--app-ink) !important;
-}
-
-.p-dialog .p-dialog-content {
-  padding-top: var(--app-space-2) !important;
-}
-
-.p-dialog .p-dialog-close-button {
-  width: 2.25rem !important;
-  height: 2.25rem !important;
-  color: var(--app-muted) !important;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-}
-
-.p-dialog .p-dialog-close-button:hover,
-.p-dialog .p-dialog-close-button:focus-visible {
-  color: var(--app-ink) !important;
-  background: var(--app-hover) !important;
-}
-
-.p-dialog .p-dialog-close-button:active {
-  color: var(--app-ink) !important;
-  background: var(--app-press) !important;
-}
-
-/*
-  Select/Popover overlays teleport в body и часто остаются на Aura light/dark,
+  Select overlays teleport в body и часто остаются на Aura light/dark,
   игнорируя Telegram --app-*. Форсим текущую тему приложения.
 */
-.p-select-overlay,
-.p-multiselect-overlay,
-.p-datepicker-panel,
-.p-popover,
-.p-tieredmenu,
-.p-menu.p-component {
+.p-select-overlay {
   background: var(--app-surface) !important;
   color: var(--app-ink) !important;
   border: 1px solid var(--app-border) !important;
@@ -646,69 +537,53 @@ const hideNav = computed(() => {
 }
 
 .p-select-list,
-.p-multiselect-list,
-.p-select-list-container,
-.p-multiselect-list-container {
+.p-select-list-container {
   background: transparent !important;
   color: var(--app-ink) !important;
 }
 
-.p-select-list-container,
-.p-multiselect-list-container {
+.p-select-list-container {
   max-height: min(18rem, 50svh) !important;
 }
 
 .p-select-option,
-.p-multiselect-option,
 .p-select-option .p-select-option-label {
   color: var(--app-ink) !important;
 }
 
 .p-select-option:not(.p-select-option-selected):not(.p-disabled):hover,
-.p-select-option:not(.p-select-option-selected):not(.p-disabled).p-focus,
-.p-multiselect-option:not(.p-multiselect-option-selected):not(.p-disabled):hover,
-.p-multiselect-option:not(.p-multiselect-option-selected):not(.p-disabled).p-focus {
+.p-select-option:not(.p-select-option-selected):not(.p-disabled).p-focus {
   background: var(--app-hover) !important;
   color: var(--app-ink) !important;
 }
 
-.p-select-option.p-select-option-selected,
-.p-multiselect-option.p-multiselect-option-selected {
+.p-select-option.p-select-option-selected {
   background: var(--app-accent-muted) !important;
   color: var(--app-accent-text) !important;
 }
 
-.p-select-option.p-select-option-selected.p-focus,
-.p-multiselect-option.p-multiselect-option-selected.p-focus {
+.p-select-option.p-select-option-selected.p-focus {
   background: color-mix(in srgb, var(--app-accent) 22%, var(--app-surface)) !important;
   color: var(--app-accent-text) !important;
 }
 
 .p-select-overlay .p-select-header,
-.p-multiselect-overlay .p-multiselect-header,
-.p-select-overlay .p-select-filter,
-.p-multiselect-overlay .p-multiselect-filter {
+.p-select-overlay .p-select-filter {
   background: var(--app-bg) !important;
   color: var(--app-ink) !important;
   border-color: var(--app-border) !important;
 }
 
-.p-select,
-.p-multiselect {
-  background: var(--app-surface) !important;
+.p-select {
   color: var(--app-ink) !important;
-  border: 1px solid var(--app-border) !important;
 }
 
 .p-select .p-select-label,
-.p-select .p-select-dropdown,
-.p-multiselect .p-multiselect-label,
-.p-multiselect .p-multiselect-dropdown {
+.p-select .p-select-dropdown {
   color: var(--app-ink) !important;
 }
 
-.p-select .p-select-label.p-placeholder,
-.p-multiselect .p-multiselect-label.p-placeholder {
+.p-select .p-select-label.p-placeholder {
   color: var(--app-muted) !important;
 }
 
@@ -725,8 +600,7 @@ const hideNav = computed(() => {
   border-color: var(--app-border-strong) !important;
 }
 
-.p-datepicker .p-datepicker-input,
-.p-datepicker .p-inputtext {
+.p-datepicker .p-datepicker-input {
   background: transparent !important;
   color: var(--app-ink) !important;
   border: 0 !important;
@@ -781,24 +655,13 @@ const hideNav = computed(() => {
   На мобилке left/top от инпута + translate(-safe-bottom) уводили панель вверх
   и сжимали сетку — фиксируем к колонке shell.
 */
-.app-shell .p-datepicker-panel.create-setlist-datepicker,
-.app-shell .p-datepicker-panel.setlist-header-datepicker {
+.app-shell .p-datepicker-panel {
   position: fixed !important;
   left: 50% !important;
   right: auto !important;
   top: 50% !important;
   bottom: auto !important;
-  inset-inline-start: 50% !important;
-  inset-inline-end: auto !important;
-  inset-block-start: 50% !important;
-  inset-block-end: auto !important;
   z-index: 1300 !important;
-  width: min(
-    calc(28rem - 2 * var(--app-page-inline)),
-    calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
-  ) !important;
-  min-width: 0 !important;
-  max-width: none !important;
   max-height: calc(
     100dvh - var(--app-safe-top) - var(--app-safe-bottom) - 2 * var(--app-page-inline)
   ) !important;
@@ -806,18 +669,6 @@ const hideNav = computed(() => {
   transform: translate(-50%, -50%) !important;
   translate: none !important;
   overflow: auto !important;
-  border-radius: var(--app-radius-lg) !important;
-  padding: var(--app-space-3) !important;
-}
-
-@media (min-width: 1100px) {
-  .app-shell .p-datepicker-panel.create-setlist-datepicker,
-  .app-shell .p-datepicker-panel.setlist-header-datepicker {
-    width: min(
-      calc(30rem - 2 * var(--app-page-inline)),
-      calc(100% - var(--app-safe-left) - var(--app-safe-right) - 2 * var(--app-page-inline))
-    ) !important;
-  }
 }
 
 .p-datepicker-panel .p-datepicker-header {

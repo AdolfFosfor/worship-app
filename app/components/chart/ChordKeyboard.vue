@@ -2,16 +2,13 @@
 import type { AnnotationPreset } from '~~/shared/types'
 import { ANNOTATION_PRESETS } from '~~/shared/types'
 import {
-  isFavoriteChord,
-  pushRecentChord,
   readFavoriteChords,
   toggleFavoriteChord,
 } from '~/utils/music/chart'
 import { diatonicQuickChords } from '~/utils/music/diatonic'
 import { parseKeyParts } from '~/utils/music/keys'
 import { icons } from '~/utils/icons'
-import { useAuthStore } from '~/stores/auth'
-import { useKeyboardInset } from '~/composables/useKeyboardInset'
+import { shellScroller } from '~/utils/dom'
 
 const { t } = useAppLocale()
 
@@ -36,36 +33,35 @@ const emit = defineEmits<{
 
 /** iOS-style spacebar trackpad for caret. */
 const SPACE_STEP_PX = 18
-const spacePtrId = ref<number | null>(null)
-const spaceOriginX = ref(0)
-const spaceAcc = ref(0)
+let spacePtrId: number | null = null
+let spaceOriginX = 0
+let spaceAcc = 0
 
 function onSpacePointerDown(e: PointerEvent) {
   if (e.button !== 0) return
-  spacePtrId.value = e.pointerId
-  spaceOriginX.value = e.clientX
-  spaceAcc.value = 0
+  spacePtrId = e.pointerId
+  spaceOriginX = e.clientX
+  spaceAcc = 0
   ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
 }
 
 function onSpacePointerMove(e: PointerEvent) {
-  if (spacePtrId.value !== e.pointerId) return
-  const dx = e.clientX - spaceOriginX.value
-  const steps = Math.trunc(dx / SPACE_STEP_PX) - Math.trunc(spaceAcc.value / SPACE_STEP_PX)
+  if (spacePtrId !== e.pointerId) return
+  const dx = e.clientX - spaceOriginX
+  const steps = Math.trunc(dx / SPACE_STEP_PX) - Math.trunc(spaceAcc / SPACE_STEP_PX)
   if (!steps) return
-  spaceAcc.value = dx
+  spaceAcc = dx
   emit('caretMove', steps)
 }
 
 function onSpacePointerUp(e: PointerEvent) {
-  if (spacePtrId.value !== e.pointerId) return
+  if (spacePtrId !== e.pointerId) return
   ;(e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId)
-  spacePtrId.value = null
-  spaceAcc.value = 0
+  spacePtrId = null
+  spaceAcc = 0
 }
 
-const kb = useKeyboardInset()
-const kbOpen = kb.open
+const { open: kbOpen, measure: measureKb } = useKeyboardInset()
 
 const auth = useAuthStore()
 const userId = computed(() => auth.user?.id ?? 'anon')
@@ -74,12 +70,12 @@ type Tab = 'chords' | 'build'
 
 const tab = ref<Tab>('chords')
 const noteSheetOpen = ref(false)
-const pendingNoteFocus = ref(false)
-const focusProxy = ref<HTMLInputElement | null>(null)
+let pendingNoteFocus = false
+const focusProxy = ref<{ focus: () => void; blur: () => void } | null>(null)
 const noteInput = ref<HTMLInputElement | null>(null)
-let panelResizeObs: ResizeObserver | null = null
 
 const roots = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const
+const accidentals = ['', '#', 'b'] as const
 const qualities = ['', 'm', '7', 'm7', 'maj7', 'sus4', 'add9', 'dim', 'aug', '6'] as const
 
 const quickAll = computed(() => diatonicQuickChords(props.songKey || 'C'))
@@ -93,21 +89,6 @@ const customNote = ref('')
 
 const favorites = ref<string[]>([])
 const dockEl = ref<HTMLElement | null>(null)
-const panelEl = ref<HTMLElement | null>(null)
-
-const {
-  trackEl: notesTrackEl,
-  fadeStart: notesFadeLeft,
-  fadeEnd: notesFadeRight,
-  updateEdges: updateNotesEdges,
-} = useScrollEdgeFade('x')
-
-const {
-  trackEl: quickTrackEl,
-  fadeStart: quickFadeTop,
-  fadeEnd: quickFadeBottom,
-  updateEdges: updateQuickEdges,
-} = useScrollEdgeFade('y')
 
 watch(
   () => props.songKey,
@@ -115,52 +96,26 @@ watch(
     const parts = parseKeyParts(key || 'C')
     root.value = parts.letter
     accidental.value = parts.accidental
-    void nextTick(() => updateQuickEdges())
   },
   { immediate: true },
 )
 
-function openBuild() {
-  if (tab.value === 'build') return
-  tab.value = 'build'
-  void nextTick(() => publishHeight())
-}
-
-function closeBuild() {
-  if (tab.value !== 'build') return
-  tab.value = 'chords'
-  void nextTick(() => publishHeight())
-}
-
-function refreshPrefs() {
-  favorites.value = readFavoriteChords(userId.value)
-}
-
 function syncShellNav(hide: boolean) {
-  if (!import.meta.client) return
   document.querySelector('.app-shell')?.classList.toggle('app-shell--chord-kb-open', hide)
 }
 
 function publishHeight() {
-  if (!import.meta.client) return
-  const insetEl = dockEl.value ?? panelEl.value
-  const sheetH =
-    props.open && insetEl
-      ? Math.round(insetEl.getBoundingClientRect().height)
-      : 0
+  const sheetH = props.open && dockEl.value
+    ? Math.round(dockEl.value.getBoundingClientRect().height)
+    : 0
   document.documentElement.style.setProperty('--chart-kb-inset', `${sheetH}px`)
-  document.documentElement.style.setProperty('--app-composer-inset', '0px')
 }
 
 let pinnedContentScroll: number | null = null
 let noteSheetUnfreezeTimer: number | null = null
 
-function contentScroller() {
-  return document.querySelector<HTMLElement>('.app-shell__content')
-}
-
 function pinContentScroll() {
-  const scroller = contentScroller()
+  const scroller = shellScroller()
   if (!scroller || pinnedContentScroll == null) return
   if (Math.abs(scroller.scrollTop - pinnedContentScroll) > 0.5) {
     scroller.scrollTop = pinnedContentScroll
@@ -168,7 +123,6 @@ function pinContentScroll() {
 }
 
 function pinWindowScroll() {
-  if (!import.meta.client) return
   if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
   if (document.documentElement.scrollTop) document.documentElement.scrollTop = 0
   if (document.body.scrollTop) document.body.scrollTop = 0
@@ -180,34 +134,27 @@ function onNoteSheetViewportPin() {
 }
 
 function startPinContentScroll() {
-  if (!import.meta.client) return
   if (noteSheetUnfreezeTimer != null) {
     window.clearTimeout(noteSheetUnfreezeTimer)
     noteSheetUnfreezeTimer = null
   }
   document.documentElement.classList.add('app-chart-note-sheet')
-  pinnedContentScroll = contentScroller()?.scrollTop ?? 0
-  pinContentScroll()
-  pinWindowScroll()
+  pinnedContentScroll = shellScroller()?.scrollTop ?? 0
+  onNoteSheetViewportPin()
   window.visualViewport?.removeEventListener('resize', onNoteSheetViewportPin)
   window.visualViewport?.removeEventListener('scroll', onNoteSheetViewportPin)
   window.visualViewport?.addEventListener('resize', onNoteSheetViewportPin)
   window.visualViewport?.addEventListener('scroll', onNoteSheetViewportPin)
   requestAnimationFrame(() => {
-    pinContentScroll()
-    pinWindowScroll()
-    requestAnimationFrame(() => {
-      pinContentScroll()
-      pinWindowScroll()
-    })
+    onNoteSheetViewportPin()
+    requestAnimationFrame(onNoteSheetViewportPin)
   })
   window.setTimeout(onNoteSheetViewportPin, 50)
   window.setTimeout(onNoteSheetViewportPin, 200)
 }
 
 function stopPinContentScroll() {
-  pinContentScroll()
-  pinWindowScroll()
+  onNoteSheetViewportPin()
   pinnedContentScroll = null
   window.visualViewport?.removeEventListener('resize', onNoteSheetViewportPin)
   window.visualViewport?.removeEventListener('scroll', onNoteSheetViewportPin)
@@ -215,27 +162,26 @@ function stopPinContentScroll() {
 
 function openNoteSheet() {
   startPinContentScroll()
-  focusProxy.value?.focus({ preventScroll: true })
-  pendingNoteFocus.value = true
+  focusProxy.value?.focus()
+  pendingNoteFocus = true
   noteSheetOpen.value = true
   customNote.value = ''
   void nextTick(() => {
     publishHeight()
-    kb.measure()
-    pinContentScroll()
-    pinWindowScroll()
+    measureKb()
+    onNoteSheetViewportPin()
   })
 }
 
 function onNoteSheetAfterEnter() {
-  if (!pendingNoteFocus.value) return
-  pendingNoteFocus.value = false
+  if (!pendingNoteFocus) return
+  pendingNoteFocus = false
   void nextTick(() => {
     noteInput.value?.focus({ preventScroll: true })
     pinContentScroll()
     window.setTimeout(() => {
       noteInput.value?.focus({ preventScroll: true })
-      kb.measure()
+      measureKb()
       pinContentScroll()
     }, 40)
   })
@@ -246,7 +192,7 @@ function closeNoteSheet() {
     noteSheetOpen.value ||
     pinnedContentScroll != null ||
     document.documentElement.classList.contains('app-chart-note-sheet')
-  pendingNoteFocus.value = false
+  pendingNoteFocus = false
   noteSheetOpen.value = false
   customNote.value = ''
   noteInput.value?.blur()
@@ -254,13 +200,12 @@ function closeNoteSheet() {
   if (!shouldUnfreeze) return
   void nextTick(() => {
     publishHeight()
-    pinContentScroll()
-    pinWindowScroll()
+    onNoteSheetViewportPin()
     if (noteSheetUnfreezeTimer != null) window.clearTimeout(noteSheetUnfreezeTimer)
     noteSheetUnfreezeTimer = window.setTimeout(() => {
       noteSheetUnfreezeTimer = null
       document.documentElement.classList.remove('app-chart-note-sheet')
-      kb.measure()
+      measureKb()
       stopPinContentScroll()
     }, 280)
   })
@@ -277,12 +222,10 @@ watch(
   async (open) => {
     syncShellNav(open)
     if (open) {
-      refreshPrefs()
+      favorites.value = readFavoriteChords(userId.value)
       tab.value = 'chords'
-      closeNoteSheet()
-    } else {
-      closeNoteSheet()
     }
+    closeNoteSheet()
     await nextTick()
     publishHeight()
   },
@@ -294,7 +237,7 @@ watch([tab, noteSheetOpen, kbOpen], async () => {
   if (noteSheetOpen.value) pinContentScroll()
 })
 
-const shellUiActive = ref(true)
+const shellUiActive = usePageActive()
 
 function clearShellChrome() {
   syncShellNav(false)
@@ -305,39 +248,24 @@ function clearShellChrome() {
   document.documentElement.classList.remove('app-chart-note-sheet')
   stopPinContentScroll()
   document.documentElement.style.setProperty('--chart-kb-inset', '0px')
-  document.documentElement.style.setProperty('--app-composer-inset', '0px')
 }
+
+useResizeObserver(dockEl, publishHeight)
 
 onMounted(() => {
   if (props.open) syncShellNav(true)
-  void nextTick(() => {
-    publishHeight()
-    if (dockEl.value && typeof ResizeObserver !== 'undefined') {
-      panelResizeObs = new ResizeObserver(() => publishHeight())
-      panelResizeObs.observe(dockEl.value)
-    }
-  })
+  void nextTick(publishHeight)
 })
 
 onActivated(() => {
-  shellUiActive.value = true
   if (props.open) {
     syncShellNav(true)
-    nextTick(() => publishHeight())
+    void nextTick(publishHeight)
   }
 })
 
-onDeactivated(() => {
-  shellUiActive.value = false
-  clearShellChrome()
-})
-
-onBeforeUnmount(() => {
-  panelResizeObs?.disconnect()
-  panelResizeObs = null
-  shellUiActive.value = false
-  clearShellChrome()
-})
+onDeactivated(clearShellChrome)
+onBeforeUnmount(clearShellChrome)
 
 const builtSymbol = computed(() => {
   const r = `${root.value}${accidental.value}`
@@ -347,32 +275,17 @@ const builtSymbol = computed(() => {
 
 function emitChord(symbol: string) {
   const s = symbol.trim()
-  if (!s) return
-  pushRecentChord(userId.value, s)
-  refreshPrefs()
-  emit('chord', s)
+  if (s) emit('chord', s)
 }
 
 function toggleFav(symbol: string) {
   favorites.value = toggleFavoriteChord(userId.value, symbol)
 }
-
-function favActive(symbol: string) {
-  return isFavoriteChord(userId.value, symbol)
-}
 </script>
 
 <template>
   <Teleport to=".app-shell">
-    <input
-      ref="focusProxy"
-      class="chord-kb__focus-proxy"
-      type="text"
-      tabindex="-1"
-      aria-hidden="true"
-      inputmode="text"
-      autocomplete="off"
-    >
+    <AppFocusProxy ref="focusProxy" />
 
     <div
       v-show="shellUiActive && open"
@@ -388,7 +301,7 @@ function favActive(symbol: string) {
         <button
           type="button"
           class="chord-kb__star app-nest__inner"
-          :class="{ 'chord-kb__star--on': favActive(builtSymbol) }"
+          :class="{ 'chord-kb__star--on': favorites.includes(builtSymbol) }"
           :aria-label="t('chartKb.ariaFavorite')"
           @click="toggleFav(builtSymbol)"
         >
@@ -404,7 +317,6 @@ function favActive(symbol: string) {
       </div>
 
       <aside
-        ref="panelEl"
         class="chord-kb"
         :class="`chord-kb--${tab}`"
         :aria-label="t('chartKb.ariaPanel')"
@@ -412,67 +324,45 @@ function favActive(symbol: string) {
         <div class="chord-kb__chrome">
           <div class="chord-kb__top">
             <button
-              v-if="tab === 'build'"
-              type="button"
-              class="chord-kb__close chord-kb__close--back"
-              :aria-label="t('chartKb.tabChords')"
-              @pointerdown.stop
-              @click="closeBuild"
-            >
-              <AppIcon :name="icons.down" size="1.15rem" />
-            </button>
-            <button
-              v-else
               type="button"
               class="chord-kb__close"
-              :aria-label="t('common.close')"
-              @pointerdown.stop
-              @click="emit('close')"
+              :class="{ 'chord-kb__close--back': tab === 'build' }"
+              :aria-label="tab === 'build' ? t('chartKb.tabChords') : t('common.close')"
+              @click="tab === 'build' ? (tab = 'chords') : emit('close')"
             >
               <AppIcon :name="icons.down" size="1.15rem" />
             </button>
 
-            <div
-              class="app-h-scroll-fade chord-kb__notes-fade"
-              :class="{
-                'app-h-scroll-fade--left': notesFadeLeft,
-                'app-h-scroll-fade--right': notesFadeRight,
-              }"
+            <AppScrollFade
+              class="chord-kb__notes-fade"
+              track-class="chord-kb__notes"
+              role="toolbar"
+              :label="t('chartKb.tabNotes')"
             >
-              <div
-                ref="notesTrackEl"
-                class="app-h-scroll-fade__track chord-kb__notes"
-                role="toolbar"
-                :aria-label="t('chartKb.tabNotes')"
-                @scroll.passive="updateNotesEdges"
+              <button
+                v-for="p in ANNOTATION_PRESETS"
+                :key="p.preset"
+                type="button"
+                class="chord-kb__chip chord-kb__chip--note"
+                :class="{ 'chord-kb__chip--pipe': p.text === '|' }"
+                :aria-label="p.text === '|' ? '|' : undefined"
+                @click="emit('annotation', p.text, p.preset)"
               >
-                <button
-                  v-for="p in ANNOTATION_PRESETS"
-                  :key="p.preset"
-                  type="button"
-                  class="chord-kb__chip chord-kb__chip--note"
-                  :class="{ 'chord-kb__chip--pipe': p.text === '|' }"
-                  :aria-label="p.text === '|' ? '|' : undefined"
-                  @pointerdown.stop
-                  @click="emit('annotation', p.text, p.preset)"
-                >
-                  <span
-                    v-if="p.text === '|'"
-                    class="chord-kb__chip-rule"
-                    aria-hidden="true"
-                  />
-                  <template v-else>{{ p.text }}</template>
-                </button>
-                <button
-                  type="button"
-                  class="chord-kb__chip chord-kb__chip--note chord-kb__chip--custom"
-                  @pointerdown.stop
-                  @click="openNoteSheet"
-                >
-                  {{ t('chartKb.customNote') }}
-                </button>
-              </div>
-            </div>
+                <span
+                  v-if="p.text === '|'"
+                  class="chord-kb__chip-rule"
+                  aria-hidden="true"
+                />
+                <template v-else>{{ p.text }}</template>
+              </button>
+              <button
+                type="button"
+                class="chord-kb__chip chord-kb__chip--note chord-kb__chip--custom"
+                @click="openNoteSheet"
+              >
+                {{ t('chartKb.customNote') }}
+              </button>
+            </AppScrollFade>
           </div>
         </div>
 
@@ -492,7 +382,7 @@ function favActive(symbol: string) {
                   <button
                     type="button"
                     class="chord-kb__build-cta"
-                    @click="openBuild"
+                    @click="tab = 'build'"
                   >
                     <AppIcon :name="icons.buildChord" size="1.05rem" />
                     <span>{{ t('chartKb.buildChord') }}</span>
@@ -525,29 +415,17 @@ function favActive(symbol: string) {
                 </div>
               </div>
 
-              <div
-                class="app-v-scroll-fade chord-kb__quick-fade"
-                :class="{
-                  'app-v-scroll-fade--top': quickFadeTop,
-                  'app-v-scroll-fade--bottom': quickFadeBottom,
-                }"
-              >
-                <div
-                  ref="quickTrackEl"
-                  class="app-v-scroll-fade__track chord-kb__grid chord-kb__grid--quick"
-                  @scroll.passive="updateQuickEdges"
+              <AppScrollFade axis="y" class="chord-kb__quick-fade" track-class="chord-kb__grid--quick">
+                <button
+                  v-for="c in quickAll"
+                  :key="`q-${c}`"
+                  type="button"
+                  class="chord-kb__chip"
+                  @click="emitChord(c)"
                 >
-                  <button
-                    v-for="c in quickAll"
-                    :key="`q-${c}`"
-                    type="button"
-                    class="chord-kb__chip"
-                    @click="emitChord(c)"
-                  >
-                    {{ c }}
-                  </button>
-                </div>
-              </div>
+                  {{ c }}
+                </button>
+              </AppScrollFade>
 
               <button
                 type="button"
@@ -583,29 +461,16 @@ function favActive(symbol: string) {
                 </div>
                 <div class="chord-kb__accidentals" role="group" :aria-label="t('chartKb.note')">
                   <button
+                    v-for="acc in accidentals"
+                    :key="acc || 'natural'"
                     type="button"
                     class="chord-kb__chip chord-kb__chip--acc"
-                    :class="{ 'chord-kb__chip--on': accidental === '' }"
-                    :aria-label="t('chartKb.accidentalNatural')"
-                    @click="accidental = ''"
+                    :class="{ 'chord-kb__chip--on': accidental === acc }"
+                    :aria-label="acc ? undefined : t('chartKb.accidentalNatural')"
+                    @click="accidental = acc"
                   >
-                    <AppIcon :name="icons.none" size="1.05rem" />
-                  </button>
-                  <button
-                    type="button"
-                    class="chord-kb__chip chord-kb__chip--acc"
-                    :class="{ 'chord-kb__chip--on': accidental === '#' }"
-                    @click="accidental = '#'"
-                  >
-                    ♯
-                  </button>
-                  <button
-                    type="button"
-                    class="chord-kb__chip chord-kb__chip--acc"
-                    :class="{ 'chord-kb__chip--on': accidental === 'b' }"
-                    @click="accidental = 'b'"
-                  >
-                    ♭
+                    <AppIcon v-if="!acc" :name="icons.none" size="1.05rem" />
+                    <template v-else>{{ acc === '#' ? '♯' : '♭' }}</template>
                   </button>
                 </div>
               </div>
@@ -733,19 +598,6 @@ function favActive(symbol: string) {
 </template>
 
 <style scoped>
-.chord-kb__focus-proxy {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  pointer-events: none;
-}
-
 .chord-kb-dock {
   position: absolute;
   left: 0;
@@ -798,7 +650,7 @@ function favActive(symbol: string) {
   min-width: 0;
 }
 
-.chord-kb__notes {
+.chord-kb__notes-fade :deep(.chord-kb__notes) {
   align-items: center;
   gap: 0.5rem;
   min-height: 2.15rem;
@@ -807,7 +659,7 @@ function favActive(symbol: string) {
   margin-inline: -0.35rem;
 }
 
-.chord-kb__notes .chord-kb__chip {
+.chord-kb__notes-fade .chord-kb__chip {
   flex-shrink: 0;
   min-height: 2.15rem;
   padding-inline: 0.8rem;
@@ -901,19 +753,7 @@ function favActive(symbol: string) {
 }
 
 .chord-kb__quick-fade {
-  position: relative;
   min-height: 0;
-  overflow: hidden;
-}
-
-.chord-kb__quick-fade .app-v-scroll-fade__track {
-  position: absolute;
-  inset: 0;
-  height: auto;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
 }
 
 .chord-kb__space {
@@ -1089,7 +929,7 @@ function favActive(symbol: string) {
   gap: 0.35rem;
 }
 
-.chord-kb__grid--quick {
+.chord-kb__quick-fade :deep(.chord-kb__grid--quick) {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -1097,7 +937,7 @@ function favActive(symbol: string) {
   padding-block: 0.15rem;
 }
 
-.chord-kb__grid--quick .chord-kb__chip {
+.chord-kb__quick-fade .chord-kb__chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;

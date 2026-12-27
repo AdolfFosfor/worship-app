@@ -75,7 +75,7 @@ describe('chord chart', () => {
         },
       ],
     }
-    chart = insertItem(chart, 'sec_1', 'bar_1', createChord('G'))
+    chart = insertItem(chart, 'sec_1', 'bar_1', createChord('G'), 0)
     const next = transposeChart(chart, 2)
     const symbol = next.sections[0]!.bars[0]!.items[0]
     expect(symbol?.kind === 'chord' && symbol.symbol).toBe('A')

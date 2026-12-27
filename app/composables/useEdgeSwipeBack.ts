@@ -5,6 +5,7 @@
  */
 
 import { isAppNavRootPath } from '~/utils/appNavRoots'
+import { isEditableTarget, prefersReducedMotion, wheelScale } from '~/utils/dom'
 import { hasUiInteractionLock } from '~/utils/uiInteractionLocks'
 
 const EDGE_PX = 24
@@ -20,79 +21,39 @@ const SETTLE_MS = 320
 const COMMIT_MS = 280
 const EASE_OUT = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false
-  }
-  if (target.isContentEditable) {
-    return true
-  }
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-}
-
 /** Горизонтальные скроллеры / свайп-строки — жест «назад» не перехватывает. */
-function isHorizontalGestureRegion(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false
-  return Boolean(
-    target.closest(
-      '.swipe-delete, .month-bars--scroll, .app-chip-row, [data-h-scroll], [data-playlist-swipe-nav]',
-    ),
-  )
-}
+const HORIZONTAL_REGION = '.swipe-delete, .month-bars--scroll, .app-chip-row, [data-playlist-swipe-nav]'
 
-function hasBlockingOverlay(): boolean {
-  return hasUiInteractionLock()
+function isIgnoredTarget(target: EventTarget | null): boolean {
+  return isEditableTarget(target) || (target instanceof Element && Boolean(target.closest(HORIZONTAL_REGION)))
 }
 
 /** Сопротивление: сначала почти 1:1, ближе к краю — тяжелее. */
 function resist(dx: number, width: number): number {
   const max = width * MAX_DRAG_RATIO
-  const x = Math.max(0, Math.min(dx, max * 1.15))
-  const t = Math.min(1, x / max)
+  const t = Math.min(1, Math.max(0, dx) / max)
   return max * (1 - (1 - t) ** 1.45)
-}
-
-function preferReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export function useEdgeSwipeBack(shellRef: Ref<HTMLElement | null>) {
   const route = useRoute()
-  /** Фуллскрин аккордов — листание сет-листа, не «назад» */
-  const stageFullscreen = useState('chord-stage-fullscreen', () => false)
-
   const swiping = ref(false)
   const progressing = ref(false)
-
+  /** Фуллскрин аккордов — листание сет-листа, не «назад» */
+  const stageFullscreen = useStageFullscreen()
   const canSwipeBack = computed(
-    () =>
-      !isAppNavRootPath(route.path) &&
-      !route.path.endsWith('/edit') &&
-      !stageFullscreen.value,
+    () => !isAppNavRootPath(route.path) && !route.path.endsWith('/edit') && !stageFullscreen.value,
   )
 
-  function navigateBack() {
-    navigateAppBack()
-  }
-
-  let detach: (() => void) | null = null
-  let settleTimer: ReturnType<typeof setTimeout> | null = null
+  const listeners = new AbortController()
+  let cleanup: (() => void) | null = null
 
   onMounted(() => {
     const shell = shellRef.value
-    if (!shell) {
-      return
-    }
-
-    const layer = shell.querySelector<HTMLElement>('.app-shell__swipe-layer')
-    const underlay = shell.querySelector<HTMLElement>(
-      '.app-shell__swipe-underlay',
-    )
-    const shade = shell.querySelector<HTMLElement>('.app-shell__swipe-shade')
-    if (!layer) {
-      return
-    }
+    const layer = shell?.querySelector<HTMLElement>('.app-shell__swipe-layer')
+    const underlay = shell?.querySelector<HTMLElement>('.app-shell__swipe-underlay')
+    const shade = shell?.querySelector<HTMLElement>('.app-shell__swipe-shade')
+    if (!shell || !layer || !underlay || !shade) return
 
     let active = false
     let tracking = false
@@ -104,158 +65,110 @@ export function useEdgeSwipeBack(shellRef: Ref<HTMLElement | null>) {
     let lastT = 0
     let velocity = 0
     let raf = 0
-    let pendingOffset = 0
-    let paintScheduled = false
-
+    let settleTimer = 0
     let wheelTracking = false
     let wheelVelocity = 0
     let lastWheelT = 0
-    let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null
-
-    const clearWheelIdle = () => {
-      if (wheelIdleTimer !== null) {
-        clearTimeout(wheelIdleTimer)
-        wheelIdleTimer = null
-      }
-    }
-
-    const clearSettleTimer = () => {
-      if (settleTimer !== null) {
-        clearTimeout(settleTimer)
-        settleTimer = null
-      }
-    }
+    let wheelIdleTimer = 0
 
     const widthOf = () => shell.clientWidth || window.innerWidth
 
-    const paint = (x: number, withTransition: boolean, durationMs = SETTLE_MS) => {
-      const width = widthOf()
-      const progress = Math.min(1, x / Math.max(width * MAX_DRAG_RATIO, 1))
-      const transition = withTransition
-        ? `transform ${durationMs}ms ${EASE_OUT}, box-shadow ${durationMs}ms ${EASE_OUT}`
-        : 'none'
-      const shadeTransition = withTransition
-        ? `opacity ${durationMs}ms ${EASE_OUT}`
-        : 'none'
-      const underlayTransition = withTransition
-        ? `transform ${durationMs}ms ${EASE_OUT}, opacity ${durationMs}ms ${EASE_OUT}`
-        : 'none'
-
-      layer.style.transition = transition
-      layer.style.transform = x > 0.5 ? `translate3d(${x}px, 0, 0)` : ''
-      layer.style.boxShadow =
-        x > 0.5
-          ? `${-10 - progress * 8}px 0 ${28 + progress * 20}px color-mix(in srgb, #000 ${14 + progress * 16}%, transparent)`
-          : ''
-      layer.style.borderRadius = x > 8 ? '0 12px 12px 0' : ''
-
-      if (underlay) {
-        const underX = -width * UNDERLAY_PARALLAX * (1 - progress)
-        const scale = 0.94 + progress * 0.06
-        underlay.style.transition = underlayTransition
-        underlay.style.opacity = x > 0.5 ? '1' : '0'
-        underlay.style.transform =
-          x > 0.5
-            ? `translate3d(${underX}px, 0, 0) scale(${scale})`
-            : 'translate3d(-8%, 0, 0) scale(0.94)'
-      }
-
-      if (shade) {
-        shade.style.transition = shadeTransition
-        // Обычный фон + лёгкое затемнение поверх
-        shade.style.opacity = x > 0.5 ? String(0.18 - progress * 0.06) : '0'
-      }
+    const cancelPaint = () => {
+      cancelAnimationFrame(raf)
+      raf = 0
     }
 
-    const schedulePaint = (x: number) => {
-      pendingOffset = x
-      if (paintScheduled) {
-        return
-      }
-      paintScheduled = true
-      raf = window.requestAnimationFrame(() => {
-        paintScheduled = false
-        paint(pendingOffset, false)
+    const paint = (x: number, durationMs = 0) => {
+      const width = widthOf()
+      const progress = Math.min(1, x / Math.max(width * MAX_DRAG_RATIO, 1))
+      const shown = x > 0.5
+      const transition = (...props: string[]) =>
+        durationMs ? props.map((p) => `${p} ${durationMs}ms ${EASE_OUT}`).join(', ') : 'none'
+
+      layer.style.transition = transition('transform', 'box-shadow')
+      layer.style.transform = shown ? `translate3d(${x}px, 0, 0)` : ''
+      layer.style.boxShadow = shown
+        ? `${-10 - progress * 8}px 0 ${28 + progress * 20}px color-mix(in srgb, #000 ${14 + progress * 16}%, transparent)`
+        : ''
+      layer.style.borderRadius = x > 8 ? '0 12px 12px 0' : ''
+
+      underlay.style.transition = transition('transform', 'opacity')
+      underlay.style.opacity = shown ? '1' : '0'
+      underlay.style.transform = shown
+        ? `translate3d(${-width * UNDERLAY_PARALLAX * (1 - progress)}px, 0, 0) scale(${0.94 + progress * 0.06})`
+        : ''
+
+      shade.style.transition = transition('opacity')
+      shade.style.opacity = shown ? String(0.18 - progress * 0.06) : '0'
+    }
+
+    const schedulePaint = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        paint(offset)
       })
     }
 
-    const hardResetVisual = () => {
-      offset = 0
+    const beginDrag = () => {
+      swiping.value = true
+      progressing.value = true
+      window.clearTimeout(settleTimer)
       layer.style.transition = 'none'
-      layer.style.transform = ''
-      layer.style.boxShadow = ''
-      layer.style.borderRadius = ''
-      if (underlay) {
-        underlay.style.transition = 'none'
-        underlay.style.transform = 'translate3d(-8%, 0, 0) scale(0.94)'
-        underlay.style.opacity = '0'
-      }
-      if (shade) {
-        shade.style.transition = 'none'
-        shade.style.opacity = '0'
-      }
+      underlay.style.transition = 'none'
+      shade.style.transition = 'none'
     }
 
-    const finishIdle = () => {
+    const stopGesture = () => {
+      active = false
+      tracking = false
+      wheelTracking = false
+      wheelVelocity = 0
+      window.clearTimeout(wheelIdleTimer)
+      window.clearTimeout(settleTimer)
+      cancelPaint()
+    }
+
+    const hardReset = () => {
+      offset = 0
+      paint(0)
       settling = false
       swiping.value = false
       progressing.value = false
     }
 
-    const reset = (animate: boolean) => {
-      active = false
-      tracking = false
-      wheelTracking = false
-      wheelVelocity = 0
-      clearWheelIdle()
-      clearSettleTimer()
-
-      if (!animate || preferReducedMotion() || offset < 1) {
-        hardResetVisual()
-        finishIdle()
-        return
-      }
-
+    const beginSettle = () => {
       settling = true
       swiping.value = false
       progressing.value = true
-      paint(0, true, SETTLE_MS)
+    }
+
+    const reset = (animate: boolean) => {
+      stopGesture()
+      if (!animate || prefersReducedMotion() || offset < 1) {
+        hardReset()
+        return
+      }
+      beginSettle()
+      paint(0, SETTLE_MS)
       offset = 0
-      settleTimer = setTimeout(() => {
-        settleTimer = null
-        hardResetVisual()
-        finishIdle()
-      }, SETTLE_MS + 20)
+      settleTimer = window.setTimeout(hardReset, SETTLE_MS + 20)
     }
 
     const commitBack = () => {
-      active = false
-      tracking = false
-      wheelTracking = false
-      wheelVelocity = 0
-      clearWheelIdle()
-      clearSettleTimer()
-
+      stopGesture()
       const width = widthOf()
       const remaining = Math.max(0, width - offset)
-      const duration = preferReducedMotion()
+      const duration = prefersReducedMotion()
         ? 0
-        : Math.max(
-            160,
-            Math.min(COMMIT_MS, remaining / Math.max(velocity * 1000, 900) * 1000),
-          )
-
-      settling = true
-      swiping.value = false
-      progressing.value = true
+        : Math.max(160, Math.min(COMMIT_MS, (remaining / Math.max(velocity * 1000, 900)) * 1000))
+      beginSettle()
 
       const finish = () => {
-        // Прячем слой на кадр смены роута — иначе старая страница
-        // мелькает по центру до замены keepalive-контента.
+        // Прячем слой на кадр смены роута — иначе старая страница мелькает по центру.
         layer.style.visibility = 'hidden'
-        hardResetVisual()
-        finishIdle()
-        navigateBack()
+        hardReset()
+        navigateAppBack()
         requestAnimationFrame(() => {
           layer.style.visibility = ''
         })
@@ -265,206 +178,88 @@ export function useEdgeSwipeBack(shellRef: Ref<HTMLElement | null>) {
         finish()
         return
       }
-
-      paint(width, true, duration)
+      paint(width, duration)
       offset = width
-      settleTimer = setTimeout(() => {
-        settleTimer = null
-        finish()
-      }, duration + 16)
+      settleTimer = window.setTimeout(finish, duration + 16)
     }
 
     const settleGesture = (flick: number) => {
-      const width = widthOf()
-      const shouldCommit =
-        offset >= Math.max(COMMIT_PX, width * COMMIT_RATIO) ||
-        flick >= FLICK_VELOCITY
-
-      if (shouldCommit) {
-        commitBack()
-        return
-      }
-      reset(true)
+      if (offset >= Math.max(COMMIT_PX, widthOf() * COMMIT_RATIO) || flick >= FLICK_VELOCITY) commitBack()
+      else reset(true)
     }
 
+    const canStart = (target: EventTarget | null) =>
+      canSwipeBack.value && !settling && !hasUiInteractionLock() && !isIgnoredTarget(target)
+
     const onStart = (event: TouchEvent) => {
-      if (
-        !canSwipeBack.value ||
-        hasBlockingOverlay() ||
-        settling ||
-        event.touches.length !== 1
-      ) {
-        return
-      }
-      if (
-        isEditableTarget(event.target) ||
-        isHorizontalGestureRegion(event.target) ||
-        wheelTracking
-      ) {
-        return
-      }
-
       const touch = event.touches[0]
-      if (!touch) {
-        return
-      }
-
-      const rect = shell.getBoundingClientRect()
-      if (touch.clientX - rect.left > EDGE_PX) {
-        return
-      }
-
+      if (!touch || event.touches.length !== 1 || wheelTracking || !canStart(event.target)) return
+      if (touch.clientX - shell.getBoundingClientRect().left > EDGE_PX) return
       active = true
       tracking = false
-      startX = touch.clientX
+      startX = lastX = touch.clientX
       startY = touch.clientY
-      lastX = touch.clientX
       lastT = event.timeStamp
       velocity = 0
     }
 
     const onMove = (event: TouchEvent) => {
-      if (!active || settling || event.touches.length !== 1) {
-        return
-      }
-      // Drag аккорда / chart стартовал после touchstart у края — гасим свайп
-      if (hasBlockingOverlay()) {
-        reset(false)
-        return
-      }
       const touch = event.touches[0]
-      if (!touch) {
+      if (!active || !touch || event.touches.length !== 1) return
+      // Drag аккорда / chart стартовал после touchstart у края — гасим свайп
+      if (hasUiInteractionLock()) {
+        reset(false)
         return
       }
 
       const dx = touch.clientX - startX
       const dy = touch.clientY - startY
-
       if (!tracking) {
-        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
-          return
-        }
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
         if (Math.abs(dy) > Math.abs(dx) || dx < 0) {
           active = false
           return
         }
-        if (hasBlockingOverlay()) {
-          active = false
-          return
-        }
         tracking = true
-        swiping.value = true
-        progressing.value = true
-        clearSettleTimer()
-        layer.style.transition = 'none'
-        if (underlay) {
-          underlay.style.transition = 'none'
-        }
-        if (shade) {
-          shade.style.transition = 'none'
-        }
+        beginDrag()
       }
 
       event.preventDefault()
-
-      const dt = Math.max(1, event.timeStamp - lastT)
-      velocity = (touch.clientX - lastX) / dt
+      velocity = (touch.clientX - lastX) / Math.max(1, event.timeStamp - lastT)
       lastX = touch.clientX
       lastT = event.timeStamp
-
       offset = resist(dx, widthOf())
-      schedulePaint(offset)
+      schedulePaint()
     }
 
     const onEnd = () => {
-      if (!active) {
-        return
-      }
-      if (!tracking) {
-        reset(false)
-        return
-      }
-      active = false
-      tracking = false
-      settleGesture(velocity)
+      if (!active) return
+      if (tracking) settleGesture(velocity)
+      else reset(false)
     }
 
     const onCancel = () => {
-      if (settling) {
-        return
-      }
-      reset(true)
+      if (!settling) reset(true)
     }
 
     const onWheel = (event: WheelEvent) => {
-      if (
-        !canSwipeBack.value ||
-        hasBlockingOverlay() ||
-        active ||
-        settling
-      ) {
-        return
-      }
-      // Pinch-zoom / page zoom
-      if (event.ctrlKey) {
-        return
-      }
-      if (isEditableTarget(event.target)) {
-        return
-      }
-      // Горизонтальный скролл / свайп-удаление — не уводить назад
-      if (isHorizontalGestureRegion(event.target)) {
-        return
-      }
+      if (active || event.ctrlKey || !canStart(event.target)) return
 
-      // LINE/PAGE → грубо в пиксели, чтобы жест работал и на мышиных колёсах
-      const scale =
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE
-          ? 16
-          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            ? widthOf()
-            : 1
+      const scale = wheelScale(event, widthOf())
       const rawX = event.deltaX * scale
       const rawY = event.deltaY * scale
 
-      // Shift+колёсико = горизонтальный жест (браузер кладёт в deltaX или оставляет deltaY).
-      // Трекпад без Shift: natural scroll, палец вправо → deltaX < 0 → экран вправо.
-      let pull: number
-      let absX: number
-      let absY: number
-      if (event.shiftKey) {
-        const horizontal = Math.abs(rawX) >= Math.abs(rawY) ? rawX : rawY
-        pull = horizontal
-        absX = Math.abs(horizontal)
-        absY = 0
-      } else {
-        pull = -rawX
-        absX = Math.abs(rawX)
-        absY = Math.abs(rawY)
-      }
+      // Shift+колёсико = горизонтальный жест. Трекпад: палец вправо → deltaX < 0.
+      const pull = event.shiftKey ? (Math.abs(rawX) >= Math.abs(rawY) ? rawX : rawY) : -rawX
+      const absX = Math.abs(pull)
+      const absY = event.shiftKey ? 0 : Math.abs(rawY)
 
       if (!wheelTracking) {
-        if (absX < WHEEL_START_PX || absY > absX * 1.25 || pull <= 0) {
-          return
-        }
+        if (absX < WHEEL_START_PX || absY > absX * 1.25 || pull <= 0) return
         wheelTracking = true
-        swiping.value = true
-        progressing.value = true
         lastWheelT = event.timeStamp
-        wheelVelocity = 0
-        clearSettleTimer()
-        layer.style.transition = 'none'
-        if (underlay) {
-          underlay.style.transition = 'none'
-        }
-        if (shade) {
-          shade.style.transition = 'none'
-        }
-      } else if (
-        !event.shiftKey &&
-        absY > absX * 1.6 &&
-        offset < COMMIT_PX * 0.35
-      ) {
+        beginDrag()
+      } else if (!event.shiftKey && absY > absX * 1.6 && offset < COMMIT_PX * 0.35) {
         reset(true)
         return
       }
@@ -472,78 +267,37 @@ export function useEdgeSwipeBack(shellRef: Ref<HTMLElement | null>) {
       event.preventDefault()
       event.stopPropagation()
 
-      const dt = Math.max(1, event.timeStamp - lastWheelT)
-      wheelVelocity = pull / dt
+      wheelVelocity = pull / Math.max(1, event.timeStamp - lastWheelT)
       lastWheelT = event.timeStamp
+      offset = resist(offset + pull, widthOf())
+      schedulePaint()
 
-      const width = widthOf()
-      offset = resist(offset + pull, width)
-      schedulePaint(offset)
-
-      clearWheelIdle()
-      wheelIdleTimer = setTimeout(() => {
-        wheelIdleTimer = null
-        if (!wheelTracking) {
-          return
-        }
-        const flick =
-          wheelVelocity >= WHEEL_FLICK ? FLICK_VELOCITY : wheelVelocity
-        wheelTracking = false
-        settleGesture(flick)
+      window.clearTimeout(wheelIdleTimer)
+      wheelIdleTimer = window.setTimeout(() => {
+        settleGesture(wheelVelocity >= WHEEL_FLICK ? FLICK_VELOCITY : wheelVelocity)
       }, WHEEL_IDLE_MS)
     }
 
-    const onRouteDone = () => {
-      // Страница уже новая — только подчистить визуал без анимации.
-      clearSettleTimer()
-      if (raf) {
-        cancelAnimationFrame(raf)
-        raf = 0
-      }
-      paintScheduled = false
-      active = false
-      tracking = false
-      wheelTracking = false
-      hardResetVisual()
-      finishIdle()
-    }
+    watch(() => route.fullPath, () => {
+      stopGesture()
+      hardReset()
+    })
 
-    const stopWatch = watch(
-      () => route.fullPath,
-      () => {
-        onRouteDone()
-      },
-    )
+    const signal = listeners.signal
+    shell.addEventListener('touchstart', onStart, { passive: true, signal })
+    shell.addEventListener('touchmove', onMove, { passive: false, signal })
+    shell.addEventListener('touchend', onEnd, { signal })
+    shell.addEventListener('touchcancel', onCancel, { signal })
+    // capture: жест «назад» работает и над списками
+    shell.addEventListener('wheel', onWheel, { passive: false, capture: true, signal })
 
-    shell.addEventListener('touchstart', onStart, { passive: true })
-    shell.addEventListener('touchmove', onMove, { passive: false })
-    shell.addEventListener('touchend', onEnd)
-    shell.addEventListener('touchcancel', onCancel)
-    // capture: жест «назад» работает и над списками / горизонтальными скроллами
-    shell.addEventListener('wheel', onWheel, { passive: false, capture: true })
-
-    detach = () => {
-      stopWatch()
-      shell.removeEventListener('touchstart', onStart)
-      shell.removeEventListener('touchmove', onMove)
-      shell.removeEventListener('touchend', onEnd)
-      shell.removeEventListener('touchcancel', onCancel)
-      shell.removeEventListener('wheel', onWheel, true)
-      clearWheelIdle()
-      clearSettleTimer()
-      if (raf) {
-        cancelAnimationFrame(raf)
-      }
-    }
+    cleanup = stopGesture
   })
 
   onUnmounted(() => {
-    detach?.()
-    detach = null
+    listeners.abort()
+    cleanup?.()
   })
 
-  return {
-    swiping,
-    progressing,
-  }
+  return { swiping, progressing }
 }

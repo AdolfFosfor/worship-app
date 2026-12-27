@@ -1,13 +1,10 @@
 <script setup lang="ts">
-withDefaults(
-  defineProps<{
-    title: string
-    description?: string
-    /** Плотнее в Dialog / узких панелях — меньше вертикальных отступов. */
-    compact?: boolean
-  }>(),
-  { description: undefined, compact: false },
-)
+defineProps<{
+  title: string
+  description?: string
+  /** Плотнее в узких панелях — меньше вертикальных отступов. */
+  compact?: boolean
+}>()
 </script>
 
 <template>
@@ -57,9 +54,5 @@ withDefaults(
   display: flex;
   justify-content: center;
   margin-top: var(--app-space-3);
-}
-
-.app-empty--compact .app-empty__action {
-  margin-top: var(--app-space-6);
 }
 </style>

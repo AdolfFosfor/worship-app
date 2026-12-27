@@ -7,9 +7,16 @@ import {
   type AppLocale,
 } from '~~/shared/i18n/locales'
 import { localizeSessionTitle, translate } from '~~/shared/i18n/messages'
+import { pluralForm } from '~~/shared/i18n/plural'
+import { isSongThemeId, isSongType } from '~~/shared/songs/library'
+import { formatServiceDatePill } from '~/utils/dates'
+import { localStore, sessionStore } from '~/utils/storage'
 import { readTelegramLocaleFromClient } from '~/utils/telegram/localeFromInitData'
 
 const DEFAULT_LOCALE: AppLocale = 'en'
+const MENU_SYNCED_KEY = 'worship-menu-synced-lang'
+
+let menuSyncInFlight: string | null = null
 
 function detectFromNavigator(): AppLocale | null {
   const candidates = [...(navigator.languages ?? []), navigator.language]
@@ -20,22 +27,6 @@ function detectFromNavigator(): AppLocale | null {
   return null
 }
 
-function readStorage(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function writeStorage(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // ignore
-  }
-}
-
 function readTelegramLocale(): AppLocale | null {
   return readTelegramLocaleFromClient()?.locale ?? null
 }
@@ -43,8 +34,7 @@ function readTelegramLocale(): AppLocale | null {
 function isTelegramClient(): boolean {
   try {
     const telegram = useTelegramApp()
-    if (telegram.isTelegramEnvironment.value) return true
-    return Boolean(telegram.getInitDataRaw())
+    return telegram.isTelegramEnvironment.value || Boolean(telegram.getInitDataRaw())
   } catch {
     return false
   }
@@ -59,38 +49,25 @@ function isTelegramClient(): boolean {
  * Navigator/система в Mini App не используются.
  */
 function detectLocale(): AppLocale {
-  if (!import.meta.client) return DEFAULT_LOCALE
-
   const fromTg = readTelegramLocale()
-  const lastTg = readStorage(APP_LOCALE_TG_KEY)
-  const stored = readStorage(APP_LOCALE_STORAGE_KEY)
-  const inTelegram = isTelegramClient() || fromTg !== null
+  const stored = localStore.get(APP_LOCALE_STORAGE_KEY)
+  const saved = isAppLocale(stored) ? stored : null
 
   if (fromTg) {
     // Первый снимок или реальная смена языка Telegram → всегда следуем TG
-    if (!lastTg || fromTg !== lastTg) {
-      writeStorage(APP_LOCALE_TG_KEY, fromTg)
-      writeStorage(APP_LOCALE_STORAGE_KEY, fromTg)
+    if (fromTg !== localStore.get(APP_LOCALE_TG_KEY)) {
+      localStore.set(APP_LOCALE_TG_KEY, fromTg)
+      localStore.set(APP_LOCALE_STORAGE_KEY, fromTg)
       return fromTg
     }
     // TG не менялся — уважаем ручной выбор в настройках
-    if (isAppLocale(stored)) return stored
-    return fromTg
+    return saved ?? fromTg
   }
 
-  if (inTelegram) {
-    // InitData есть/TMA, но locale не прочитали — не падаем в язык системы
-    if (isAppLocale(stored)) return stored
-    return DEFAULT_LOCALE
-  }
-
-  if (isAppLocale(stored)) return stored
+  if (saved) return saved
+  // InitData есть/TMA, но locale не прочитали — не падаем в язык системы
+  if (isTelegramClient()) return DEFAULT_LOCALE
   return detectFromNavigator() ?? DEFAULT_LOCALE
-}
-
-function applyDocumentLang(locale: AppLocale) {
-  if (!import.meta.client) return
-  document.documentElement.lang = locale
 }
 
 /**
@@ -99,58 +76,70 @@ function applyDocumentLang(locale: AppLocale) {
  */
 export function useAppLocale() {
   const locale = useState<AppLocale>('app-locale', () => DEFAULT_LOCALE)
-  const ready = useState('app-locale-ready', () => false)
+
+  function apply(next: AppLocale) {
+    locale.value = next
+    document.documentElement.lang = next
+  }
 
   function setLocale(next: AppLocale) {
     if (!isAppLocale(next)) return
-    locale.value = next
-    if (import.meta.client) {
-      writeStorage(APP_LOCALE_STORAGE_KEY, next)
-      const fromTg = readTelegramLocale()
-      if (fromTg) writeStorage(APP_LOCALE_TG_KEY, fromTg)
-      applyDocumentLang(next)
-    }
+    apply(next)
+    localStore.set(APP_LOCALE_STORAGE_KEY, next)
+    const fromTg = readTelegramLocale()
+    if (fromTg) localStore.set(APP_LOCALE_TG_KEY, fromTg)
   }
 
   function syncLocaleFromTelegram() {
-    if (!import.meta.client) return locale.value
-    const next = detectLocale()
-    locale.value = next
-    applyDocumentLang(next)
-    ready.value = true
+    apply(detectLocale())
     // Menu Button — строго по language_code Telegram, не по системному языку
     void syncTelegramMenuButton()
-    return next
-  }
-
-  function initLocale() {
-    if (!import.meta.client) return
-    syncLocaleFromTelegram()
   }
 
   function t(key: string, vars?: Record<string, string | number>) {
     return translate(locale.value, key, vars)
   }
 
+  /** `prefix_one|few|many` с подстановкой `{count}`. */
+  function tCount(prefix: string, count: number) {
+    return t(`${prefix}_${pluralForm(count, locale.value)}`, { count })
+  }
+
   function sessionTitle(title: string) {
     return localizeSessionTitle(title, locale.value)
   }
 
+  function serviceDatePill(iso: string) {
+    return formatServiceDatePill(iso, {
+      locale: locale.value,
+      todayPrefix: (date) => t('dates.todayPrefix', { date }),
+    })
+  }
+
+  function songTypeLabel(type: string) {
+    return isSongType(type) ? t(`songs.type.${type}`) : type
+  }
+
+  function songThemeLabel(theme: string) {
+    return isSongThemeId(theme) ? t(`songs.theme.${theme}`) : theme
+  }
+
   return {
     locale,
-    ready,
+    songTypeLabel,
+    songThemeLabel,
     localeOptions: APP_LOCALE_OPTIONS,
     setLocale,
-    initLocale,
     syncLocaleFromTelegram,
     t,
+    tCount,
     sessionTitle,
+    serviceDatePill,
   }
 }
 
 /** Per-chat Menu Button по language_code из initData. */
 async function syncTelegramMenuButton() {
-  if (!import.meta.client) return
   try {
     const telegram = useTelegramApp()
     if (!telegram.isTelegramEnvironment.value) return
@@ -159,22 +148,17 @@ async function syncTelegramMenuButton() {
 
     const tg = readTelegramLocaleFromClient()
     const langKey = (tg?.languageCode || tg?.locale || 'en').toLowerCase()
+    if (menuSyncInFlight === langKey || sessionStore.get(MENU_SYNCED_KEY) === langKey) return
 
+    menuSyncInFlight = langKey
     try {
-      if (sessionStorage.getItem('worship-menu-synced-lang') === langKey) return
-    } catch {
-      // continue
-    }
-
-    const res = await $fetch<{ ok?: boolean }>('/api/telegram/sync-menu', {
-      method: 'POST',
-      body: { initData },
-    })
-    if (res?.ok === false) return
-    try {
-      sessionStorage.setItem('worship-menu-synced-lang', langKey)
-    } catch {
-      // ignore
+      const res = await $fetch<{ ok?: boolean }>('/api/telegram/sync-menu', {
+        method: 'POST',
+        body: { initData },
+      })
+      if (res?.ok !== false) sessionStore.set(MENU_SYNCED_KEY, langKey)
+    } finally {
+      menuSyncInFlight = null
     }
   } catch {
     // retry next open

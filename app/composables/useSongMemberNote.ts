@@ -1,3 +1,4 @@
+import { appT } from '~/utils/errors'
 import type { DbSongMemberNote, SongMemberNote, SongSectionNotes } from '~~/shared/types'
 import { mapSongMemberNote } from '~/utils/mappers'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
@@ -22,153 +23,97 @@ function pruneSectionNotes(notes: SongSectionNotes): SongSectionNotes {
 
 /** Личные заметки текущего участника к песне (трек + секции). */
 export function useSongMemberNote(songId: MaybeRefOrGetter<string>) {
+  const workspace = useWorkspaceStore()
+  const offline = useOfflineMode()
+  const { notes } = useOfflineLibraryState()
   const note = ref<SongMemberNote | null>(null)
-  const loading = ref(false)
   const saving = ref(false)
-  const error = ref<string | null>(null)
 
   const trackBody = computed(() => note.value?.body?.trim() || '')
   const sectionNotes = computed<SongSectionNotes>(() => note.value?.sectionNotes ?? {})
 
+  function store(id: string, next: SongMemberNote | null) {
+    note.value = next
+    const { [id]: _prev, ...rest } = notes.value
+    notes.value = next ? { ...rest, [id]: next } : rest
+    scheduleOfflinePersist()
+  }
+
   async function fetchNote() {
     const id = toValue(songId)
-    const workspace = useWorkspaceStore()
     const memberId = workspace.membership?.id
     if (!id || !memberId) {
       note.value = null
-      return null
+      return
     }
 
-    loading.value = true
-    error.value = null
     await ensureOfflineCache()
-    const cached = useOfflineLibraryState().notes.value[id] ?? null
-    if (cached) note.value = cached
+    const cached = notes.value[id] ?? null
     if (isBrowserOffline()) {
       note.value = cached
-      useOfflineMode().markServingLocal()
-      loading.value = false
-      return note.value
+      offline.markServingLocal()
+      return
     }
+    if (cached) note.value = cached
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data, error: qError } = await supabase
+      const { data, error } = await getSupabaseBrowserClient()
         .from('song_member_notes')
         .select('*')
         .eq('song_id', id)
         .eq('member_id', memberId)
         .maybeSingle()
-      if (qError) throw qError
-      note.value = data ? mapSongMemberNote(data as DbSongMemberNote) : null
-      const library = useOfflineLibraryState()
-      if (note.value) {
-        library.notes.value = { ...library.notes.value, [id]: note.value }
-      } else if (library.notes.value[id]) {
-        library.notes.value = Object.fromEntries(
-          Object.entries(library.notes.value).filter(([songId]) => songId !== id),
-        )
-      }
-      scheduleOfflinePersist()
-      return note.value
+      if (error) throw error
+      store(id, data ? mapSongMemberNote(data as DbSongMemberNote) : null)
     } catch (e) {
-      if (isNetworkFailure(e)) {
-        note.value = useOfflineLibraryState().notes.value[id] ?? note.value
-        useOfflineMode().markServingLocal()
-        error.value = null
-        return note.value
-      }
-      error.value = e instanceof Error ? e.message : 'Не удалось загрузить заметку'
-      throw e
-    } finally {
-      loading.value = false
+      if (!isNetworkFailure(e)) throw e
+      note.value = notes.value[id] ?? note.value
+      offline.markServingLocal()
     }
   }
 
   async function persist(body: string, sections: SongSectionNotes) {
     assertWritable()
-    const workspace = useWorkspaceStore()
     const memberId = workspace.membership?.id
     const workspaceId = workspace.workspace?.id
     const id = toValue(songId)
-    if (!memberId || !workspaceId || !id) {
-      throw new Error('Нет членства в команде')
-    }
+    if (!memberId || !workspaceId || !id) throw new Error(appT('errors.noWorkspace'))
 
     const nextBody = body.trim()
     const nextSections = pruneSectionNotes(sections)
-    const empty = !nextBody && Object.keys(nextSections).length === 0
 
     saving.value = true
-    error.value = null
     try {
       const supabase = getSupabaseBrowserClient()
-
-      if (empty) {
-        if (note.value) {
-          const { error: delError } = await supabase
-            .from('song_member_notes')
-            .delete()
-            .eq('id', note.value.id)
-          if (delError) throw delError
-          note.value = null
-        }
-        return null
+      if (!nextBody && !Object.keys(nextSections).length) {
+        if (!note.value) return
+        const { error } = await supabase.from('song_member_notes').delete().eq('id', note.value.id)
+        if (error) throw error
+        store(id, null)
+        return
       }
 
-      const { data, error: qError } = await supabase
+      const { data, error } = await supabase
         .from('song_member_notes')
         .upsert(
-          {
-            workspace_id: workspaceId,
-            song_id: id,
-            member_id: memberId,
-            body: nextBody,
-            section_notes: nextSections,
-          },
+          { workspace_id: workspaceId, song_id: id, member_id: memberId, body: nextBody, section_notes: nextSections },
           { onConflict: 'song_id,member_id' },
         )
         .select('*')
         .single()
-      if (qError) throw qError
-      note.value = mapSongMemberNote(data as DbSongMemberNote)
-      return note.value
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Не удалось сохранить заметку'
-      throw e
+      if (error) throw error
+      store(id, mapSongMemberNote(data as DbSongMemberNote))
     } finally {
       saving.value = false
     }
   }
 
-  async function saveTrackNote(body: string) {
-    return persist(body, note.value?.sectionNotes ?? {})
+  function saveTrackNote(body: string) {
+    return persist(body, sectionNotes.value)
   }
 
-  async function saveSectionNote(sectionId: string, text: string) {
-    const next: SongSectionNotes = {}
-    for (const [key, value] of Object.entries(note.value?.sectionNotes ?? {})) {
-      if (key !== sectionId) next[key] = value
-    }
-    const trimmed = text.trim()
-    if (trimmed) next[sectionId] = trimmed
-    return persist(note.value?.body ?? '', next)
+  function saveSectionNote(sectionId: string, text: string) {
+    return persist(note.value?.body ?? '', { ...sectionNotes.value, [sectionId]: text })
   }
 
-  function sectionNote(sectionId: string | null | undefined): string {
-    if (!sectionId) return ''
-    return sectionNotes.value[sectionId]?.trim() || ''
-  }
-
-  return {
-    note,
-    trackBody,
-    sectionNotes,
-    loading,
-    saving,
-    error,
-    fetchNote,
-    saveTrackNote,
-    saveSectionNote,
-    sectionNote,
-  }
+  return { trackBody, sectionNotes, saving, fetchNote, saveTrackNote, saveSectionNote }
 }

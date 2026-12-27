@@ -1,17 +1,12 @@
-import type { ChartSection, ChordChart } from '~~/shared/types'
+import type { ChartSection } from '~~/shared/types'
 
 /**
  * Fingerprint of bar structure + chord symbols.
  * Empty bars stay in the sequence so length/layout must match too.
  */
-export function sectionChordFingerprint(section: ChartSection): string {
+function sectionChordFingerprint(section: ChartSection): string {
   return section.bars
-    .map((bar) =>
-      bar.items
-        .filter((item) => item.kind === 'chord')
-        .map((item) => (item.kind === 'chord' ? item.symbol : ''))
-        .join(' '),
-    )
+    .map((bar) => bar.items.flatMap((item) => (item.kind === 'chord' ? [item.symbol] : [])).join(' '))
     .join(' | ')
 }
 
@@ -21,29 +16,13 @@ export function sectionChordFingerprint(section: ChartSection): string {
  * Intro ≠ Verse even if chords match.
  */
 export function collapseIdenticalSections(sections: ChartSection[]): ChartSection[] {
-  const seenByType = new Map<string, Set<string>>()
-  const out: ChartSection[] = []
-  for (const section of sections) {
+  const seen = new Set<string>()
+  return sections.filter((section) => {
     const fp = sectionChordFingerprint(section)
-    if (fp.replace(/\s|\|/g, '').length === 0) {
-      out.push(section)
-      continue
-    }
-    let seen = seenByType.get(section.type)
-    if (!seen) {
-      seen = new Set()
-      seenByType.set(section.type, seen)
-    }
-    if (seen.has(fp)) continue
-    seen.add(fp)
-    out.push(section)
-  }
-  return out
-}
-
-export function chartWithCollapsedSections(chart: ChordChart): ChordChart {
-  return {
-    ...chart,
-    sections: collapseIdenticalSections(chart.sections),
-  }
+    if (!fp.replace(/\s|\|/g, '')) return true
+    const key = `${section.type}:${fp}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }

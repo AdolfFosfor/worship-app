@@ -4,11 +4,7 @@ import { cloneChart } from './factory'
 export class ChartHistory {
   private past: ChordChart[] = []
   private future: ChordChart[] = []
-  private limit: number
-
-  constructor(limit = 80) {
-    this.limit = limit
-  }
+  private limit = 80
 
   get canUndo() {
     return this.past.length > 0

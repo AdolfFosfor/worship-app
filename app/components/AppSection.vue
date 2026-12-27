@@ -1,12 +1,9 @@
 <script setup lang="ts">
-withDefaults(
-  defineProps<{
-    title?: string
-    /** Липкий заголовок секции при скролле */
-    sticky?: boolean
-  }>(),
-  { title: undefined, sticky: false },
-)
+defineProps<{
+  title?: string
+  /** Липкий заголовок секции при скролле */
+  sticky?: boolean
+}>()
 </script>
 
 <template>

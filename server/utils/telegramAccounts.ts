@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
-import { telegramEmail } from './telegramAuth'
+import { telegramEmail } from '~~/shared/types/auth'
+export { isSyntheticTelegramEmail } from '~~/shared/types'
 
 type ServiceClient = SupabaseClient
 
@@ -73,10 +74,6 @@ export async function mergeAuthUserInto(
   await supabase.auth.admin.deleteUser(secondaryUserId)
 }
 
-export function isSyntheticTelegramEmail(email: string | null | undefined): boolean {
-  return Boolean(email?.toLowerCase().endsWith('@telegram.local'))
-}
-
 export async function findUserByEmail(
   supabase: ServiceClient,
   email: string,
@@ -96,20 +93,21 @@ export async function findOrCreateTelegramUser(
     metadata: Record<string, unknown>
   },
 ): Promise<User> {
+  async function refresh(user: User) {
+    await supabase.auth.admin.updateUserById(user.id, {
+      password: params.password,
+      user_metadata: { ...user.user_metadata, ...params.metadata },
+    })
+    return user
+  }
+
   const mappedId = await findUserIdByTelegramId(supabase, params.telegramId)
   if (mappedId) {
     const { data, error } = await supabase.auth.admin.getUserById(mappedId)
     if (error || !data.user) {
       throw createError({ statusCode: 500, statusMessage: 'Linked Telegram user missing' })
     }
-    await supabase.auth.admin.updateUserById(mappedId, {
-      password: params.password,
-      user_metadata: {
-        ...data.user.user_metadata,
-        ...params.metadata,
-      },
-    })
-    return data.user
+    return refresh(data.user)
   }
 
   const email = telegramEmail(params.telegramId)
@@ -128,13 +126,7 @@ export async function findOrCreateTelegramUser(
         statusMessage: created.error?.message ?? 'Failed to create Telegram user',
       })
     }
-    await supabase.auth.admin.updateUserById(existing.id, {
-      password: params.password,
-      user_metadata: {
-        ...existing.user_metadata,
-        ...params.metadata,
-      },
-    })
+    await refresh(existing)
     await upsertTelegramAccount(supabase, params.telegramId, existing.id)
     return existing
   }
