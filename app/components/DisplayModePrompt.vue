@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import type { BarItem, ChartBar, SectionType } from '~~/shared/types'
 import { icons, type AppIconName } from '~/utils/icons'
+import { SECTION_ACCENT_VAR, SECTION_COLOR_VAR } from '~/utils/music/chart'
 
 type DisplayChoice = 'familiar' | 'advanced'
 
@@ -37,14 +39,20 @@ watch(
   { immediate: true },
 )
 
-const familiarSample = computed(() => [
-  { chords: 'G          D', lyric: t('displayMode.sampleLine1') },
-  { chords: 'Em         C', lyric: t('displayMode.sampleLine2') },
-])
+function sampleBar(id: string, measures: string[]): ChartBar {
+  const items: BarItem[] = []
+  measures.forEach((measure, mi) => {
+    if (mi > 0) items.push({ id: `${id}-p${mi}`, kind: 'annotation', text: '|', preset: 'bar' })
+    measure.split(' ').forEach((symbol, ci) => {
+      items.push({ id: `${id}-${mi}-${ci}`, kind: 'chord', symbol })
+    })
+  })
+  return { id, items }
+}
 
-const advancedSample = [
-  { label: 'Verse 1', tone: 'verse', chords: ['G', 'D', 'Em', 'C'] },
-  { label: 'Chorus 1', tone: 'chorus', chords: ['C', 'G', 'D', 'Em'] },
+const advancedSample: Array<{ type: SectionType; bar: ChartBar }> = [
+  { type: 'verse', bar: sampleBar('sample-verse', ['C', 'G', 'Em', 'D']) },
+  { type: 'chorus', bar: sampleBar('sample-chorus', ['G', 'D', 'C G', 'Em D']) },
 ]
 
 const options = computed<Array<{ id: DisplayChoice; name: string; pros: DisplayPro[] }>>(() => [
@@ -53,14 +61,14 @@ const options = computed<Array<{ id: DisplayChoice; name: string; pros: DisplayP
     name: t('members.familiarDisplay'),
     pros: [
       {
-        icon: icons.documentText,
-        title: t('displayMode.familiarPro1'),
-        detail: t('displayMode.familiarPro1Detail'),
-      },
-      {
         icon: icons.notes,
         title: t('displayMode.familiarPro2'),
         detail: t('displayMode.familiarPro2Detail'),
+      },
+      {
+        icon: icons.documentText,
+        title: t('displayMode.familiarPro1'),
+        detail: t('displayMode.familiarPro1Detail'),
       },
     ],
   },
@@ -107,51 +115,44 @@ async function confirm() {
     <p class="display-prompt__lead">{{ t('displayMode.lead') }}</p>
 
     <div class="display-prompt__options" role="radiogroup" :aria-label="t('displayMode.title')">
-      <button
+      <div
         v-for="option in options"
         :key="option.id"
-        type="button"
         class="display-option"
         :class="{ 'display-option--on': choice === option.id }"
         role="radio"
+        tabindex="0"
         :aria-checked="choice === option.id"
         @click="choice = option.id"
+        @keydown.enter.prevent="choice = option.id"
+        @keydown.space.prevent="choice = option.id"
       >
         <span class="display-option__head">
           <span class="display-option__name">{{ option.name }}</span>
           <span class="display-option__radio" aria-hidden="true" />
         </span>
 
-        <span
-          v-if="option.id === 'familiar'"
-          class="display-sample display-sample--plain"
-          aria-hidden="true"
-        >
-          <template v-for="row in familiarSample" :key="row.chords">
-            <span class="display-sample__chords">{{ row.chords }}</span>
-            <span class="display-sample__lyric">{{ row.lyric }}</span>
-          </template>
-        </span>
-        <span v-else class="display-sample display-sample--chart" aria-hidden="true">
-          <span class="display-sample__tabs">
-            <span class="display-sample__tab display-sample__tab--on">{{ t('song.viewChart') }}</span>
-            <span class="display-sample__tab">{{ t('song.viewLyrics') }}</span>
-          </span>
-          <span
+        <div v-if="option.id === 'familiar'" class="display-sample display-sample--plain" aria-hidden="true">
+          <PlainChordSheet :text="t('displayMode.sampleSheet')" />
+        </div>
+        <div v-else class="display-sample display-sample--chart" aria-hidden="true">
+          <div class="display-sample__tabs app-nest">
+            <span class="display-sample__tab display-sample__tab--on app-nest__inner">{{ t('song.viewChart') }}</span>
+            <span class="display-sample__tab app-nest__inner">{{ t('song.viewLyrics') }}</span>
+          </div>
+          <div
             v-for="section in advancedSample"
-            :key="section.label"
+            :key="section.type"
             class="display-sample__section"
             :style="{
-              '--tone': `var(--chart-accent-${section.tone})`,
-              '--wash': `var(--chart-section-${section.tone})`,
+              '--section-wash': SECTION_COLOR_VAR[section.type],
+              '--section-accent': SECTION_ACCENT_VAR[section.type],
             }"
           >
-            <span class="display-sample__section-name">{{ section.label }}</span>
-            <span class="display-sample__bars">
-              <span v-for="chord in section.chords" :key="chord" class="display-sample__bar">{{ chord }}</span>
-            </span>
-          </span>
-        </span>
+            <span class="display-sample__section-name">{{ t(`chart.section.${section.type}`) }} 1</span>
+            <ChordStageBar :bar="section.bar" />
+          </div>
+        </div>
 
         <span class="display-option__pros">
           <span v-for="pro in option.pros" :key="pro.title" class="display-pro">
@@ -164,7 +165,7 @@ async function confirm() {
             </span>
           </span>
         </span>
-      </button>
+      </div>
     </div>
 
     <p class="display-prompt__note">{{ t('displayMode.note') }}</p>
@@ -198,6 +199,7 @@ async function confirm() {
   display: flex;
   flex-direction: column;
   gap: var(--app-space-2);
+  box-sizing: border-box;
   width: 100%;
   padding: var(--app-space-3);
   border: 1.5px solid var(--app-border);
@@ -248,88 +250,72 @@ async function confirm() {
 .display-sample {
   display: flex;
   flex-direction: column;
-  padding: var(--app-space-2) var(--app-space-3);
-  border-radius: var(--app-radius);
-  background: var(--app-surface);
   overflow: hidden;
+  pointer-events: none;
 }
 
-.display-sample--plain {
-  font-family:
-    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.75rem;
-  line-height: 1.45;
+.display-sample--plain :deep(.plain-sheet) {
+  padding: var(--app-space-3);
+  border-radius: var(--app-radius);
+  font-size: 0.8125rem;
   white-space: pre;
 }
 
-.display-sample__chords {
-  color: var(--app-accent-text);
-  font-weight: 700;
-}
-
-.display-sample__lyric {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .display-sample--chart {
-  gap: 0.3rem;
+  --stage-content: 0.85;
+  --stage-chrome: 0.9;
+
+  gap: var(--app-space-2);
 }
 
 .display-sample__tabs {
+  --app-nest-radius: var(--app-radius);
+  --app-nest-pad: 0.2rem;
+  --app-nest-inner: max(0px, calc(var(--app-nest-radius) - var(--app-nest-pad)));
+
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.15rem;
-  padding: 0.15rem;
-  border-radius: var(--app-control-radius);
-  background: var(--app-hover);
+  gap: var(--app-nest-pad);
+  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
 }
 
 .display-sample__tab {
-  padding: 0.1rem 0;
-  border-radius: var(--app-control-radius);
-  font-size: var(--app-text-2xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.6rem;
+  font-size: var(--app-text-xs);
   font-weight: 650;
-  text-align: center;
+  letter-spacing: -0.015em;
   color: var(--app-muted);
 }
 
 .display-sample__tab--on {
-  background: var(--app-bg);
+  background: var(--app-surface);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, #000 14%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--app-ink) 22%, transparent);
   color: var(--app-ink);
+  font-weight: 750;
 }
 
 .display-sample__section {
-  display: grid;
-  grid-template-columns: 3.6rem minmax(0, 1fr);
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 0.4rem;
-  padding: 0.25rem 0.4rem;
-  border-left: 2px solid var(--tone);
-  border-radius: var(--app-radius-sm);
-  background: var(--wash);
+  padding: 0.5rem 0.65rem;
+  border-left: 3px solid var(--section-accent);
+  border-radius: var(--app-radius);
+  background: var(--section-wash);
 }
 
 .display-sample__section-name {
-  font-size: var(--app-text-2xs);
-  font-weight: 700;
-  color: var(--tone);
-  white-space: nowrap;
-}
-
-.display-sample__bars {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.25rem;
-}
-
-.display-sample__bar {
-  padding: 0.12rem 0;
-  border-radius: var(--app-radius-sm);
-  background: var(--app-bg);
   font-size: var(--app-text-xs);
-  font-weight: 700;
-  text-align: center;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--section-accent);
 }
 
 .display-option__pros {
@@ -447,7 +433,11 @@ async function confirm() {
   text-align: center;
 }
 
-.display-prompt .app-top-sheet__body {
-  padding-top: var(--app-space-1);
+.app-shell .display-prompt .app-top-sheet__head {
+  padding-bottom: 0.15rem;
+}
+
+.app-shell .display-prompt .app-top-sheet__body {
+  padding-top: 0;
 }
 </style>
