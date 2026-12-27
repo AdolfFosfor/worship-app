@@ -597,7 +597,6 @@ defineExpose({
     </div>
 
     <div v-if="factsVisible || plainMode" class="app-fact-row" role="group">
-      <span v-if="plainMode" :id="importSlotId" class="song-form__import-slot" />
       <button
         v-if="bpmSummary"
         type="button"
@@ -614,6 +613,7 @@ defineExpose({
       >
         {{ meterSummary }}
       </button>
+      <span v-if="plainMode" :id="importSlotId" class="song-form__import-slot" />
     </div>
 
     <div
@@ -898,7 +898,8 @@ defineExpose({
 }
 
 .song-form__import-slot {
-  display: contents;
+  display: flex;
+  margin-left: auto;
 }
 
 .song-form__lyrics-hint {
