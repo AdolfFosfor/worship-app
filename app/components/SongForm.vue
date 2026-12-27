@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ChordChart, SongInput, SongLyricsDoc } from '~~/shared/types'
+import type { PlainSheetImportMeta } from '~/components/lyrics/PlainChordSheetEditor.vue'
 import { parsePlainLyrics, serializeLyricsDoc } from '~/utils/music/lyrics'
 import {
   SONG_METERS,
@@ -114,11 +115,14 @@ function onPlainSheetUpdate(text: string) {
   })
 }
 
-function onPlainSheetImport(text: string) {
+function onPlainSheetImport(text: string, meta?: PlainSheetImportMeta) {
+  const current = props.modelValue
   emit('update:modelValue', {
-    ...props.modelValue,
+    ...current,
+    title: current.title.trim() ? current.title : (meta?.title ?? current.title),
+    artist: current.artist?.trim() ? current.artist : (meta?.artist ?? current.artist),
     chordSheet: text,
-    chordSheetKey: guessPlainSheetKey(text) ?? plainSheetKey(props.modelValue),
+    chordSheetKey: meta?.key ?? guessPlainSheetKey(text) ?? plainSheetKey(current),
   })
 }
 

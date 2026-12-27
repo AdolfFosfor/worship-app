@@ -1,6 +1,17 @@
 <script setup lang="ts">
+import type { SiteImportResult } from '~~/shared/songs/siteImport'
 import { icons } from '~/utils/icons'
-import { parsePlainSheet } from '~/utils/music/plainChordSheet'
+import {
+  importedPlainSheetKey,
+  parsePlainSheet,
+  prepareImportedPlainSheet,
+} from '~/utils/music/plainChordSheet'
+
+export type PlainSheetImportMeta = {
+  title: string | null
+  artist: string | null
+  key: string | null
+}
 
 const props = defineProps<{
   modelValue: string
@@ -8,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
-  imported: [value: string]
+  imported: [value: string, meta?: PlainSheetImportMeta]
 }>()
 
 const { t } = useAppLocale()
@@ -19,6 +30,15 @@ const { requireConfirm } = useAppConfirm()
 const inputId = useId()
 const fileInput = ref<HTMLInputElement | null>(null)
 const importing = ref(false)
+const importOpen = ref(false)
+
+const route = useRoute()
+watch(() => route.path, () => {
+  importOpen.value = false
+})
+onDeactivated(() => {
+  importOpen.value = false
+})
 
 const lines = computed(() => parsePlainSheet(props.modelValue))
 
@@ -31,10 +51,41 @@ function pickPdf() {
   fileInput.value?.click()
 }
 
-function applyImport(text: string) {
-  emit('imported', text)
+function applyImport(text: string, meta?: PlainSheetImportMeta) {
+  emit('imported', text, meta)
   toast.add({ severity: 'success', summary: t('lyrics.importSuccess'), life: 2000 })
   haptics.success()
+}
+
+function requestImport(text: string, meta?: PlainSheetImportMeta) {
+  if (!props.modelValue.trim()) {
+    applyImport(text, meta)
+    return
+  }
+  requireConfirm({
+    title: t('song.plainSheetReplaceTitle'),
+    message: t('song.plainSheetReplaceMessage'),
+    acceptLabel: t('lyrics.importConfirm'),
+    accept: () => applyImport(text, meta),
+  })
+}
+
+function onSiteImport(result: SiteImportResult) {
+  const text = prepareImportedPlainSheet(result.sheet)
+  if (!text) {
+    toast.add({
+      severity: 'error',
+      summary: t('common.error'),
+      detail: t('song.importSiteEmpty'),
+      life: 4000,
+    })
+    return
+  }
+  requestImport(text, {
+    title: result.title,
+    artist: result.artist,
+    key: importedPlainSheetKey(text, result.key),
+  })
 }
 
 async function onFileChange(event: Event) {
@@ -56,17 +107,7 @@ async function onFileChange(event: Event) {
   importing.value = true
   try {
     const { importPdfPlainSheet } = await import('~/utils/music/import/importPdfPlainSheet')
-    const text = await importPdfPlainSheet(file)
-    if (props.modelValue.trim()) {
-      requireConfirm({
-        title: t('song.plainSheetReplaceTitle'),
-        message: t('song.plainSheetReplaceMessage'),
-        acceptLabel: t('lyrics.importConfirm'),
-        accept: () => applyImport(text),
-      })
-    } else {
-      applyImport(text)
-    }
+    requestImport(await importPdfPlainSheet(file))
   } catch (e) {
     const code = e instanceof Error ? e.message : ''
     toast.add({
@@ -98,12 +139,16 @@ async function onFileChange(event: Event) {
         type="button"
         class="plain-editor__import app-ring-hover"
         :disabled="importing"
-        @click="pickPdf"
+        aria-haspopup="dialog"
+        :aria-expanded="importOpen"
+        @click="importOpen = true"
       >
         <AppIcon :name="icons.documentText" size="1rem" />
-        {{ importing ? t('song.plainSheetImporting') : t('lyrics.importPdf') }}
+        {{ importing ? t('song.plainSheetImporting') : t('song.importSong') }}
       </button>
     </div>
+
+    <PlainSheetImportSheet v-model:open="importOpen" @pdf="pickPdf" @site="onSiteImport" />
 
     <div class="plain-editor__box">
       <pre class="plain-editor__layer plain-editor__backdrop" aria-hidden="true"><template v-for="(line, index) in lines" :key="index"><span v-for="(segment, sIndex) in line.segments" :key="sIndex" :class="{ 'plain-editor__chord': segment.chord }">{{ segment.text }}</span>{{ '\n' }}</template></pre>
@@ -138,6 +183,7 @@ async function onFileChange(event: Event) {
 }
 
 .plain-editor__label {
+  min-width: 0;
   font-size: var(--app-text-xs);
   font-weight: 650;
   color: var(--app-section-header);
@@ -155,6 +201,7 @@ async function onFileChange(event: Event) {
   display: inline-flex;
   align-items: center;
   gap: var(--app-space-2);
+  flex-shrink: 0;
   min-height: 2.25rem;
   padding: 0 0.75rem;
   border: 0;

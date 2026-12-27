@@ -1,4 +1,4 @@
-import { parseKeyParts, shiftRoot } from '~/utils/music/keys'
+import { normalizeRoot, parseKeyParts, shiftRoot } from '~/utils/music/keys'
 import { matchSectionHeader, splitSectionHeaderPrefix } from '~/utils/music/sectionHeaders'
 
 export type PlainSheetSegment = {
@@ -236,6 +236,70 @@ export function guessPlainSheetKey(text: string): string | null {
     return minor ? `${root}m` : root
   }
   return null
+}
+
+/** Румынская запись минора строчной буквой: c#7 → C#m7. */
+function upperMinorChord(token: string): string | null {
+  const match = token.match(/^([a-h](?:#|b)?)(\d*)$/)
+  if (!match) return null
+  return `${match[1]![0]!.toUpperCase()}${match[1]!.slice(1)}m${match[2]}`
+}
+
+function normalizeLowerMinor(line: string): string {
+  const words = line.split(/\s+/).filter(Boolean)
+  if (!words.some((w) => CHORD_RE.test(w)) || !words.some((w) => upperMinorChord(w))) return line
+  if (!words.every((w) => CHORD_RE.test(w) || FILLER_RE.test(w) || upperMinorChord(w))) return line
+  return line.replace(/(\S+)(\s*)/g, (whole, word: string, gap: string) => {
+    const next = upperMinorChord(word)
+    if (!next) return whole
+    return next + (gap ? ' '.repeat(Math.max(1, gap.length - 1)) : '')
+  })
+}
+
+/** Приводит импортированный лист к виду, в котором аккорды распознаются. */
+export function prepareImportedPlainSheet(text: string): string {
+  const lines: string[] = []
+  for (const raw of text.split('\n')) {
+    const line = normalizeLowerMinor(raw)
+    if (chordTokens(line).length) {
+      lines.push(line)
+      continue
+    }
+    // «Other: D A E» / «R: G D» — выносим подпись на отдельную строку
+    const prefixed = line.match(/^\s*([^\s:][^:]{0,24}:)\s+(\S.*)$/)
+    if (prefixed && isPlainChordLine(prefixed[2]!)) {
+      lines.push(prefixed[1]!, prefixed[2]!)
+      continue
+    }
+    lines.push(line)
+  }
+  return normalizePlainSheet(lines.join('\n')) ?? ''
+}
+
+/** Тональность с сайта; если сайт дал только тонику, лад берём по аккордам на ней. */
+export function importedPlainSheetKey(text: string, siteKey: string | null | undefined): string | null {
+  const match = siteKey?.trim().match(/^([A-H](?:#|b|♯|♭)?)(m|min)?$/)
+  if (!match) return guessPlainSheetKey(text)
+  const lines = text.split('\n')
+  const german = usesGermanNotation(lines)
+  const toRoot = (value: string) => {
+    const root = asciiRoot(value)
+    if (root[0] === 'H') return `B${root.slice(1)}`
+    return german && root === 'B' ? 'Bb' : root
+  }
+  const root = toRoot(match[1]!)
+  if (match[2]) return `${root}m`
+  let minor = 0
+  let major = 0
+  for (const line of lines) {
+    for (const token of chordTokens(line)) {
+      const chord = token.kind === 'chord' ? token.text.match(CHORD_RE) : null
+      if (!chord || normalizeRoot(toRoot(chord[1]!)) !== normalizeRoot(root)) continue
+      if (/^(?:m(?!aj)|min)/.test(chord[2] ?? '')) minor++
+      else major++
+    }
+  }
+  return minor > major ? `${root}m` : root
 }
 
 export function normalizePlainSheet(text: string | null | undefined): string | null {
