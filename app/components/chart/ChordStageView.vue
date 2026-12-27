@@ -71,7 +71,7 @@ const stageSections = computed(() =>
       section,
       label: sectionAutoTitle(props.chart.sections, section.id, sectionLabel),
       note,
-      canAddNote: props.notesEditable && !note,
+      canAddNote: props.notesEditable && !note && !fullscreen.value,
       style: sectionStyle(section.type),
     }
   }),
@@ -117,6 +117,7 @@ function onEditSectionNote(sectionId: string, label: string) {
       <header class="chord-stage__section-head">
         <span class="chord-stage__section-label">{{ item.label }}</span>
         <PersonalNoteCue
+          v-if="item.note || item.canAddNote"
           class="chord-stage__section-note"
           :class="{ 'chord-stage__section-note--add': !item.note }"
           :text="item.note"
