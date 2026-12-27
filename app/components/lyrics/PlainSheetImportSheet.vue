@@ -260,17 +260,26 @@ function onConfirm() {
     <template v-if="step === 'holychords'">
       <p class="import-sheet__lead">{{ t('song.importHolychordsLead') }}</p>
       <ol class="import-sheet__steps">
-        <li>
-          {{ t('song.importHolychordsStep1') }}
-          <a
-            class="import-sheet__link"
-            href="https://holychords.pro/"
-            target="_blank"
-            rel="noopener noreferrer"
-          >holychords.pro</a>
+        <li class="import-sheet__step">
+          <span class="import-sheet__num" aria-hidden="true">1</span>
+          <span class="import-sheet__step-text">
+            {{ t('song.importHolychordsStep1') }}
+            <a
+              class="import-sheet__link"
+              href="https://holychords.pro/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >holychords.pro</a>
+          </span>
         </li>
-        <li>{{ t('song.importHolychordsStep2') }}</li>
-        <li>{{ t('song.importHolychordsStep3') }}</li>
+        <li class="import-sheet__step">
+          <span class="import-sheet__num" aria-hidden="true">2</span>
+          <span class="import-sheet__step-text">{{ t('song.importHolychordsStep2') }}</span>
+        </li>
+        <li class="import-sheet__step">
+          <span class="import-sheet__num" aria-hidden="true">3</span>
+          <span class="import-sheet__step-text">{{ t('song.importHolychordsStep3') }}</span>
+        </li>
       </ol>
       <template v-if="pasteFallback">
         <p class="import-sheet__hint">{{ t('song.importPasteFallback') }}</p>
@@ -401,29 +410,70 @@ function onConfirm() {
   margin: 0;
   font-size: var(--app-text-sm);
   line-height: 1.4;
-  color: var(--app-ink);
+  color: var(--app-muted);
 }
 
 .import-sheet__steps {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-2);
+  flex-shrink: 0;
   margin: 0;
-  padding-left: 1.25rem;
-  font-size: var(--app-text-sm);
-  line-height: 1.4;
-  color: var(--app-ink);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-bg);
+  list-style: none;
 }
 
-.import-sheet__steps li::marker {
+.import-sheet__step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 0.8rem;
+}
+
+.import-sheet__step + .import-sheet__step::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0.8rem;
+  right: 0.8rem;
+  height: var(--app-hairline, 1px);
+  background: var(--app-border);
+}
+
+.import-sheet__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--app-accent-text) 16%, var(--app-surface));
   color: var(--app-accent-text);
-  font-weight: 700;
+  font-size: var(--app-text-xs);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.import-sheet__step-text {
+  min-width: 0;
+  flex: 1;
+  font-size: var(--app-text-sm);
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--app-ink);
 }
 
 .import-sheet__link {
   color: var(--app-accent-text);
-  font-weight: 600;
+  font-weight: 650;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .import-sheet__paste {
