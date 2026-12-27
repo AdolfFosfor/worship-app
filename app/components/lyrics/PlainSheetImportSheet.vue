@@ -14,6 +14,7 @@ const emit = defineEmits<{
   pdf: []
   site: [result: SiteImportResult]
   paste: [text: string]
+  pasteUnavailable: []
 }>()
 
 const { t } = useAppLocale()
@@ -24,9 +25,6 @@ const url = ref('')
 const error = ref<string | null>(null)
 const loading = ref(false)
 const urlInput = ref<HTMLInputElement | null>(null)
-const pasteFallback = ref(false)
-const pasteDraft = ref('')
-const pasteInput = ref<HTMLTextAreaElement | null>(null)
 let requestId = 0
 
 const sites = SITE_IMPORT_SOURCES.map((source) => source.name).join(', ')
@@ -50,16 +48,13 @@ const confirmLabel = computed(() => {
   if (step.value === 'site') {
     return loading.value ? t('song.plainSheetImporting') : t('lyrics.importConfirm')
   }
-  if (step.value === 'holychords') {
-    return pasteFallback.value ? t('lyrics.importConfirm') : t('song.importPasteClipboard')
-  }
+  if (step.value === 'holychords') return t('song.importPasteClipboard')
   return null
 })
 
-const confirmDisabled = computed(() => {
-  if (step.value === 'holychords') return pasteFallback.value && !pasteDraft.value.trim()
-  return loading.value || !url.value.trim()
-})
+const confirmDisabled = computed(() =>
+  step.value === 'site' && (loading.value || !url.value.trim()),
+)
 
 function errorText(code: SiteImportErrorCode): string {
   return t(ERROR_KEYS[code], { sites })
@@ -70,7 +65,6 @@ function reset() {
   loading.value = false
   error.value = null
   urlInput.value?.blur()
-  pasteInput.value?.blur()
 }
 
 watch(open, (isOpen) => {
@@ -78,8 +72,6 @@ watch(open, (isOpen) => {
     step.value = 'choose'
     url.value = ''
     error.value = null
-    pasteFallback.value = false
-    pasteDraft.value = ''
   } else {
     reset()
   }
@@ -112,37 +104,18 @@ function pickHolychords() {
   step.value = 'holychords'
 }
 
-function finishPaste(text: string) {
-  open.value = false
-  emit('paste', text)
-}
-
 async function pasteFromClipboard() {
-  if (pasteFallback.value) {
-    if (pasteDraft.value.trim()) finishPaste(pasteDraft.value)
-    return
-  }
   const id = ++requestId
   let text = ''
   try {
     text = (await navigator.clipboard?.readText()) ?? ''
   } catch {
-    // WebView может запретить чтение буфера
+    // Браузер или WebView может запретить чтение буфера
   }
   if (id !== requestId) return
-  if (text.trim()) {
-    finishPaste(text)
-    return
-  }
-  pasteFallback.value = true
-  void nextTick(() => pasteInput.value?.focus({ preventScroll: true }))
-}
-
-function onManualPaste(event: ClipboardEvent) {
-  const text = event.clipboardData?.getData('text/plain') ?? ''
-  if (!text.trim() || pasteDraft.value.trim()) return
-  event.preventDefault()
-  finishPaste(text)
+  open.value = false
+  if (text.trim()) emit('paste', text)
+  else emit('pasteUnavailable')
 }
 
 function errorCode(err: unknown): SiteImportErrorCode {
@@ -281,19 +254,6 @@ function onConfirm() {
           <span class="import-sheet__step-text">{{ t('song.importHolychordsStep3') }}</span>
         </li>
       </ol>
-      <template v-if="pasteFallback">
-        <p class="import-sheet__hint">{{ t('song.importPasteFallback') }}</p>
-        <textarea
-          ref="pasteInput"
-          v-model="pasteDraft"
-          class="app-top-sheet__field import-sheet__paste"
-          rows="4"
-          spellcheck="false"
-          :placeholder="t('song.importPastePlaceholder')"
-          :aria-label="t('song.importPastePlaceholder')"
-          @paste="onManualPaste"
-        />
-      </template>
     </template>
   </AppTopSheet>
 </template>
@@ -474,11 +434,6 @@ function onConfirm() {
   font-weight: 650;
   text-decoration: none;
   white-space: nowrap;
-}
-
-.import-sheet__paste {
-  flex-shrink: 0;
-  resize: none;
 }
 
 .import-sheet__chevron {

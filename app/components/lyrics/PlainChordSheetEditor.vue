@@ -95,6 +95,18 @@ function onPasteImport(raw: string) {
   if (text) requestImport(text)
 }
 
+const textarea = ref<HTMLTextAreaElement | null>(null)
+
+function onPasteUnavailable() {
+  textarea.value?.focus({ preventScroll: true })
+  toast.add({
+    severity: 'warn',
+    summary: t('song.importPasteUnavailable'),
+    detail: t('song.importPasteFallback'),
+    life: 4000,
+  })
+}
+
 async function onFileChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
@@ -159,11 +171,13 @@ async function onFileChange(event: Event) {
       @pdf="pickPdf"
       @site="onSiteImport"
       @paste="onPasteImport"
+      @paste-unavailable="onPasteUnavailable"
     />
 
     <div class="plain-editor__box">
       <pre class="plain-editor__layer plain-editor__backdrop" aria-hidden="true"><template v-for="(line, index) in lines" :key="index"><span v-for="(segment, sIndex) in line.segments" :key="sIndex" :class="{ 'plain-editor__chord': segment.chord }">{{ segment.text }}</span>{{ '\n' }}</template></pre>
       <textarea
+        ref="textarea"
         class="plain-editor__layer plain-editor__input"
         :aria-label="t('song.viewLyricsChords')"
         :value="modelValue"
