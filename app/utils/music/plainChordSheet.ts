@@ -1,12 +1,4 @@
-import type { ChordChart, SongLyricsDoc } from '~~/shared/types'
-import { normalizeLegacyChordsText, sectionAutoTitle, serializeChart } from '~/utils/music/chart'
 import { parseKeyParts, shiftRoot } from '~/utils/music/keys'
-import {
-  autoPlaceAllBlocks,
-  lyricsBlockDisplayTitle,
-  parsePlainLyrics,
-  resolveLyricsDoc,
-} from '~/utils/music/lyrics'
 import { matchSectionHeader, splitSectionHeaderPrefix } from '~/utils/music/sectionHeaders'
 
 export type PlainSheetSegment = {
@@ -257,93 +249,7 @@ export function normalizePlainSheet(text: string | null | undefined): string | n
     .join('\n')
     .replace(/^\n+/, '')
     .replace(/\n+$/, '')
-  return cleaned.trim() ? cleaned : ''
-}
-
-function placeChords(anchors: Array<{ offset: number; symbol: string }>): string {
-  let out = ''
-  for (const anchor of [...anchors].sort((a, b) => a.offset - b.offset)) {
-    const start = out ? Math.max(anchor.offset, out.length + 1) : anchor.offset
-    out = out.padEnd(start, ' ') + anchor.symbol
-  }
-  return out
-}
-
-function sectionChords(section: ChordChart['sections'][number]): string {
-  return section.bars
-    .map((bar) =>
-      bar.items
-        .filter((item) => item.kind === 'chord')
-        .map((item) => (item.kind === 'chord' ? item.symbol : ''))
-        .join(' '),
-    )
-    .filter(Boolean)
-    .join(' | ')
-}
-
-type PlainSheetSource = {
-  chordSheet?: string | null
-  chords?: string | null
-  chordChart?: ChordChart | null
-  lyrics?: string | null
-  lyricsDoc?: SongLyricsDoc | null
-}
-
-/** Лист песни: сохранённый или собранный из схемы и текста. */
-export function resolvePlainSheet(song: PlainSheetSource | null | undefined): string {
-  if (!song) return ''
-  if (song.chordSheet != null) return song.chordSheet
-
-  const chart = song.chordChart ?? null
-  let doc = song.lyricsDoc?.blocks.length
-    ? song.lyricsDoc
-    : parsePlainLyrics(song.lyrics ?? '', chart, null)
-
-  if (!doc?.blocks.length) {
-    const legacy = chart ? serializeChart(chart) : normalizeLegacyChordsText(song.chords)
-    return [legacy, song.lyrics?.trim()].filter(Boolean).join('\n\n')
-  }
-
-  const hasAnchors = doc.blocks.some((b) => b.lines.some((l) => l.anchors.length))
-  if (chart && !hasAnchors) doc = autoPlaceAllBlocks(doc, chart)
-
-  const blocks = resolveLyricsDoc(doc, chart)
-  const usedSections = new Set(blocks.map((b) => b.chartSectionId).filter(Boolean))
-  const sections = chart?.sections ?? []
-  const parts: string[] = []
-  let sectionCursor = 0
-
-  function pushInstrumental(until: number) {
-    for (; sectionCursor < until; sectionCursor++) {
-      const section = sections[sectionCursor]!
-      if (usedSections.has(section.id)) continue
-      const chords = sectionChords(section)
-      if (!chords) continue
-      parts.push(`${sectionAutoTitle(sections, section.id)}:\n${chords}`)
-    }
-  }
-
-  for (const block of blocks) {
-    const sectionIndex = sections.findIndex((s) => s.id === block.chartSectionId)
-    if (sectionIndex >= sectionCursor) {
-      pushInstrumental(sectionIndex)
-      sectionCursor = sectionIndex + 1
-    }
-    const lines = [`${lyricsBlockDisplayTitle(blocks, block.id)}:`]
-    for (const line of block.lines) {
-      if (line.anchors.length) lines.push(placeChords(line.anchors))
-      lines.push(line.text)
-    }
-    parts.push(lines.join('\n'))
-  }
-  pushInstrumental(sections.length)
-
-  if (!chart) {
-    const legacy = normalizeLegacyChordsText(song.chords)
-    if (legacy) parts.unshift(legacy)
-  }
-
-  return parts.join('\n\n')
+  return cleaned.trim() ? cleaned : null
 }
 
 export function isPlainSheetHeader(line: string): boolean {

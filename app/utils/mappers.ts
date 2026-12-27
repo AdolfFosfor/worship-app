@@ -45,6 +45,7 @@ export function mapMember(row: DbWorkspaceMember): WorkspaceMember {
     roleTitle: row.role_title ?? null,
     displayName: row.display_name,
     avatarUrl: row.avatar_url ?? null,
+    displayModePromptSeen: row.display_mode_prompt_seen === true,
     createdAt: row.created_at,
   }
 }
@@ -73,6 +74,7 @@ export function mapSong(row: DbSong): Song {
     lyrics: row.lyrics,
     lyricsDoc: normalizeLyricsDoc(row.lyrics_doc),
     chordSheet: row.chord_sheet ?? null,
+    chordSheetKey: row.chord_sheet_key ?? null,
     youtubeUrl: row.youtube_url,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -96,6 +98,7 @@ export function songToInput(song: Song): SongInput {
     lyricsDoc: song.lyricsDoc,
     // undefined у старого кэша — не затираем колонку при сохранении
     chordSheet: song.chordSheet,
+    chordSheetKey: song.chordSheetKey,
     youtubeUrl: song.youtubeUrl,
   }
 }
@@ -129,6 +132,7 @@ export function mapSetlistItem(row: DbSetlistItem): SetlistItem {
     songId: row.song_id,
     position: row.position,
     key: row.key,
+    chordSheetKey: row.chord_sheet_key ?? null,
   }
 }
 

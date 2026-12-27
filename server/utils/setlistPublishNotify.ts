@@ -23,6 +23,7 @@ export type SetlistNotifySong = {
   bpm: number | null
   time_signature: string | null
   sounding_key: string | null
+  chord_sheet_sounding_key?: string | null
 }
 
 export type SetlistNotifyRow = {
@@ -31,15 +32,18 @@ export type SetlistNotifyRow = {
   title: string
   service_date: string
   created_by: string | null
+  workspaces?: { baktisht_style: boolean } | null
   setlist_items?: Array<{
     position: number
     key: string | null
+    chord_sheet_key?: string | null
     songs: SetlistNotifySong | null
   }> | null
 }
 
 function toBotSongRows(
   items: NonNullable<SetlistNotifyRow['setlist_items']>,
+  plain = false,
 ): BotSongRow[] {
   const sorted = [...items].sort((a, b) => a.position - b.position)
   const rows: BotSongRow[] = []
@@ -47,11 +51,12 @@ function toBotSongRows(
     const song = item.songs
     const title = song?.title?.trim()
     if (!title) continue
-    const key =
-      item.key?.trim()
-      || song.sounding_key?.trim()
-      || song.key?.trim()
-      || null
+    const key = plain
+      ? item.chord_sheet_key?.trim() || song.chord_sheet_sounding_key?.trim() || null
+      : item.key?.trim()
+        || song.sounding_key?.trim()
+        || song.key?.trim()
+        || null
     rows.push({
       title,
       key,
@@ -162,7 +167,10 @@ export async function notifySetlistPublished(params: {
       ),
     )
     const recipients = accountRows.filter((a) => allowedChatIds.has(a.chatId))
-    const songs = toBotSongRows(setlist.setlist_items ?? [])
+    const songs = toBotSongRows(
+      setlist.setlist_items ?? [],
+      setlist.workspaces?.baktisht_style === true,
+    )
 
     const webAppUrl = resolveTelegramMiniAppUrl(
       (config.telegramMiniAppUrl as string) || process.env.NUXT_TELEGRAM_MINI_APP_URL || '',

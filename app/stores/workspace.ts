@@ -268,6 +268,26 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return workspace.value
   }
 
+  async function chooseDisplayMode(plain: boolean) {
+    assertWritable()
+    const member = membership.value
+    if (!workspace.value || !member) throw new Error('No workspace')
+    if (!canEditWorkspace.value) throw new Error('Forbidden')
+
+    await updateBaktishtStyle(plain)
+    const supabase = getSupabaseBrowserClient()
+    const { error: qError } = await supabase
+      .from('workspace_members')
+      .update({ display_mode_prompt_seen: true })
+      .eq('id', member.id)
+    if (qError) throw qError
+
+    if (membership.value?.id === member.id) {
+      membership.value = { ...membership.value, displayModePromptSeen: true }
+    }
+    scheduleOfflinePersist()
+  }
+
   async function leaveWorkspace() {
     assertWritable()
     const auth = useAuthStore()
@@ -340,6 +360,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     joinByInviteCode,
     updateWorkspaceName,
     updateBaktishtStyle,
+    chooseDisplayMode,
     leaveWorkspace,
     clear,
   }

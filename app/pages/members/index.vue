@@ -204,8 +204,8 @@ useAppHeader(() => ({
         @click="toggleBaktishtStyle"
       >
         <span class="display-toggle__copy">
-          <span class="display-toggle__name">{{ t('members.baktishtStyle') }}</span>
-          <span class="display-toggle__hint">{{ t('members.baktishtStyleHint') }}</span>
+          <span class="display-toggle__name">{{ t('members.familiarDisplay') }}</span>
+          <span class="display-toggle__hint">{{ t('members.familiarDisplayHint') }}</span>
         </span>
         <span
           class="display-toggle__switch"

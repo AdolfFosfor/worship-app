@@ -6,7 +6,7 @@ export interface Workspace extends Timestamps {
   id: EntityId
   name: string
   inviteCode: string
-  /** «Бактишт Стайл»: песни показываются простым текстом с аккордами. */
+  /** «Привычное отображение»: песни показываются простым текстом с аккордами. */
   baktishtStyle?: boolean
   createdBy: EntityId | null
 }
@@ -20,6 +20,8 @@ export interface WorkspaceMember {
   roleTitle: string | null
   displayName: string | null
   avatarUrl: string | null
+  /** Администратор уже выбрал отображение песен в одноразовом окне. */
+  displayModePromptSeen?: boolean
   createdAt: IsoDateTime
 }
 

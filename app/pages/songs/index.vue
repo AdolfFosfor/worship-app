@@ -10,7 +10,7 @@ import {
   songTypeMessageKey,
 } from '~~/shared/songs/library'
 import { icons } from '~/utils/icons'
-import { soundingKey } from '~/utils/music/capo'
+import { songDisplaySoundingKey } from '~/utils/music/displayMode'
 import { formatKeyDisplay } from '~/utils/music/keys'
 import { pluralForm } from '~/utils/i18n/plural'
 
@@ -23,8 +23,8 @@ const toast = useToast()
 const { requireDanger } = useAppConfirm()
 const swipeHoldId = ref<string | null>(null)
 
-function songMeta(song: { key: string; capo: number; bpm: number | null; timeSignature: string | null }) {
-  const parts = [formatKeyDisplay(soundingKey(song.key, song.capo))]
+function songMeta(song: Song) {
+  const parts = [formatKeyDisplay(songDisplaySoundingKey(song, workspace.baktishtStyle))]
   if (song.bpm) parts.push(String(song.bpm))
   if (song.timeSignature) parts.push(song.timeSignature)
   return parts.join(' · ')

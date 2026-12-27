@@ -2,6 +2,7 @@
 import { daysFromLocalToday, formatServiceDatePill } from '~/utils/dates'
 import { pluralForm } from '~/utils/i18n/plural'
 import { icons, type AppIconName } from '~/utils/icons'
+import { setlistItemDisplayKey } from '~/utils/music/displayMode'
 
 const workspace = useWorkspaceStore()
 const { t, sessionTitle, locale } = useAppLocale()
@@ -341,7 +342,7 @@ async function commitTitle() {
               :to="{
                 path: `/songs/${item.songId}`,
                 query: {
-                  key: item.key ?? item.song.key,
+                  key: setlistItemDisplayKey(item, workspace.baktishtStyle),
                   from: `/setlists/${upcoming.id}`,
                 },
               }"

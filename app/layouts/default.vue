@@ -100,6 +100,7 @@ const hideNav = computed(() => {
       </div>
 
       <AppBottomNav v-if="!hideNav" class="app-shell__nav" />
+      <DisplayModePrompt />
     </div>
   </div>
 </template>

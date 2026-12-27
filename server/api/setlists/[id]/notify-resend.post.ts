@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
   const { data: setlist, error: setlistError } = await supabase
     .from('setlists')
     .select(
-      'id, workspace_id, title, service_date, status, created_by, setlist_items(position, key, songs(title, key, capo, bpm, time_signature, sounding_key))',
+      'id, workspace_id, title, service_date, status, created_by, workspaces(baktisht_style), setlist_items(position, key, chord_sheet_key, songs(title, key, capo, bpm, time_signature, sounding_key, chord_sheet_sounding_key))',
     )
     .eq('id', setlistId)
     .single()

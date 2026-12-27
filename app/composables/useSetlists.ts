@@ -576,7 +576,7 @@ export function useSetlists() {
         setlist_id: setlistId,
         song_id: songId,
         position: nextPos,
-        key,
+        ...(useWorkspaceStore().baktishtStyle ? { chord_sheet_key: key } : { key }),
       })
       .select('*, songs(*)')
       .single()
@@ -597,7 +597,7 @@ export function useSetlists() {
     const supabase = getSupabaseBrowserClient()
     const { error: qError } = await supabase
       .from('setlist_items')
-      .update({ key })
+      .update(useWorkspaceStore().baktishtStyle ? { chord_sheet_key: key } : { key })
       .eq('id', itemId)
     if (qError) throw qError
     bumpSetlistsRevision()

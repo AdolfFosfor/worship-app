@@ -13,6 +13,7 @@ import { soundingKey } from '~/utils/music/capo'
 import { serializeChart } from '~/utils/music/chart'
 import { normalizeLyricsDoc, parsePlainLyrics, serializeLyricsDoc } from '~/utils/music/lyrics'
 import { normalizePlainSheet } from '~/utils/music/plainChordSheet'
+import { songDisplaySoundingKey } from '~/utils/music/displayMode'
 import { localTodayKey } from '~/utils/dates'
 import { getSupabaseBrowserClient } from '~/utils/supabase/client'
 import { useAuthStore } from '~/stores/auth'
@@ -100,6 +101,9 @@ function songWritePayload(input: SongInput) {
     ...(input.chordSheet !== undefined
       ? { chord_sheet: normalizePlainSheet(input.chordSheet) }
       : {}),
+    ...(input.chordSheetKey !== undefined
+      ? { chord_sheet_key: input.chordSheetKey?.trim() || null }
+      : {}),
     youtube_url: input.youtubeUrl?.trim() || null,
   }
 }
@@ -156,7 +160,7 @@ function songMatchesLocal(
     return false
   }
   if (filters.keys.length) {
-    const sounding = soundingKey(song.key, song.capo)
+    const sounding = songDisplaySoundingKey(song, useWorkspaceStore().baktishtStyle)
     const wanted = new Set(filters.keys.map((key) => soundingKey(key, 0)))
     if (!wanted.has(sounding)) return false
   }
@@ -326,7 +330,7 @@ export function useSongs() {
       if (filters.timeSignatures.length) q = q.in('time_signature', filters.timeSignatures)
       if (filters.keys.length) {
         const sounding = [...new Set(filters.keys.map((key) => soundingKey(key, 0)))]
-        q = q.in('sounding_key', sounding)
+        q = q.in(workspace.baktishtStyle ? 'chord_sheet_sounding_key' : 'sounding_key', sounding)
       }
       if (filters.tempos.length) {
         const tempoOr = filters.tempos

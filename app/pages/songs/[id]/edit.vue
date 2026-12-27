@@ -3,6 +3,7 @@ import type { SongInput } from '~~/shared/types'
 import type { SongExtraKind } from '~/components/SongForm.vue'
 import { navigateAppBack } from '~/composables/useTelegramBackButton'
 import { clearKeyViewPrefs } from '~/utils/music/keyViewPrefs'
+import { keyViewPrefsId, plainSheetKey } from '~/utils/music/displayMode'
 import { songToInput } from '~/utils/mappers'
 import { icons } from '~/utils/icons'
 import { safeInternalPath } from '~/utils/safeInternalPath'
@@ -126,14 +127,17 @@ async function save() {
   busy.value = true
   try {
     const before = baseline.value ? (JSON.parse(baseline.value) as SongInput) : null
+    const plain = workspace.baktishtStyle
     const keyOrCapoChanged = Boolean(
       before
-      && (before.key !== form.value.key || before.capo !== form.value.capo),
+      && (plain
+        ? plainSheetKey(before) !== plainSheetKey(form.value)
+        : before.key !== form.value.key || before.capo !== form.value.capo),
     )
     const saved = await updateSong(id.value, form.value)
     applySongInput(songToInput(saved))
     markSongsSynced()
-    if (keyOrCapoChanged) clearKeyViewPrefs(id.value, auth.user?.id)
+    if (keyOrCapoChanged) clearKeyViewPrefs(keyViewPrefsId(id.value, plain), auth.user?.id)
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2000 })
     // replace: иначе view→edit→view и Back в TMA зацикливается
     await navigateTo(songViewTarget({ dropKey: keyOrCapoChanged }), { replace: true })

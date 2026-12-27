@@ -23,6 +23,8 @@ export interface SetlistItem {
   position: number
   /** Override key for this setlist only; null = use song.key */
   key: SongKey | null
+  /** Override key for the plain display mode; null = use song.chordSheetKey */
+  chordSheetKey?: SongKey | null
 }
 
 export interface SetlistItemWithSong extends SetlistItem {

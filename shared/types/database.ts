@@ -51,6 +51,7 @@ export interface DbWorkspaceMember {
   role_title: string | null
   display_name: string | null
   avatar_url: string | null
+  display_mode_prompt_seen?: boolean
   created_at: string
 }
 
@@ -74,6 +75,8 @@ export interface DbSong {
   lyrics: string | null
   lyrics_doc?: Json | null
   chord_sheet?: string | null
+  chord_sheet_key?: string | null
+  chord_sheet_sounding_key?: string | null
   youtube_url: string | null
   created_by: string | null
   created_at: string
@@ -101,6 +104,7 @@ export interface DbSetlistItem {
   song_id: string
   position: number
   key: string | null
+  chord_sheet_key?: string | null
 }
 
 export interface Database {
@@ -138,6 +142,7 @@ export interface Database {
           role_title?: string | null
           display_name?: string | null
           avatar_url?: string | null
+          display_mode_prompt_seen?: boolean
           created_at?: string
         }
         Update: {
@@ -148,6 +153,7 @@ export interface Database {
           role_title?: string | null
           display_name?: string | null
           avatar_url?: string | null
+          display_mode_prompt_seen?: boolean
           created_at?: string
         }
         Relationships: []
@@ -170,6 +176,7 @@ export interface Database {
           lyrics?: string | null
           lyrics_doc?: Json | null
           chord_sheet?: string | null
+          chord_sheet_key?: string | null
           youtube_url?: string | null
           created_by?: string | null
           created_at?: string
@@ -191,6 +198,7 @@ export interface Database {
           lyrics?: string | null
           lyrics_doc?: Json | null
           chord_sheet?: string | null
+          chord_sheet_key?: string | null
           youtube_url?: string | null
           created_by?: string | null
           created_at?: string
@@ -234,6 +242,7 @@ export interface Database {
           song_id: string
           position: number
           key?: string | null
+          chord_sheet_key?: string | null
         }
         Update: {
           id?: string
@@ -241,6 +250,7 @@ export interface Database {
           song_id?: string
           position?: number
           key?: string | null
+          chord_sheet_key?: string | null
         }
         Relationships: []
       }

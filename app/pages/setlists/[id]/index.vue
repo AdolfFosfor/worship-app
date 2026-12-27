@@ -7,7 +7,12 @@ import {
 } from '~~/shared/i18n/messages'
 import { localDayKey } from '~/utils/dates'
 import { icons } from '~/utils/icons'
-import { soundingKey } from '~/utils/music/capo'
+import {
+  setlistItemDisplayKey,
+  setlistItemOverrideKey,
+  songDisplayKey,
+  songDisplaySoundingKey,
+} from '~/utils/music/displayMode'
 import { formatKeyDisplay } from '~/utils/music/keys'
 
 const route = useRoute()
@@ -190,11 +195,12 @@ onMounted(() => {
 })
 
 function effectiveKey(item: SetlistItemWithSong) {
-  return item.key ?? item.song.key
+  return setlistItemDisplayKey(item, workspace.baktishtStyle)
 }
 
 function songMetaLabel(item: SetlistItemWithSong) {
-  const key = item.key ?? soundingKey(item.song.key, item.song.capo)
+  const plain = workspace.baktishtStyle
+  const key = setlistItemOverrideKey(item, plain) ?? songDisplaySoundingKey(item.song, plain)
   const parts = [formatKeyDisplay(key)]
   if (item.song.bpm) parts.push(String(item.song.bpm))
   if (item.song.timeSignature) parts.push(item.song.timeSignature)
@@ -729,7 +735,7 @@ const filteredPickerSongs = computed(() => {
   return availableSongs.value.filter(
     (s) =>
       s.title.toLocaleLowerCase().includes(q) ||
-      s.key.toLocaleLowerCase().includes(q),
+      songDisplayKey(s, workspace.baktishtStyle).toLocaleLowerCase().includes(q),
   )
 })
 const { revealEditable } = useHeaderEditableTitle({
@@ -930,7 +936,7 @@ const { revealEditable } = useHeaderEditableTitle({
               @click="pickSong(song)"
             >
               <span>{{ song.title }}</span>
-              <span class="picker-row__key">{{ formatKeyDisplay(song.key) }}</span>
+              <span class="picker-row__key">{{ formatKeyDisplay(songDisplayKey(song, workspace.baktishtStyle)) }}</span>
             </button>
           </AppSurfaceList>
         </div>

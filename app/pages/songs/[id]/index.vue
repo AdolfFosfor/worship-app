@@ -2,7 +2,7 @@
 import type { Setlist, SetlistWithItems, Song } from '~~/shared/types'
 import type { StagePlaylistInfo } from '~/components/chart/ChordStageView.vue'
 import { icons } from '~/utils/icons'
-import { capoToMatchSounding, soundingKey } from '~/utils/music/capo'
+import { capoToMatchSounding } from '~/utils/music/capo'
 import {
   readKeyViewPrefs,
   resolveSongViewKey,
@@ -18,7 +18,13 @@ import {
   writeSongViewMode,
   type SongViewMode,
 } from '~/utils/music/lyrics'
-import { resolvePlainSheet, transposePlainSheet } from '~/utils/music/plainChordSheet'
+import { transposePlainSheet } from '~/utils/music/plainChordSheet'
+import {
+  keyViewPrefsId,
+  setlistItemDisplayKey,
+  songDisplayKey,
+  songDisplaySoundingKey,
+} from '~/utils/music/displayMode'
 import { songThemeMessageKey, songTypeMessageKey } from '~~/shared/songs/library'
 import { songToInput } from '~/utils/mappers'
 import { safeInternalPath } from '~/utils/safeInternalPath'
@@ -93,8 +99,11 @@ const personalNoteSheetTitle = computed(() => {
   return t('song.personalNoteTrackTitle')
 })
 
+const plainMode = computed(() => workspace.baktishtStyle)
+const songKey = computed(() => (song.value ? songDisplayKey(song.value, plainMode.value) : 'C'))
+
 const originalSounding = computed(() =>
-  song.value ? soundingKey(song.value.key, song.value.capo) : '',
+  song.value ? songDisplaySoundingKey(song.value, plainMode.value) : '',
 )
 
 /**
@@ -103,7 +112,7 @@ const originalSounding = computed(() =>
  */
 const viewCapoForOriginal = computed(() => {
   if (!song.value) return 0
-  if (keysEqualPitch(viewKey.value, song.value.key)) return 0
+  if (keysEqualPitch(viewKey.value, songKey.value)) return 0
   const frets = capoToMatchSounding(viewKey.value, originalSounding.value)
   return frets > 0 ? frets : 0
 })
@@ -139,7 +148,7 @@ const libraryFactsVisible = computed(
 
 const semitones = computed(() => {
   if (!song.value) return 0
-  return keyDistance(song.value.key, viewKey.value)
+  return keyDistance(songKey.value, viewKey.value)
 })
 
 const displayChords = computed(() =>
@@ -165,8 +174,7 @@ const hasChartView = computed(() => Boolean(displayChart.value || displayChords.
 
 const viewMode = ref<SongViewMode>(readSongViewMode())
 
-const plainMode = computed(() => workspace.baktishtStyle)
-const plainSheet = computed(() => (plainMode.value ? resolvePlainSheet(song.value) : ''))
+const plainSheet = computed(() => (plainMode.value ? (song.value?.chordSheet ?? '') : ''))
 const displayPlainSheet = computed(() =>
   transposePlainSheet(plainSheet.value, semitones.value, viewKey.value),
 )
@@ -297,9 +305,9 @@ function setlistNeighbor(dir: 'prev' | 'next') {
   if (!item) return null
   return {
     songId: item.songId,
-    key: item.key ?? item.song.key,
+    key: setlistItemDisplayKey(item, plainMode.value),
     hasChart: plainMode.value
-      ? Boolean(resolvePlainSheet(item.song).trim())
+      ? Boolean(item.song.chordSheet?.trim())
       : Boolean(item.song.chordChart),
   }
 }
@@ -384,7 +392,11 @@ function keyViewUserId() {
 
 function persistKeyView() {
   if (!song.value) return
-  writeKeyViewPrefs(song.value.id, { key: viewKey.value }, keyViewUserId())
+  writeKeyViewPrefs(
+    keyViewPrefsId(song.value.id, plainMode.value),
+    { key: viewKey.value },
+    keyViewUserId(),
+  )
 }
 
 function onViewKeyChange(next: string) {
@@ -392,16 +404,33 @@ function onViewKeyChange(next: string) {
   persistKeyView()
 }
 
+/** `?key=` относится к режиму, в котором открыли страницу. */
+const queryKeyPlain = ref(plainMode.value)
+watch(
+  () => route.query.key,
+  () => {
+    queryKeyPlain.value = plainMode.value
+  },
+  { flush: 'sync' },
+)
+
 function syncViewFromSong(next: Song) {
-  const keyFromQuery = typeof route.query.key === 'string' ? route.query.key : null
+  const keyFromQuery =
+    typeof route.query.key === 'string' && queryKeyPlain.value === plainMode.value
+      ? route.query.key
+      : null
   viewKey.value = resolveSongViewKey({
-    songKey: next.key,
+    songKey: songDisplayKey(next, plainMode.value),
     queryKey: keyFromQuery,
-    saved: readKeyViewPrefs(next.id, keyViewUserId()),
+    saved: readKeyViewPrefs(keyViewPrefsId(next.id, plainMode.value), keyViewUserId()),
   })
 }
 
 if (song.value) syncViewFromSong(song.value)
+
+watch(plainMode, () => {
+  if (song.value) syncViewFromSong(song.value)
+})
 
 const TITLE_MAX_LEN = 48
 const titleFocused = ref(false)
@@ -709,7 +738,7 @@ async function addToSetlist(setlist: Setlist) {
   pickerBusy.value = true
   const title = sessionTitle(setlist.title)
   try {
-    const overrideKey = viewKey.value !== song.value.key ? viewKey.value : null
+    const overrideKey = viewKey.value !== songKey.value ? viewKey.value : null
     await addSongToSetlist(setlist.id, song.value.id, overrideKey)
     pickerVisible.value = false
     toast.add({
@@ -733,7 +762,7 @@ async function addToSetlist(setlist: Setlist) {
 async function onSetlistCreatedFromPicker(setlist: Setlist) {
   if (!song.value) return
   try {
-    const overrideKey = viewKey.value !== song.value.key ? viewKey.value : null
+    const overrideKey = viewKey.value !== songKey.value ? viewKey.value : null
     await addSongToSetlist(setlist.id, song.value.id, overrideKey)
     toast.add({
       severity: 'success',
@@ -883,7 +912,7 @@ const { revealEditable } = useHeaderEditableTitle({
           </div>
           <KeyStepper
             :model-value="viewKey"
-            :original="song.key"
+            :original="songKey"
             class="song-view__key-stepper"
             @update:model-value="onViewKeyChange"
           />

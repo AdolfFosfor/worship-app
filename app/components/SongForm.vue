@@ -23,11 +23,8 @@ import {
 } from '~/utils/music/keys'
 import { transposeChart } from '~/utils/music/chart'
 import { transposeText } from '~/utils/music/transpose'
-import {
-  guessPlainSheetKey,
-  resolvePlainSheet,
-  transposePlainSheet,
-} from '~/utils/music/plainChordSheet'
+import { guessPlainSheetKey, transposePlainSheet } from '~/utils/music/plainChordSheet'
+import { plainSheetKey } from '~/utils/music/displayMode'
 import { icons } from '~/utils/icons'
 
 const { t } = useAppLocale()
@@ -67,9 +64,25 @@ function onChartUpdate(chart: ChordChart) {
   patch('chordChart', chart)
 }
 
-/** Смена тональности сразу транспонирует схему и legacy-текст аккордов. */
+const activeKey = computed(() =>
+  plainMode.value ? plainSheetKey(props.modelValue) : props.modelValue.key,
+)
+
+/** Смена тональности транспонирует только содержимое активного режима. */
 function onKeyChange(nextKey: string) {
-  const prev = props.modelValue.key
+  const prev = activeKey.value
+  if (plainMode.value) {
+    if (!nextKey) return
+    const sheet = props.modelValue.chordSheet
+    const keep = nextKey === prev || isRelativeMajorMinorPair(prev, nextKey)
+    emit('update:modelValue', {
+      ...props.modelValue,
+      chordSheetKey: nextKey,
+      chordSheet:
+        sheet && !keep ? transposePlainSheet(sheet, keyDistance(prev, nextKey), nextKey) : sheet,
+    })
+    return
+  }
   if (!nextKey || nextKey === prev) {
     patch('key', nextKey)
     return
@@ -88,22 +101,24 @@ function onKeyChange(nextKey: string) {
     chords: props.modelValue.chords
       ? transposeText(props.modelValue.chords, steps)
       : props.modelValue.chords,
-    ...(props.modelValue.chordSheet
-      ? { chordSheet: transposePlainSheet(props.modelValue.chordSheet, steps, nextKey) }
-      : {}),
   })
 }
 
-const plainSheet = computed(() => (plainMode.value ? resolvePlainSheet(props.modelValue) : ''))
+const plainSheet = computed(() => props.modelValue.chordSheet ?? '')
+
+function onPlainSheetUpdate(text: string) {
+  emit('update:modelValue', {
+    ...props.modelValue,
+    chordSheet: text,
+    chordSheetKey: plainSheetKey(props.modelValue),
+  })
+}
 
 function onPlainSheetImport(text: string) {
-  const current = props.modelValue
-  const hasOwnChords = Boolean(current.chordChart?.sections.length || current.chords?.trim())
-  const guessed = hasOwnChords ? null : guessPlainSheetKey(text)
   emit('update:modelValue', {
-    ...current,
-    key: guessed ?? current.key,
+    ...props.modelValue,
     chordSheet: text,
+    chordSheetKey: guessPlainSheetKey(text) ?? plainSheetKey(props.modelValue),
   })
 }
 
@@ -395,7 +410,7 @@ const sheetConfirmLabel = computed(() => {
 
 const sheetConfirmBadge = computed(() => {
   if (sheetKind.value !== 'key') return null
-  return formatKeyDisplay(form.value.key || 'C')
+  return formatKeyDisplay(activeKey.value || 'C')
 })
 
 function sheetField(): HTMLInputElement | HTMLTextAreaElement | null {
@@ -571,7 +586,7 @@ defineExpose({
           :aria-expanded="sheetKind === 'key'"
           @click="openExtra('key')"
         >
-          {{ formatKeyDisplay(form.key) }}
+          {{ formatKeyDisplay(activeKey) }}
         </button>
       </div>
     </div>
@@ -624,7 +639,7 @@ defineExpose({
     <PlainChordSheetEditor
       v-if="plainMode"
       :model-value="plainSheet"
-      @update:model-value="patch('chordSheet', $event)"
+      @update:model-value="onPlainSheetUpdate"
       @imported="onPlainSheetImport"
     />
 
@@ -855,7 +870,7 @@ defineExpose({
         >
       </div>
       <div v-show="sheetKind === 'key'" class="app-top-sheet__choices song-form__key-sheet">
-        <SongKeyPicker :model-value="form.key" @update:model-value="onKeyChange" />
+        <SongKeyPicker :model-value="activeKey" @update:model-value="onKeyChange" />
       </div>
     </AppTopSheet>
   </form>
