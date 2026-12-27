@@ -86,6 +86,7 @@ async function submit(form: (typeof MODES)[number]) {
   try {
     if (form.id === 'create') await workspace.createWorkspace(value)
     else await workspace.joinByInviteCode(value)
+    useHaptics().success()
     await navigateTo('/')
   } catch (e) {
     showError(e, 'common.error', form.toast)
@@ -114,7 +115,7 @@ useAppHeader(() => ({
       </button>
     </p>
 
-    <div class="onboarding__tabs">
+    <div class="onboarding__tabs" data-haptic="tick">
       <button
         v-for="form in MODES"
         :key="form.id"

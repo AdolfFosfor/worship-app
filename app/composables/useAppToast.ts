@@ -5,9 +5,13 @@ type ToastSeverity = 'success' | 'info' | 'warn' | 'error'
 export function useAppToast() {
   const toast = useToast()
   const { t } = useAppLocale()
+  const haptics = useHaptics()
 
   function notify(severity: ToastSeverity, summary: string, detail?: string, life = 4000) {
     toast.add({ severity, summary, detail, life })
+    if (severity === 'success') haptics.success()
+    else if (severity === 'error') haptics.error()
+    else if (severity === 'warn') haptics.warning()
   }
 
   function showError(error: unknown, fallbackKey = 'common.error', summaryKey = 'common.error') {

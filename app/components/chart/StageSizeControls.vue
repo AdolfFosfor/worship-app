@@ -8,6 +8,7 @@ const { canDecrease, canIncrease, decrease, increase } = useStageChordSize()
 <template>
   <div
     class="stage-size"
+    data-haptic="off"
     role="group"
     :aria-label="t('stage.ariaSize')"
   >

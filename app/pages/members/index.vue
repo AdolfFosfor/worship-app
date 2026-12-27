@@ -68,6 +68,7 @@ async function saveEditor() {
   saving.value = true
   try {
     await updateRole(member.id, draftRole.value, draftTitle.value)
+    useHaptics().success()
     closeEditor()
   } catch (e) {
     showError(e, 'common.saveFailed')

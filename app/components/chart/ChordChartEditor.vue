@@ -358,6 +358,7 @@ function moveCaret(delta: number) {
     barId: bar.id,
     insertIndex: Math.max(0, Math.min(bar.items.length, index)),
   }
+  if (bar.id !== sel.barId || selected.value.insertIndex !== sel.insertIndex || sel.itemId) haptics.tick()
 }
 
 function selectItem({ sectionId, barId, itemId }: ItemRef, index: number) {
@@ -508,12 +509,14 @@ function setupSectionSortable() {
     scrollSensitivity: 48,
     scrollSpeed: 14,
     forceAutoScrollFallback: true,
+    onChoose: () => {
+      haptics.grab()
+    },
     onStart: () => {
       sortingSections.value = true
       closeTypeMenu()
       dropHint.value = null
       document.documentElement.classList.add('app-drag-active')
-      haptics.grab()
     },
     onChange: () => {
       haptics.tick()
@@ -521,7 +524,10 @@ function setupSectionSortable() {
     onEnd: (evt) => {
       sortingSections.value = false
       document.documentElement.classList.remove('app-drag-active')
-      if (evt.oldIndex == null || evt.newIndex == null || evt.oldIndex === evt.newIndex) return
+      if (evt.oldIndex == null || evt.newIndex == null || evt.oldIndex === evt.newIndex) {
+        haptics.impact('soft')
+        return
+      }
 
       const orderedIds = Array.from(
         scoreEl.value?.querySelectorAll<HTMLElement>(':scope > .chart-section-swipe') ?? [],
@@ -850,6 +856,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="chart-section__handle"
+            :data-haptic="chart.sections.length > 1 ? 'off' : undefined"
             :aria-label="t('chart.moveSection')"
           >
             <AppIcon :name="icons.grip" size="1rem" />
@@ -885,6 +892,7 @@ onBeforeUnmount(() => {
             v-for="bar in section.bars.slice(0, 1)"
             :key="bar.id"
             class="chart-bar"
+            data-haptic="tap"
             :class="{
               'chart-bar--selected': selected?.barId === bar.id,
               'chart-bar--empty': !bar.items.length,

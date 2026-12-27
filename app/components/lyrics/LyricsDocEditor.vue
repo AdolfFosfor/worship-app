@@ -50,7 +50,6 @@ function blockTitle(blockId: string) {
 
 function onAddBlock(type: SectionType) {
   commit(addLyricBlock(props.modelValue, type, props.chart))
-  haptics.impact('light')
 }
 
 function onSwipeAction(blockId: string, actionId: string) {
@@ -148,7 +147,9 @@ function updateDropAt(clientY: number) {
     const rect = node.getBoundingClientRect()
     return clientY < rect.top + rect.height / 2
   })
-  dropIndex.value = idx < 0 ? nodes.length : idx
+  const next = idx < 0 ? nodes.length : idx
+  if (dropIndex.value != null && dropIndex.value !== next) haptics.tick()
+  dropIndex.value = next
 }
 
 function onBadgePointerMove(e: PointerEvent) {
@@ -172,7 +173,11 @@ function onPointerUp(e: PointerEvent) {
   if (id) updateDropAt(e.clientY)
   const to = dropIndex.value
   resetDrag()
-  if (id && to != null) commit(moveLyricBlock(props.modelValue, id, to))
+  if (!id || to == null) return
+  const from = props.modelValue.blocks.findIndex((b) => b.id === id)
+  commit(moveLyricBlock(props.modelValue, id, to))
+  if (to !== from && to !== from + 1) haptics.drop()
+  else haptics.impact('soft')
 }
 
 useEventListener(

@@ -648,6 +648,7 @@ onBeforeUnmount(() => {
           :key="action.id"
           type="button"
           class="swipe-delete__btn"
+          data-haptic="off"
           :class="`swipe-delete__btn--${action.tone}`"
           :aria-label="action.label"
           @click.stop="onActionClick(action.id)"
@@ -660,6 +661,7 @@ onBeforeUnmount(() => {
         v-else
         type="button"
         class="swipe-delete__btn swipe-delete__btn--danger"
+        data-haptic="off"
         :aria-label="t('common.delete')"
         @click.stop="onSideClick('end')"
       >
@@ -676,6 +678,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="swipe-delete__btn swipe-delete__btn--accent"
+        data-haptic="off"
         :aria-label="t('songs.addToSetShort')"
         @click.stop="onSideClick('start')"
       >

@@ -40,6 +40,8 @@ const setlist = ref<SetlistWithItems | null>(peekSetlist(id.value))
 const loading = ref(!setlist.value)
 const error = ref<string | null>(null)
 const pickerVisible = ref(false)
+const pickerListEl = ref<HTMLElement | null>(null)
+const pickerFadeClass = useFlowScrollFade(pickerListEl)
 const pickerQuery = ref('')
 const busy = ref(false)
 const publishing = ref(false)
@@ -113,7 +115,6 @@ function onListPointerDown(event: PointerEvent) {
   armOriginX = event.clientX
   armOriginY = event.clientY
   item.classList.add('setlist-item--arming')
-  haptics.tap()
 
   freezeTimer = setTimeout(() => {
     freezeTimer = null
@@ -218,7 +219,6 @@ function openDatePanel() {
   if (!canEditMeta.value || !setlist.value || metaBusy.value) return
   titleRef.value?.blur()
   dateDraft.value = parseIsoDay(setlist.value.serviceDate)
-  haptics.tap()
   void nextTick(() => {
     const root = datePicker.value?.$el as HTMLElement | undefined
     const trigger =
@@ -266,6 +266,7 @@ async function pickSong(song: Song) {
       }
     }
     pickerVisible.value = false
+    haptics.success()
   } catch (e) {
     showError(e, 'common.addFailed')
   } finally {
@@ -333,12 +334,17 @@ function setupSortable() {
     scrollSensitivity: 48,
     scrollSpeed: 14,
     forceAutoScrollFallback: true,
+    onChoose: () => {
+      haptics.grab()
+    },
     onStart: () => {
       sorting.value = true
       suppressClick = true
       freezePageScroll()
       clearArming()
-      haptics.grab()
+    },
+    onChange: () => {
+      haptics.tick()
     },
     onEnd: (evt) => {
       sorting.value = false
@@ -347,8 +353,10 @@ function setupSortable() {
       window.setTimeout(() => {
         suppressClick = false
       }, 320)
-      if (evt.oldIndex == null || evt.newIndex == null || evt.oldIndex === evt.newIndex) return
-      if (!setlist.value) return
+      if (evt.oldIndex == null || evt.newIndex == null || evt.oldIndex === evt.newIndex || !setlist.value) {
+        haptics.impact('soft')
+        return
+      }
       haptics.drop()
       const orderedIds = Array.from(
         listEl.value?.querySelectorAll<HTMLElement>('.setlist-item') ?? [],
@@ -565,7 +573,6 @@ const { revealEditable } = useHeaderEditableTitle({
           :key="item.id"
           class="setlist-item"
           :data-item-id="item.id"
-          data-haptic-drag
         >
           <SwipeDeleteRow
             :disabled="!workspace.canEditSetlists || sorting"
@@ -635,7 +642,8 @@ const { revealEditable } = useHeaderEditableTitle({
           compact
           :title="t('setlist.pickerNoResults')"
         />
-        <div v-else class="setlist-picker__list">
+        <div v-else :class="pickerFadeClass">
+        <div ref="pickerListEl" class="setlist-picker__list">
           <div class="app-list-cards">
             <button
               v-for="song in filteredPickerSongs"
@@ -648,6 +656,7 @@ const { revealEditable } = useHeaderEditableTitle({
               <span class="picker-row__key">{{ formatKeyDisplay(songDisplayKey(song, workspace.baktishtStyle)) }}</span>
             </button>
           </div>
+        </div>
         </div>
       </div>
     </AppTopSheet>

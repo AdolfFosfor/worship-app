@@ -29,7 +29,6 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const { notify, showError, showSuccess } = useAppToast()
-const haptics = useHaptics()
 const { requireConfirm } = useAppConfirm()
 
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -77,7 +76,6 @@ function pickPdf() {
 function applyImport(text: string, meta?: PlainSheetImportMeta) {
   emit('imported', text, meta)
   showSuccess(t('lyrics.importSuccess'))
-  haptics.success()
 }
 
 function requestImport(text: string, meta?: PlainSheetImportMeta) {

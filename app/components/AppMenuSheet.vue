@@ -10,6 +10,8 @@ defineProps<{
 }>()
 
 const { t } = useAppLocale()
+const bodyEl = ref<HTMLElement | null>(null)
+const fadeClass = useFlowScrollFade(bodyEl)
 
 useSheetEscape(open, () => {
   open.value = false
@@ -23,13 +25,16 @@ useSheetEscape(open, () => {
         <button
           type="button"
           class="app-top-sheet__mask"
+          data-haptic="soft"
           :aria-label="t('common.close')"
           @click="open = false"
         />
 
         <div class="app-top-sheet__panel" role="dialog" aria-modal="true" :aria-label="label">
-          <div class="app-menu-sheet__body" :class="{ 'app-menu-sheet__body--compact': compact }">
-            <slot />
+          <div :class="fadeClass">
+            <div ref="bodyEl" class="app-menu-sheet__body" :class="{ 'app-menu-sheet__body--compact': compact }">
+              <slot />
+            </div>
           </div>
         </div>
       </div>

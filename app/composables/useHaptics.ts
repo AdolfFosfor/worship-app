@@ -28,6 +28,7 @@ const haptics = {
   tick: () => fire(() => hapticFeedback.selectionChanged()),
   success: () => notification('success'),
   warning: () => notification('warning'),
+  error: () => notification('error'),
 }
 
 export function useHaptics() {

@@ -37,6 +37,7 @@ useSheetEscape(visible, reject)
         <button
           type="button"
           class="app-top-sheet__mask"
+          data-haptic="soft"
           :aria-label="t('common.close')"
           @click="reject"
         />
@@ -62,6 +63,7 @@ useSheetEscape(visible, reject)
               <button
                 type="button"
                 class="app-confirm__btn"
+                data-haptic="off"
                 :class="request.danger ? 'app-confirm__btn--danger' : 'app-confirm__btn--accent'"
                 @click="accept"
               >

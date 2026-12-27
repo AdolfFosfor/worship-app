@@ -103,6 +103,7 @@ onActivated(syncFromStorage)
             type="button"
             class="stage-btn app-ring-hover"
             :aria-label="t('stage.prevSong')"
+            data-haptic="off"
             @click.stop="goPrev"
           >
             <AppIcon :name="icons.arrowLeft" size="1.15rem" />
@@ -123,6 +124,7 @@ onActivated(syncFromStorage)
             type="button"
             class="stage-btn app-ring-hover"
             :aria-label="t('stage.nextSong')"
+            data-haptic="off"
             @click.stop="goNext"
           >
             <AppIcon :name="icons.arrowRight" size="1.15rem" />

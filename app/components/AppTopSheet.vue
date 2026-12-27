@@ -49,6 +49,9 @@ function onDismiss() {
 }
 
 useSheetEscape(open, onDismiss)
+
+const bodyEl = ref<HTMLElement | null>(null)
+const fadeClass = useFlowScrollFade(bodyEl)
 </script>
 
 <template>
@@ -68,6 +71,7 @@ useSheetEscape(open, onDismiss)
         <button
           type="button"
           class="app-top-sheet__mask"
+          :data-haptic="dismissable ? 'soft' : 'off'"
           :aria-label="t('common.close')"
           @click="onDismiss"
         />
@@ -81,8 +85,10 @@ useSheetEscape(open, onDismiss)
           <header v-if="title" class="app-top-sheet__head">
             <h2 class="app-top-sheet__title">{{ title }}</h2>
           </header>
-          <div class="app-top-sheet__body">
-            <slot />
+          <div :class="fadeClass">
+            <div ref="bodyEl" class="app-top-sheet__body">
+              <slot />
+            </div>
           </div>
           <footer v-if="confirmLabel" class="app-top-sheet__footer">
             <button

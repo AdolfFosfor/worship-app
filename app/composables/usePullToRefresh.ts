@@ -16,7 +16,7 @@ const ENGAGE_DY = 28
 const EDGE_GUARD = 22
 const PTR_CLASS = 'app-shell__content--ptr'
 /* Не .swipe-delete: вертикальный PTR с карточки должен работать */
-const BLOCKED_TARGET = '[data-haptic-drag], .chart-editor, input, textarea, select, [contenteditable="true"]'
+const BLOCKED_TARGET = '.setlist-item, .chart-editor, input, textarea, select, [contenteditable="true"]'
 
 function rubber(dy: number): number {
   if (dy <= 0) return 0

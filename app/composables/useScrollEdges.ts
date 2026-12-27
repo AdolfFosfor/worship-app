@@ -16,3 +16,16 @@ export function useScrollEdges(track: Ref<HTMLElement | null>, vertical: MaybeRe
   useEventListener(track, 'scroll', updateEdges, { passive: true })
   return { fadeStart, fadeEnd, updateEdges }
 }
+
+/** Классы вертикального фейда для скролл-трека, который остаётся в потоке. */
+export function useFlowScrollFade(track: Ref<HTMLElement | null>) {
+  const { fadeStart, fadeEnd, updateEdges } = useScrollEdges(track, true)
+  useResizeObserver(track, updateEdges)
+  useMutationObserver(track, updateEdges, { childList: true, subtree: true })
+  return computed(() => ({
+    'app-v-scroll-fade': true,
+    'app-v-scroll-fade--flow': true,
+    'app-v-scroll-fade--top': fadeStart.value,
+    'app-v-scroll-fade--bottom': fadeEnd.value,
+  }))
+}

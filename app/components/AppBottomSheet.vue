@@ -8,7 +8,7 @@ const emit = defineEmits<{ close: [] }>()
 
 <template>
   <Teleport to=".app-shell">
-    <div class="app-bottom-sheet-mask" @click.self="emit('close')">
+    <div class="app-bottom-sheet-mask" data-haptic="self" @click.self="emit('close')">
       <div class="app-bottom-sheet" role="dialog" aria-modal="true" :aria-label="label">
         <slot />
       </div>

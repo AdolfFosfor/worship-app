@@ -510,6 +510,7 @@ const { revealEditable } = useHeaderEditableTitle({
             v-if="setlistNav.canPrev"
             type="button"
             class="song-view__setlist-btn app-ring-hover"
+            data-haptic="off"
             :aria-label="t('stage.prevSong')"
             @click="goSetlistNeighbor('prev')"
           >
@@ -525,6 +526,7 @@ const { revealEditable } = useHeaderEditableTitle({
             v-if="setlistNav.canNext"
             type="button"
             class="song-view__setlist-btn song-view__setlist-btn--next app-ring-hover"
+            data-haptic="off"
             :aria-label="t('stage.nextSong')"
             @click="goSetlistNeighbor('next')"
           >

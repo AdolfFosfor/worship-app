@@ -12,7 +12,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useAppLocale()
-const haptics = useHaptics()
 const { period, setPeriod, loadingSummary } = useRepertoirePulse()
 
 /** Только RPC-подсказка, без пересчёта топа на клиенте. */
@@ -54,7 +53,6 @@ function togglePeriodMenu(event: MouseEvent) {
   const maxL = frame.right - pad - menuWidth
   // Центр меню под кнопкой, с клампом в колонку приложения
   const left = Math.max(minL, Math.min(rect.left + rect.width / 2 - menuWidth / 2, maxL))
-  haptics.tap()
   periodMenu.value = {
     top: rect.bottom + 8,
     left: Math.round(left),
@@ -65,7 +63,6 @@ async function pickPeriod(next: RepertoirePeriodKey) {
   closePeriodMenu()
   if (next === period.value) return
   periodBusy.value = true
-  haptics.tap()
   try {
     await setPeriod(next)
   } catch {

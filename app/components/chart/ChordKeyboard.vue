@@ -301,6 +301,7 @@ function toggleFav(symbol: string) {
         <button
           type="button"
           class="chord-kb__star app-nest__inner"
+          data-haptic="tick"
           :class="{ 'chord-kb__star--on': favorites.includes(builtSymbol) }"
           :aria-label="t('chartKb.ariaFavorite')"
           @click="toggleFav(builtSymbol)"
@@ -430,6 +431,7 @@ function toggleFav(symbol: string) {
               <button
                 type="button"
                 class="chord-kb__space"
+                data-haptic="off"
                 :aria-label="t('chartKb.spaceNav')"
                 @pointerdown.stop="onSpacePointerDown"
                 @pointermove="onSpacePointerMove"
@@ -442,6 +444,7 @@ function toggleFav(symbol: string) {
 
             <div
               class="chord-kb__panel chord-kb__panel--build"
+              data-haptic="tick"
               :class="{ 'is-on': tab === 'build' }"
               :aria-hidden="tab !== 'build'"
             >
@@ -556,6 +559,7 @@ function toggleFav(symbol: string) {
         <button
           type="button"
           class="chart-note-sheet__mask"
+          data-haptic="soft"
           :aria-label="t('common.close')"
           @click="closeNoteSheet"
         />

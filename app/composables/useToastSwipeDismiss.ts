@@ -11,6 +11,7 @@ const transition = (ms: number) => `transform ${ms}ms var(--app-ease), opacity $
  * Крестик остаётся; жест не трогает статичную фикстуру /dev/ui.
  */
 export function useToastSwipeDismiss() {
+  const haptics = useHaptics()
   useEventListener(document, 'pointerdown', (down: PointerEvent) => {
     if (down.pointerType === 'mouse' && down.button !== 0) return
     if (!(down.target instanceof Element) || down.target.closest('.p-toast-close-button')) return
@@ -64,6 +65,7 @@ export function useToastSwipeDismiss() {
         clearTransform(true)
         return
       }
+      haptics.impact('soft')
       msg.classList.remove(SWIPING)
       msg.classList.add('p-toast-message--swipe-out')
       msg.style.transition = transition(180)

@@ -8,6 +8,7 @@ type DisplayChoice = 'familiar' | 'advanced'
 const workspace = useWorkspaceStore()
 const route = useRoute()
 const { t } = useAppLocale()
+const haptics = useHaptics()
 
 const mounted = useMounted()
 const saving = ref(false)
@@ -78,8 +79,10 @@ async function confirm() {
   try {
     await workspace.chooseDisplayMode(choice.value === 'familiar')
     manual.value = false
+    haptics.success()
   } catch {
     failed.value = true
+    haptics.error()
   } finally {
     saving.value = false
   }

@@ -197,6 +197,7 @@ onMounted(() => {
           :key="chip.id"
           type="button"
           class="songs-active__chip"
+          data-haptic="tick"
           :class="`app-tone--${chip.kind}`"
           :aria-label="t('songs.removeFilter', { label: chip.label })"
           @click="removeFilter(chip)"

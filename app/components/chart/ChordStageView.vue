@@ -99,6 +99,7 @@ function onEditSectionNote(sectionId: string, label: string) {
         class="stage-btn app-ring-hover"
         :class="{ 'chord-stage__roman--on': romanOn }"
         :aria-pressed="romanOn"
+        data-haptic="off"
         :aria-label="romanOn ? t('stage.ariaChordLetters') : t('stage.ariaChordNumerals')"
         @click="toggleRomanView"
       >

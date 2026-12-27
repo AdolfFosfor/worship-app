@@ -26,7 +26,7 @@ function apply(next: string) {
 </script>
 
 <template>
-  <div class="key-stepper">
+  <div class="key-stepper" data-haptic="off">
     <button
       type="button"
       class="key-stepper__btn"

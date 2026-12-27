@@ -93,6 +93,7 @@ function reset() {
             :key="key"
             type="button"
             class="song-filters-sheet__chip song-filters-sheet__chip--on"
+            data-haptic="tick"
             :aria-label="t('common.remove')"
             @click="toggleKey(key)"
           >

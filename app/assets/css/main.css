@@ -668,6 +668,15 @@ body {
   opacity: 1;
 }
 
+.app-v-scroll-fade--flow {
+  --app-v-scroll-fade: 1.5rem;
+
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .app-v-scroll-fade__track {
   position: absolute;
   inset: 0;
