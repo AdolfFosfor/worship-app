@@ -8,7 +8,6 @@ const OFFLINE_VIEW_ROUTES = [
   '/repertoire',
   '/members',
   '/account',
-  '/account/settings',
   '/songs/00000000-0000-4000-8000-000000000000',
   '/setlists/00000000-0000-4000-8000-000000000000',
   '/repertoire/songs/00000000-0000-4000-8000-000000000000',

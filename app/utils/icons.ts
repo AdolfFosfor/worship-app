@@ -18,6 +18,11 @@ export const icons = {
   /** Добавить песню в сет-лист */
   listPlus: 'list-plus-linear',
   users: 'users-group-rounded-bold',
+  usersLinear: 'users-group-rounded-linear',
+  email: 'letter-linear',
+  telegram: 'plain-linear',
+  devMode: 'code-square-linear',
+  linked: 'check-circle-bold',
   add: 'add-circle-bold',
   search: 'magnifier-linear',
   filter: 'filters-bold',
