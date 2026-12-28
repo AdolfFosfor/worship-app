@@ -10,6 +10,7 @@ const { requireDanger } = useAppConfirm()
 const { t } = useAppLocale()
 const { viewOnly } = useOfflineMode()
 const { memberRole } = useMemberLabels()
+const { enabled: devMode } = useDevMode()
 
 const actionsMenuOpen = ref(false)
 
@@ -141,6 +142,12 @@ useAppHeader(() => ({
         :title="t('account.settings')"
         :subtitle="t('account.settingsSubtitle')"
         to="/account/settings"
+      />
+      <AppListRow
+        v-if="devMode"
+        :title="t('devMode.title')"
+        :subtitle="t('devMode.entrySubtitle')"
+        to="/dev"
       />
     </div>
   </div>

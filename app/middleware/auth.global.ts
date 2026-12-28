@@ -48,4 +48,5 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!isPublic && to.path !== '/onboarding' && !workspace.hasWorkspace) return navigateTo('/onboarding')
   if (workspace.hasWorkspace && to.path === '/onboarding') return navigateTo('/')
   if (to.path === '/login') return navigateTo(safeInternalPath(to.query.redirect, '/'))
+  if ((to.path === '/dev' || to.path.startsWith('/dev/')) && !hasDevMode(auth.user)) return navigateTo('/')
 })

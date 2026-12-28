@@ -30,17 +30,26 @@ async function reissueAccessToken(): Promise<string> {
   return auth.session?.access_token || ''
 }
 
-/** POST с токеном; при 401 один раз перевыпускает сессию. */
-export async function postWithSession<T>(url: string): Promise<T> {
+async function fetchWithSession<T>(url: string, method: 'GET' | 'POST'): Promise<T> {
   const token = (await readAccessToken()) || (await reissueAccessToken())
   if (!token) throw new Error(appT('errors.noSession'))
-  const post = (value: string) => $fetch<T>(url, { method: 'POST', headers: bearer(value) })
+  const send = (value: string) => $fetch<T>(url, { method, headers: bearer(value) })
   try {
-    return await post(token)
+    return await send(token)
   } catch (err) {
     if (httpErrorStatus(err) !== 401) throw err
     const fresh = await reissueAccessToken()
     if (!fresh) throw err
-    return post(fresh)
+    return send(fresh)
   }
+}
+
+/** POST с токеном; при 401 один раз перевыпускает сессию. */
+export function postWithSession<T>(url: string): Promise<T> {
+  return fetchWithSession<T>(url, 'POST')
+}
+
+/** GET с токеном; при 401 один раз перевыпускает сессию. */
+export function getWithSession<T>(url: string): Promise<T> {
+  return fetchWithSession<T>(url, 'GET')
 }

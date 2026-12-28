@@ -5,13 +5,14 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useAppLocale()
 const positions = useShellScrollPositions()
+const devMode = useDevMode()
 
 const TABS = [
   { to: '/', label: 'nav.home', icon: icons.homeLinear, iconActive: icons.home, roots: [] },
   // Пульс репертуара — раздел песен, не отдельная вкладка
   { to: '/songs', label: 'nav.songs', icon: icons.musicLinear, iconActive: icons.music, roots: ['/songs', '/repertoire'] },
   { to: '/setlists', label: 'nav.setlists', icon: icons.playlistLinear, iconActive: icons.playlist, roots: ['/setlists'] },
-  { to: '/account', label: 'nav.settings', icon: icons.settingsLinear, iconActive: icons.settings, roots: ['/account', '/members'] },
+  { to: '/account', label: 'nav.settings', icon: icons.settingsLinear, iconActive: icons.settings, roots: ['/account', '/members', '/dev'] },
 ]
 
 const activeIndex = computed(() =>
@@ -32,17 +33,18 @@ function measure() {
   thumb.value = { x: slotRect.left - list.getBoundingClientRect().left, w: slotRect.width }
 }
 
-/* Как Daylo: 5 быстрых тапов по «Настройки» → песочница тостов /dev/ui */
+/* Как Daylo: 5 быстрых тапов по «Настройки» → UI Lab в dev-режиме */
 let settingsTapTimes: number[] = []
 
 function onSettingsTap(event: MouseEvent) {
-  if (!import.meta.dev) return
+  if (!devMode.enabled.value) return
   const now = Date.now()
   settingsTapTimes = [...settingsTapTimes.filter((time) => now - time <= 2500), now]
   if (settingsTapTimes.length < 5) return
   settingsTapTimes = []
   event.preventDefault()
-  if (route.path !== '/dev/ui') void router.push('/dev/ui')
+  devMode.tab.value = 'ui'
+  if (route.path !== '/dev') void router.push('/dev')
 }
 
 /** Повторный тап по активной вкладке — скролл наверх (как в iOS). */

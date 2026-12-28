@@ -236,31 +236,26 @@ useAppHeader(() => ({
       </p>
     </section>
 
-    <section v-if="isDev" class="settings-block app-panel">
-      <h2 class="settings-block__title">Debug</h2>
-      <NuxtLink to="/dev/ui" class="app-cta app-cta--ghost settings-debug-link">
-        UI Lab — тосты и оверлеи
-      </NuxtLink>
-      <template v-if="telegram.isMocked.value">
-        <button
-          type="button"
-          class="app-cta app-cta--ghost settings-debug-link"
-          @click="switchDevMockAccount('owner')"
-        >
-          {{ t('settings.devOwner') }}
-          <span v-if="devMockAccount === 'owner'"> · {{ t('settings.devNow') }}</span>
-        </button>
-        <p class="settings-block__hint">{{ t('settings.devOwnerHint') }}</p>
-        <button
-          type="button"
-          class="app-cta app-cta--ghost settings-debug-link"
-          @click="switchDevMockAccount('fkidway')"
-        >
-          {{ t('settings.devPartner') }}
-          <span v-if="devMockAccount === 'fkidway'"> · {{ t('settings.devNow') }}</span>
-        </button>
-        <p class="settings-block__hint">{{ t('settings.devPartnerHint') }}</p>
-      </template>
+    <section v-if="isDev && telegram.isMocked.value" class="settings-block app-panel">
+      <h2 class="settings-block__title">{{ t('settings.devAccount') }}</h2>
+      <button
+        type="button"
+        class="app-cta app-cta--ghost settings-debug-link"
+        @click="switchDevMockAccount('owner')"
+      >
+        {{ t('settings.devOwner') }}
+        <span v-if="devMockAccount === 'owner'"> · {{ t('settings.devNow') }}</span>
+      </button>
+      <p class="settings-block__hint">{{ t('settings.devOwnerHint') }}</p>
+      <button
+        type="button"
+        class="app-cta app-cta--ghost settings-debug-link"
+        @click="switchDevMockAccount('fkidway')"
+      >
+        {{ t('settings.devPartner') }}
+        <span v-if="devMockAccount === 'fkidway'"> · {{ t('settings.devNow') }}</span>
+      </button>
+      <p class="settings-block__hint">{{ t('settings.devPartnerHint') }}</p>
     </section>
   </div>
 </template>
